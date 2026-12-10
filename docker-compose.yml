@@ -1,0 +1,31 @@
+# Development stack. Owners install with the one-line installer instead.
+#   docker compose up --build        then open http://localhost:8080
+# Inbox and its mail server run in the one container, as in production; mail ports are
+# published on high ports so nothing here needs root.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    ports:
+      - "8080:8080"
+      - "2525:2525"   # mail from other servers (25 in production)
+      - "5587:5587"   # phones sending (587)
+      - "9993:9993"   # phones reading (993)
+    environment:
+      INBOX_BASE_URL: http://localhost:8080
+      INBOX_MAIL_HOST: mail.localhost
+      INBOX_SPAM_NETWORK_CHECKS: "0"
+    volumes:
+      - data:/data
+
+  # Stands in for your sending provider: catches everything Inbox sends.
+  # Web UI: http://localhost:8025. In Settings > Sending use server "mailpit", port 1025,
+  # security None.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"
+
+volumes:
+  data:

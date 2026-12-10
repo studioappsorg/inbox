@@ -27,6 +27,7 @@ export function MailScreen({ box }: { box: string | null }) {
   const [again, setAgain] = useState(0);
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   const [newFolder, setNewFolder] = useState(false);
+  const [editFolder, setEditFolder] = useState<Folder | null>(null);
   const refresh = () => {
     reloadBoxes();
     setAgain((n) => n + 1);
@@ -58,6 +59,9 @@ export function MailScreen({ box }: { box: string | null }) {
                     <span class="folder__name">{folderIcon(f.role)} {f.name}</span>
                     {f.unread > 0 && f.role !== 'sent' && f.role !== 'trash' && <span class="folder__count">{f.unread}</span>}
                   </a>
+                  {!f.role && current?.id === b.id && (
+                    <button type="button" class="folder__edit" aria-label={`Rename or delete ${f.name}`} onClick={() => setEditFolder(f)}>⋯</button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -90,6 +94,12 @@ export function MailScreen({ box }: { box: string | null }) {
         <Compose start={composing} boxes={all} onClose={(sent) => { setComposing(null); if (sent) refresh(); }} />
       )}
       {newFolder && current && <FolderBox box={current} onClose={(made) => { setNewFolder(false); if (made) refresh(); }} />}
+      {editFolder && current && (
+        <FolderBox box={current} folder={editFolder} onClose={(changed) => {
+          setEditFolder(null);
+          if (changed) { refresh(); open(current, inbox); }
+        }} />
+      )}
     </Screen>
   );
 }
@@ -332,20 +342,28 @@ img{max-width:100%;height:auto}a{color:${dark ? '#8ab4f8' : '#2f5d8a'}}blockquot
 </head><body>${html}</body></html>`;
 }
 
-function FolderBox({ box, onClose }: { box: MyBox; onClose: (made: boolean) => void }) {
-  const [name, setName] = useState('');
+function FolderBox({ box, folder, onClose }: { box: MyBox; folder?: Folder; onClose: (changed: boolean) => void }) {
+  const [name, setName] = useState(folder?.name ?? '');
   const [busy, error, run] = useAction();
   return (
-    <Modal title="New folder" onClose={() => onClose(false)}>
+    <Modal title={folder ? `Folder: ${folder.name}` : 'New folder'} onClose={() => onClose(false)}>
       <form class="ui-modal__form" onSubmit={(e) => {
         e.preventDefault();
-        void run(async () => { await api(`/mail/${box.id}/folders`, 'POST', { name }); onClose(true); });
+        void run(async () => {
+          if (folder) await api(`/mail/${box.id}/folders/${folder.id}`, 'PATCH', { name });
+          else await api(`/mail/${box.id}/folders`, 'POST', { name });
+          onClose(true);
+        });
       }}>
         <div class="ui-modal__body">
           <Field label="Name" value={name} onValue={setName} required />
+          {folder && <p class="hint">A folder can be deleted once it's empty.</p>}
           {error && <Notice tone="error">{error}</Notice>}
         </div>
-        <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy}>Make folder</Button></div>
+        <div class="ui-modal__foot">
+          <Button variant="primary" type="submit" busy={busy}>{folder ? 'Rename' : 'Make folder'}</Button>
+          {folder && <Button variant="danger" busy={busy} onClick={() => void run(async () => { await api(`/mail/${box.id}/folders/${folder.id}`, 'DELETE'); onClose(true); })}>Delete folder</Button>}
+        </div>
       </form>
     </Modal>
   );

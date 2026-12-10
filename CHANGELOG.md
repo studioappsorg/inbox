@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.1.0 (10 Dec 2026)
+
+The first version: everything in the v1 design (docs/Inbox-design.md).
+
+- **The mail server**: Stalwart 0.16.27, unmodified, in Inbox's own container. Inbox starts it,
+  sets it up (its listeners on ports above 1024, its rules told about them, logs, spam
+  filter), restarts it if it stops, and stops it for the seconds a backup takes. Data in
+  RocksDB, Stalwart's recommended store for one server.
+- **Mailboxes**: one per person, made as they're added (firstname@, with a fallback when
+  that's taken); 5 GB each by default; renaming keeps the old address as an alias;
+  shared mailboxes (info@) with members who can read and send as them; aliases;
+  postmaster@ and abuse@ for the first owner.
+- **Leavers**: their phones stop at once, new mail is forwarded for 90 days, the owner is
+  reminded a week before, then the mailbox is deleted. Export a copy (.zip of .mbox) first.
+- **Mail**: folders, a page of messages at a time, the message in a pop-up (HTML cleaned,
+  pictures from other sites held back, shown in a sandboxed frame), reply, reply all,
+  forward, drafts, attachments, stars, read/unread, move, junk and not junk, delete and
+  empty, search, live updates.
+- **Sending** only through your provider's SMTP server, routed by sender domain; mail from a
+  domain with no provider isn't sent straight out.
+- **My settings**: signature, out-of-office (with dates) and rules, as one Sieve script.
+- **Phones**: an app password per device, a QR code that opens the settings on the phone, the
+  iPhone/Mac profile, autoconfig and autodiscover.
+- **Owners**: domain, sending, mailbox defaults, DNS records checked (and added through
+  Cloudflare), the mail server's certificate (Let's Encrypt), activity.
+- **StudioHub**: people the hub adds get mailboxes; taken away, they're switched off; sending
+  comes from the hub's Business settings; one mail server serves every account's domain.
+  See docs/StudioHub-changes.md for what the hub needs to publish Inbox's mail ports.
+- **Installer** and the `inbox` command: status, logs (mail too), update, backup, restore.

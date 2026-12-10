@@ -94,7 +94,7 @@ class StalwartProcess:
             stderr=subprocess.STDOUT,
             env=env,
             cwd=self.settings.stalwart_dir,
-            start_new_session=True,
+            start_new_session=os.name != "nt",
         )
         out.close()
         self.started_at = time.monotonic()
@@ -139,15 +139,16 @@ class StalwartProcess:
         proc = self._proc
         if proc is None or proc.poll() is not None:
             return
+        windows = os.name == "nt"  # no process groups there: just the one process
         try:
-            os.killpg(proc.pid, signal.SIGTERM)
+            proc.terminate() if windows else os.killpg(proc.pid, signal.SIGTERM)
         except ProcessLookupError:
             return
         try:
             proc.wait(timeout)
         except subprocess.TimeoutExpired:
             log.warning("Mail server didn't stop in %ss; killing it", timeout)
-            os.killpg(proc.pid, signal.SIGKILL)
+            proc.kill() if windows else os.killpg(proc.pid, signal.SIGKILL)
             proc.wait(10)
 
     def stop(self) -> None:

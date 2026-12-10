@@ -1,0 +1,55 @@
+{
+  // Press F5 ("Inbox"). The first time, it makes the Python environment and installs
+  // the web app's packages (a minute or two); after that it starts in seconds. Everything shows
+  // in the Debug Console and the browser opens when the server is ready.
+  // The "Server (Python breakpoints)" configuration stops in Python breakpoints; use it once the
+  // first F5 has made .venv.
+  // Port 8130, so it can run alongside Campaign (8080), Ledger (8090), AstrologyStudio
+  // (8100), Forms (8110) and Timekeeper (8120).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // F5. Works on a fresh copy: sets up what's needed, then runs the server and opens the browser.
+      "name": "Inbox",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/dev.mjs",
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "outputCapture": "std",
+      "skipFiles": ["<node_internals>/**"],
+      "serverReadyAction": {
+        "pattern": "Uvicorn running on https?://[^:]+:([0-9]+)",
+        "uriFormat": "http://localhost:%s",
+        "action": "openExternally"
+      }
+    },
+    {
+      "name": "Server (Python breakpoints)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "studioapps.inbox.cli",
+      "args": ["serve", "--port", "8130"],
+      "preLaunchTask": "setup: if needed",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "windows": { "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe" },
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "INBOX_DATA_DIR": "${workspaceFolder}/data",
+        "INBOX_BASE_URL": "http://localhost:8130",
+        "INBOX_STALWART_BIN": "${workspaceFolder}/stalwart-bin/stalwart",
+        "INBOX_MAIL_HOST": "mail.localhost",
+        "INBOX_SPAM_NETWORK_CHECKS": "0",
+        // The server builds the web app and rebuilds it whenever you save.
+        "INBOX_WEB_WATCH": "1"
+      },
+      "justMyCode": true,
+      "console": "internalConsole",
+      "serverReadyAction": {
+        "pattern": "Uvicorn running on https?://[^:]+:([0-9]+)",
+        "uriFormat": "http://localhost:%s",
+        "action": "openExternally"
+      }
+    }
+  ]
+}
