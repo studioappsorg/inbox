@@ -21,15 +21,7 @@ from .worker import Worker
 
 log = logging.getLogger("inbox")
 
-# Reached without the base path: the phone set-up page, autoconfig, and Let's Encrypt.
-_OUTSIDE = (
-    "/api/v1/health",
-    "/_studio",
-    "/.well-known/",
-    "/mail/config-v1.1.xml",
-    "/autodiscover/",
-    "/Autodiscover/",
-)
+_OUTSIDE = hub.OUTSIDE_PATHS
 
 
 class BasePath:

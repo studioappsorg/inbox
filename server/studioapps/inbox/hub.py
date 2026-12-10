@@ -315,6 +315,19 @@ def _strip_sign_in_cookies(raw: str) -> str:
     return "; ".join(f"{k}={m.coded_value}" for k, m in jar.items() if k != accounts.SESSION_COOKIE)
 
 
+OUTSIDE_PATHS = (
+    "/api/v1/health",
+    "/_studio",
+    "/.well-known/",
+    "/mail/config-v1.1.xml",
+    "/autodiscover/",
+    "/Autodiscover/",
+)
+"""Reached without the base path: the hub's calls, the health check, and what the hub's Caddy sends
+from mail.<domain>, autoconfig.<domain> and autodiscover.<domain> (Let's Encrypt and mail apps),
+which come with no account: those answer from the address asked about."""
+
+
 class HubScope:
     """Inside the base path: every request is for the account the gateway names, as the person
     it names, if any."""
@@ -332,6 +345,8 @@ class HubScope:
         if root and path.startswith(root + "/"):
             path = path[len(root) :]
         if studio_path(path) or path == "/api/v1/health":
+            return await self.app(scope, receive, send)
+        if not root and path.startswith(OUTSIDE_PATHS):
             return await self.app(scope, receive, send)
         if hub_does(scope.get("method", "GET"), path):
             await problems.send(

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 (10 Dec 2026)
+
+- **Installable from StudioHub**: behind the hub, Let's Encrypt's checks and mail apps'
+  set-up requests (`/.well-known/`, `/mail/config-v1.1.xml`, `/autodiscover/`), which the hub's
+  Caddy sends from mail.<domain>, autoconfig.<domain> and autodiscover.<domain>, now reach Inbox
+  without an account. Before, they were refused with "Open Inbox from StudioHub". Needs
+  StudioHub 0.9.10, which publishes Inbox's mail ports and routes those names.
+
 ## 0.1.0 (10 Dec 2026)
 
 The first version: everything in the v1 design (docs/Inbox-design.md).

@@ -206,3 +206,14 @@ def test_people_from_the_hub_get_mailboxes(app: TestClient, sink: Sink) -> None:
     assert listed[f"ben@{domain}"]["status"] == "active"
     stats: dict[str, Any] = app.get("/_studio/accounts/acme/stats", headers=signed()).json()
     assert stats["stats"]["mailboxes"] == 2
+
+
+def test_mail_hosts_reach_inbox_without_an_account(app: TestClient) -> None:
+    """The hub's Caddy sends mail.<domain>, autoconfig.<domain> and autodiscover.<domain> straight
+    here, outside the gateway: no X-Studio-* headers and no base path."""
+    found = app.get("/mail/config-v1.1.xml", params={"emailaddress": "ada@acme-hub-tests.net"})
+    assert found.status_code == 200 and "acme-hub-tests.net" in found.text
+    assert app.post("/autodiscover/autodiscover.xml", content="<x/>").status_code == 200
+    assert app.get("/.well-known/acme-challenge/no-such-token-here").status_code in (404, 503)
+    # Everything else still needs the hub.
+    assert app.get("/inbox/api/v1/me").status_code == 404
