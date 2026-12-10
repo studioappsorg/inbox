@@ -3,11 +3,11 @@
  * the list (so you never scroll back to find your place), and writing in a pop-up too.
  */
 
-import { Badge, Button, EmptyState, Field, Modal, Notice, ServerPages, type PanelContent } from '@studioapps/ui';
+import { Badge, Button, EmptyState, Field, Modal, Notice, Select, ServerPages, type PanelContent } from '@studioapps/ui';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import {
-  api, apiUrl, sizeText, when, who,
-  type Folder, type MessageDetail, type MessagePage, type MyBox, type Summary,
+  api, apiUrl, sizeText, when, who, LABEL_COLOURS,
+  type Folder, type Label, type LabelColour, type MessageDetail, type MessagePage, type MyBox, type Summary,
 } from '../api';
 import { navigate, usePath } from '../router';
 import { useSession } from '../session';
@@ -17,8 +17,8 @@ import { Screen } from './Shell';
 
 const ROW = 52;
 
-interface Filters { q: string; unread: boolean; flagged: boolean; attachments: boolean }
-const NO_FILTERS: Filters = { q: '', unread: false, flagged: false, attachments: false };
+interface Filters { q: string; label: string; unread: boolean; flagged: boolean; attachments: boolean }
+const NO_FILTERS: Filters = { q: '', label: '', unread: false, flagged: false, attachments: false };
 
 export function MailScreen({ box }: { box: string | null }) {
   const path = usePath();
@@ -28,6 +28,7 @@ export function MailScreen({ box }: { box: string | null }) {
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   const [newFolder, setNewFolder] = useState(false);
   const [editFolder, setEditFolder] = useState<Folder | null>(null);
+  const [labelBox, setLabelBox] = useState<Label | 'new' | null>(null);
   const refresh = () => {
     reloadBoxes();
     setAgain((n) => n + 1);
@@ -35,13 +36,17 @@ export function MailScreen({ box }: { box: string | null }) {
 
   const all = boxes.state === 'ready' ? boxes.data.data : [];
   const current = all.find((b) => b.id === box) ?? all[0] ?? null;
-  const folderParam = new URLSearchParams(location.search).get('folder');
+  const params = new URLSearchParams(location.search);
+  const folderParam = params.get('folder');
+  const label = current?.labels.find((l) => l.id === params.get('label')) ?? null;
   const inbox = current?.folders.find((f) => f.role === 'inbox') ?? current?.folders[0] ?? null;
-  const folder = current?.folders.find((f) => f.id === folderParam) ?? (folderParam === 'all' ? null : inbox);
+  const folder = label ? null
+    : current?.folders.find((f) => f.id === folderParam) ?? (folderParam === 'all' ? null : inbox);
 
   useLive(current?.id ?? null, refresh);
 
   const open = (b: MyBox, f: Folder | null) => navigate(`/mail/${b.id}?folder=${f ? f.id : 'all'}`);
+  const openLabel = (b: MyBox, l: Label) => navigate(`/mail/${b.id}?label=${l.id}`);
   const left: PanelContent = {
     title: 'Folders',
     count: all.reduce((n, b) => n + (b.folders.find((f) => f.role === 'inbox')?.unread ?? 0), 0),
@@ -53,8 +58,9 @@ export function MailScreen({ box }: { box: string | null }) {
             {all.length > 1 && <h3 class="side-title" title={b.address}>{b.shared ? `${b.name || b.address} (shared)` : 'Mine'}</h3>}
             <ul>
               {b.folders.map((f) => (
-                <li key={f.id}>
+                <li key={f.id} style={f.depth ? { paddingLeft: `${Math.min(f.depth, 6) * 16}px` } : undefined}>
                   <a href="#" class={`folder${current?.id === b.id && folder?.id === f.id ? ' is-active' : ''}`}
+                     title={f.depth ? f.label : undefined}
                      onClick={(e) => { e.preventDefault(); open(b, f); }}>
                     <span class="folder__name">{folderIcon(f.role)} {f.name}</span>
                     {f.unread > 0 && f.role !== 'sent' && f.role !== 'trash' && <span class="folder__count">{f.unread}</span>}
@@ -66,6 +72,23 @@ export function MailScreen({ box }: { box: string | null }) {
               ))}
             </ul>
             {current?.id === b.id && <button type="button" class="link-button" onClick={() => setNewFolder(true)}>+ New folder</button>}
+            {(b.labels.length > 0 || current?.id === b.id) && <h3 class="side-title side-title--labels">Labels</h3>}
+            {b.labels.length > 0 && (
+              <ul>
+                {b.labels.map((l) => (
+                  <li key={l.id}>
+                    <a href="#" class={`folder${current?.id === b.id && label?.id === l.id ? ' is-active' : ''}`}
+                       onClick={(e) => { e.preventDefault(); openLabel(b, l); }}>
+                      <span class="folder__name"><span class={`label-dot label--${l.colour}`} aria-hidden="true" /> {l.name}</span>
+                    </a>
+                    {current?.id === b.id && (
+                      <button type="button" class="folder__edit" aria-label={`Change or delete the label ${l.name}`} onClick={() => setLabelBox(l)}>⋯</button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {current?.id === b.id && <button type="button" class="link-button" onClick={() => setLabelBox('new')}>+ New label</button>}
           </section>
         ))}
       </div>
@@ -86,7 +109,8 @@ export function MailScreen({ box }: { box: string | null }) {
   return (
     <Screen path={path} left={left}>
       {current && (
-        <MessageList key={`${current.id}:${folder?.id ?? 'all'}`} box={current} folder={folder} again={again} onChanged={refresh}
+        <MessageList key={`${current.id}:${label ? `label:${label.id}` : folder?.id ?? 'all'}`} box={current} folder={folder} label={label}
+                     again={again} onChanged={refresh}
                      onCompose={setComposing} />
       )}
       {boxes.state === 'loading' && <p class="muted">Loading…</p>}
@@ -98,6 +122,13 @@ export function MailScreen({ box }: { box: string | null }) {
         <FolderBox box={current} folder={editFolder} onClose={(changed) => {
           setEditFolder(null);
           if (changed) { refresh(); open(current, inbox); }
+        }} />
+      )}
+      {labelBox && current && (
+        <LabelBox box={current} label={labelBox === 'new' ? undefined : labelBox} onClose={(changed, gone) => {
+          setLabelBox(null);
+          if (changed) refresh();
+          if (gone && label?.id === gone) open(current, inbox);
         }} />
       )}
     </Screen>
@@ -137,21 +168,25 @@ function useLive(box: string | null, onChange: () => void) {
   }, [box]);
 }
 
-function MessageList({ box, folder, again, onChanged, onCompose }: {
-  box: MyBox; folder: Folder | null; again: number; onChanged: () => void; onCompose: (start: ComposeStart) => void;
+function MessageList({ box, folder, label, again, onChanged, onCompose }: {
+  box: MyBox; folder: Folder | null; label: Label | null; again: number; onChanged: () => void; onCompose: (start: ComposeStart) => void;
 }) {
   const [typed, setTyped] = useState('');
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const start = { ...NO_FILTERS, label: label?.id ?? '' };
+  const [filters, setFilters] = useState<Filters>(start);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [shown, setShown] = useState<Summary[]>([]);
   const [opened, setOpened] = useState<string | null>(null);
   const [busy, error, run] = useAction();
-  const searching = Boolean(filters.q || filters.unread || filters.flagged || filters.attachments);
+  const searching = Boolean(filters.q || filters.unread || filters.flagged || filters.attachments || (filters.label && !label));
+  const byId = useMemo(() => new Map(box.labels.map((l) => [l.id, l])), [box.labels]);
+  const filterLabel = byId.get(filters.label) ?? null;
 
   const query = useMemo(() => {
     const q = new URLSearchParams();
-    if (folder && !filters.q) q.set('folder', folder.id); // a search looks everywhere
+    if (folder && !filters.q && !filters.label) q.set('folder', folder.id); // a search looks everywhere
     if (filters.q) q.set('q', filters.q);
+    if (filters.label) q.set('label', filters.label);
     if (filters.unread) q.set('unread', '1');
     if (filters.flagged) q.set('flagged', '1');
     if (filters.attachments) q.set('attachments', '1');
@@ -165,6 +200,7 @@ function MessageList({ box, folder, again, onChanged, onCompose }: {
       onChanged();
     });
   const moveTargets = box.folders.filter((f) => f.id !== folder?.id && f.role !== 'drafts');
+  const chosen = shown.filter((m) => selected.has(m.id));
   const all = shown.length > 0 && shown.every((m) => selected.has(m.id));
   const toggle = (id: string) => {
     const next = new Set(selected);
@@ -177,7 +213,11 @@ function MessageList({ box, folder, again, onChanged, onCompose }: {
     <div class="mail">
       <header class="page-header">
         <div>
-          <h1>{searching && filters.q ? `Searching for “${filters.q}”` : folder ? folder.name : 'All mail'}</h1>
+          <h1>
+            {filters.q ? `Searching for “${filters.q}”${filterLabel ? ` in ${filterLabel.name}` : ''}`
+              : filterLabel ? <><span class={`label-dot label--${filterLabel.colour}`} aria-hidden="true" /> {filterLabel.name}</>
+              : folder ? folder.label : 'All mail'}
+          </h1>
           <p class="muted">{box.address}{box.shared ? ' (shared)' : ''}</p>
         </div>
         <div class="page-header__actions">
@@ -191,10 +231,17 @@ function MessageList({ box, folder, again, onChanged, onCompose }: {
       <form class="toolbar mail__search" onSubmit={(e) => { e.preventDefault(); setFilters({ ...filters, q: typed.trim() }); }}>
         <input class="search" type="search" placeholder="Search your mail" value={typed} onInput={(e) => setTyped(e.currentTarget.value)} aria-label="Search" />
         <Button type="submit">Search</Button>
+        {box.labels.length > 0 && (
+          <select class="mail__label-filter" value={filters.label} aria-label="Only mail with the label"
+                  onChange={(e) => setFilters({ ...filters, label: e.currentTarget.value })}>
+            <option value="">Any label</option>
+            {box.labels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        )}
         <label class="check check--inline"><input type="checkbox" checked={filters.unread} onChange={(e) => setFilters({ ...filters, unread: e.currentTarget.checked })} /> Unread</label>
         <label class="check check--inline"><input type="checkbox" checked={filters.flagged} onChange={(e) => setFilters({ ...filters, flagged: e.currentTarget.checked })} /> Starred</label>
         <label class="check check--inline"><input type="checkbox" checked={filters.attachments} onChange={(e) => setFilters({ ...filters, attachments: e.currentTarget.checked })} /> Attachments</label>
-        {searching && <button type="button" class="link-button" onClick={() => { setTyped(''); setFilters(NO_FILTERS); }}>Clear</button>}
+        {searching && <button type="button" class="link-button" onClick={() => { setTyped(''); setFilters(start); }}>Clear</button>}
       </form>
       <div class="mail__bulk" aria-live="polite">
         <label class="check check--inline">
@@ -209,8 +256,26 @@ function MessageList({ box, folder, again, onChanged, onCompose }: {
             <Button busy={busy} onClick={() => void act({ flagged: true })}>★ Star</Button>
             <select class="mail__move" value="" aria-label="Move to" onChange={(e) => { const to = e.currentTarget.value; if (to) void act({ move_to: to }); }}>
               <option value="">Move to…</option>
-              {moveTargets.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              {moveTargets.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
             </select>
+            {box.labels.length > 0 && (
+              <select class="mail__move" value="" aria-label="Label" onChange={(e) => {
+                const [how, id] = e.currentTarget.value.split(':');
+                if (id) void act(how === 'add' ? { add_labels: [id] } : { remove_labels: [id] });
+              }}>
+                <option value="">Label…</option>
+                <optgroup label="Add">
+                  {box.labels.filter((l) => !chosen.every((m) => m.labels.includes(l.id)))
+                    .map((l) => <option key={l.id} value={`add:${l.id}`}>{l.name}</option>)}
+                </optgroup>
+                {chosen.some((m) => m.labels.length > 0) && (
+                  <optgroup label="Take off">
+                    {box.labels.filter((l) => chosen.some((m) => m.labels.includes(l.id)))
+                      .map((l) => <option key={l.id} value={`remove:${l.id}`}>{l.name}</option>)}
+                  </optgroup>
+                )}
+              </select>
+            )}
             {folder?.role === 'junk'
               ? <Button busy={busy} onClick={() => void act({ junk: false })}>Not junk</Button>
               : <Button busy={busy} onClick={() => void act({ junk: true })}>Junk</Button>}
@@ -247,6 +312,8 @@ function MessageList({ box, folder, again, onChanged, onCompose }: {
                 }}>
                   <span class="message-row__who">{folder?.role === 'sent' || folder?.role === 'drafts' ? `To: ${who(m.to) || '(nobody yet)'}` : who(m.from) || '(unknown)'}</span>
                   <span class="message-row__text">
+                    {m.labels.map((id) => byId.get(id)).filter((l): l is Label => Boolean(l))
+                      .map((l) => <span key={l.id} class={`label-chip label--${l.colour}`}>{l.name}</span>)}
                     <span class="message-row__subject">{m.subject || '(no subject)'}</span>
                     <span class="message-row__preview"> {m.preview}</span>
                   </span>
@@ -263,18 +330,19 @@ function MessageList({ box, folder, again, onChanged, onCompose }: {
         )}
       </ServerPages>
       {opened && (
-        <Reader box={box} id={opened} order={shown.map((m) => m.id)} onOpen={setOpened}
+        <Reader box={box} id={opened} order={shown.map((m) => m.id)} onOpen={setOpened} onChanged={onChanged}
                 onClose={() => { setOpened(null); onChanged(); }} onCompose={(start) => { setOpened(null); onCompose(start); }} />
       )}
     </div>
   );
 }
 
-function Reader({ box, id, order, onOpen, onClose, onCompose }: {
-  box: MyBox; id: string; order: string[]; onOpen: (id: string) => void; onClose: () => void; onCompose: (start: ComposeStart) => void;
+function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
+  box: MyBox; id: string; order: string[]; onOpen: (id: string) => void; onClose: () => void; onChanged: () => void;
+  onCompose: (start: ComposeStart) => void;
 }) {
   const [remote, setRemote] = useState(false);
-  const [message] = useLoad(() => api<MessageDetail>(`/mail/${box.id}/messages/${id}${remote ? '?remote=1' : ''}`), [id, remote]);
+  const [message, reloadMessage] = useLoad(() => api<MessageDetail>(`/mail/${box.id}/messages/${id}${remote ? '?remote=1' : ''}`), [id, remote]);
   const [busy, error, run] = useAction();
   const at = order.indexOf(id);
   const junkFolder = box.folders.find((f) => f.role === 'junk');
@@ -284,6 +352,12 @@ function Reader({ box, id, order, onOpen, onClose, onCompose }: {
       if (close) onClose();
     });
   const m = message.state === 'ready' ? message.data : null;
+  const relabel = (body: { add_labels?: string[]; remove_labels?: string[] }) =>
+    run(async () => {
+      await api(`/mail/${box.id}/messages/change`, 'POST', { ids: [id], ...body });
+      reloadMessage();
+      onChanged();
+    });
   const inJunk = Boolean(m && junkFolder && m.folders.includes(junkFolder.id));
   return (
     <Modal title={m ? m.subject || '(no subject)' : 'Loading…'} onClose={onClose}>
@@ -310,6 +384,24 @@ function Reader({ box, id, order, onOpen, onClose, onCompose }: {
               <div><dt>To</dt><dd>{who(m.to)}</dd></div>
               {m.cc.length > 0 && <div><dt>Cc</dt><dd>{who(m.cc)}</dd></div>}
               <div><dt>Date</dt><dd>{new Date(m.received_at).toLocaleString()}</dd></div>
+              {box.labels.length > 0 && (
+                <div><dt>Labels</dt><dd class="reader__labels">
+                  {box.labels.filter((l) => m.labels.includes(l.id)).map((l) => (
+                    <span key={l.id} class={`label-chip label--${l.colour}`}>
+                      {l.name}
+                      <button type="button" class="label-chip__off" aria-label={`Take off ${l.name}`} disabled={busy}
+                              onClick={() => void relabel({ remove_labels: [l.id] })}>×</button>
+                    </span>
+                  ))}
+                  {box.labels.some((l) => !m.labels.includes(l.id)) && (
+                    <select class="reader__add-label" value="" aria-label="Add a label" disabled={busy}
+                            onChange={(e) => { const to = e.currentTarget.value; if (to) void relabel({ add_labels: [to] }); }}>
+                      <option value="">+ Label</option>
+                      {box.labels.filter((l) => !m.labels.includes(l.id)).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    </select>
+                  )}
+                </dd></div>
+              )}
             </dl>
             {m.remote_held && (
               <Notice action={<Button onClick={() => setRemote(true)}>Show pictures</Button>}>
@@ -342,27 +434,80 @@ img{max-width:100%;height:auto}a{color:${dark ? '#8ab4f8' : '#2f5d8a'}}blockquot
 </head><body>${html}</body></html>`;
 }
 
+/** The folders a folder may go inside: any but itself and the folders inside it. */
+function placesFor(box: MyBox, folder?: Folder): Array<[string, string]> {
+  const below = new Set<string>(folder ? [folder.id] : []);
+  for (const f of box.folders) if (f.parent_id && below.has(f.parent_id)) below.add(f.id);
+  return [['', 'Nothing: at the top'], ...box.folders.filter((f) => !below.has(f.id)).map((f): [string, string] => [f.id, f.label])];
+}
+
 function FolderBox({ box, folder, onClose }: { box: MyBox; folder?: Folder; onClose: (changed: boolean) => void }) {
   const [name, setName] = useState(folder?.name ?? '');
+  const [parent, setParent] = useState(folder?.parent_id ?? '');
   const [busy, error, run] = useAction();
+  const hasFolders = Boolean(folder && box.folders.some((f) => f.parent_id === folder.id));
   return (
     <Modal title={folder ? `Folder: ${folder.name}` : 'New folder'} onClose={() => onClose(false)}>
       <form class="ui-modal__form" onSubmit={(e) => {
         e.preventDefault();
         void run(async () => {
-          if (folder) await api(`/mail/${box.id}/folders/${folder.id}`, 'PATCH', { name });
-          else await api(`/mail/${box.id}/folders`, 'POST', { name });
+          const body = { name, parent_id: parent || null };
+          if (folder) await api(`/mail/${box.id}/folders/${folder.id}`, 'PATCH', body);
+          else await api(`/mail/${box.id}/folders`, 'POST', body);
           onClose(true);
         });
       }}>
         <div class="ui-modal__body">
           <Field label="Name" value={name} onValue={setName} required />
-          {folder && <p class="hint">A folder can be deleted once it's empty.</p>}
+          <Select label="Inside" value={parent} onValue={setParent} options={placesFor(box, folder)}
+                  hint="Put it inside another folder, such as Inbox, or keep it at the top." />
+          {folder && <p class="hint">{hasFolders ? 'A folder can be deleted once it\'s empty and has no folders inside it.' : 'A folder can be deleted once it\'s empty.'}</p>}
           {error && <Notice tone="error">{error}</Notice>}
         </div>
         <div class="ui-modal__foot">
-          <Button variant="primary" type="submit" busy={busy}>{folder ? 'Rename' : 'Make folder'}</Button>
+          <Button variant="primary" type="submit" busy={busy}>{folder ? 'Save' : 'Make folder'}</Button>
           {folder && <Button variant="danger" busy={busy} onClick={() => void run(async () => { await api(`/mail/${box.id}/folders/${folder.id}`, 'DELETE'); onClose(true); })}>Delete folder</Button>}
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function LabelBox({ box, label, onClose }: { box: MyBox; label?: Label; onClose: (changed: boolean, gone?: string) => void }) {
+  const [name, setName] = useState(label?.name ?? '');
+  const [colour, setColour] = useState<LabelColour>(label?.colour ?? 'blue');
+  const [busy, error, run] = useAction();
+  return (
+    <Modal title={label ? `Label: ${label.name}` : 'New label'} onClose={() => onClose(false)}>
+      <form class="ui-modal__form" onSubmit={(e) => {
+        e.preventDefault();
+        void run(async () => {
+          if (label) await api(`/mail/${box.id}/labels/${label.id}`, 'PATCH', { name, colour });
+          else await api(`/mail/${box.id}/labels`, 'POST', { name, colour });
+          onClose(true);
+        });
+      }}>
+        <div class="ui-modal__body">
+          <Field label="Name" value={name} onValue={setName} required placeholder="e.g. Clients" />
+          <fieldset class="label-colours">
+            <legend>Colour</legend>
+            {LABEL_COLOURS.map((c) => (
+              <label key={c} class={`label-colour label--${c}${colour === c ? ' is-on' : ''}`} title={c}>
+                <input type="radio" name="label-colour" value={c} checked={colour === c} onChange={() => setColour(c)} aria-label={c} />
+              </label>
+            ))}
+          </fieldset>
+          <p class="hint">A message can have as many labels as you like, and keeps them when it's moved to another folder.
+            {label && ' Deleting a label takes it off every message; the messages stay where they are.'}</p>
+          {error && <Notice tone="error">{error}</Notice>}
+        </div>
+        <div class="ui-modal__foot">
+          <Button variant="primary" type="submit" busy={busy}>{label ? 'Save' : 'Make label'}</Button>
+          {label && <Button variant="danger" busy={busy} onClick={() => {
+            if (confirm(`Delete the label ${label.name}? It's taken off every message; the messages stay.`)) {
+              void run(async () => { await api(`/mail/${box.id}/labels/${label.id}`, 'DELETE'); onClose(true, label.id); });
+            }
+          }}>Delete label</Button>}
         </div>
       </form>
     </Modal>

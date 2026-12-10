@@ -11,7 +11,8 @@ from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import Field
 
-from .. import compose, mail, mailboxes
+from .. import compose, labels, mail, mailboxes
+from ..db import transaction
 from ..deps import AppSettings, Db, UserPrincipal
 from ..errors import ProblemError
 from ..schemas import Strict
@@ -47,6 +48,7 @@ def my_mailboxes(request: Request, conn: Db, person: UserPrincipal) -> dict[str,
                     "name": b.name,
                     "shared": b.shared,
                     "folders": mail.folders(b),
+                    "labels": [labels.public(r) for r in labels.of_box(conn, b.mailbox_id)],
                 }
                 for b in found
             ]
@@ -65,6 +67,7 @@ def folders(box: str, request: Request, conn: Db, person: UserPrincipal) -> dict
 class FolderIn(Strict):
     name: Annotated[str, Field(min_length=1, max_length=100)]
     parent_id: str | None = None
+    """The folder it's inside; none for the top level."""
 
 
 @router.post("/{box}/folders", status_code=201, summary="Make a folder")
@@ -75,12 +78,14 @@ def create_folder(
     return {"id": _guard(lambda: mail.create_folder(b, body.name, body.parent_id))}
 
 
-@router.patch("/{box}/folders/{folder_id}", summary="Rename a folder")
+@router.patch("/{box}/folders/{folder_id}", summary="Rename a folder, or move it inside another")
 def rename_folder(
     box: str, folder_id: str, body: FolderIn, request: Request, conn: Db, person: UserPrincipal
 ) -> dict[str, Any]:
+    """Sending `parent_id` (null for the top level) moves it too; leaving it out only renames."""
     b = _box(request, conn, person.id, box)
-    _guard(lambda: mail.rename_folder(b, folder_id, body.name))
+    move = "parent_id" in body.model_fields_set
+    _guard(lambda: mail.change_folder(b, folder_id, body.name, parent_id=body.parent_id, move=move))
     return {"id": folder_id}
 
 
@@ -110,15 +115,30 @@ def messages(
     attachments: bool = False,
     after: Annotated[str, Query(pattern=r"^(\d{4}-\d{2}-\d{2})?$")] = "",
     before: Annotated[str, Query(pattern=r"^(\d{4}-\d{2}-\d{2})?$")] = "",
+    label: str = "",
     offset: Annotated[int, Query(ge=0, le=10_000_000)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, Any]:
     """Newest first, `limit` at a time from `offset`. Searching looks in every folder unless one
-    is named."""
+    is named. `label` (a label id) keeps to the messages with that label."""
     b = _box(request, conn, person.id, box)
-    filter_ = mail.search_filter(folder or None, q, unread, flagged, attachments, after, before)
+    keyword = labels.keywords(conn, b.mailbox_id, [label])[0] if label else ""
+    filter_ = mail.search_filter(folder or None, q, unread, flagged, attachments, after, before, keyword)
     found: dict[str, Any] = _guard(lambda: mail.page(b, filter_, offset, limit))
+    known = _known_labels(conn, b)
+    for item in found["data"]:
+        _label_ids(known, item)
     return found
+
+
+def _known_labels(conn: Db, b: mail.Box) -> dict[str, str]:
+    return {r["keyword"]: r["id"] for r in labels.of_box(conn, b.mailbox_id)}
+
+
+def _label_ids(known: dict[str, str], item: dict[str, Any]) -> dict[str, Any]:
+    """A message's label keywords, as the ids of this mailbox's labels (deleted ones left out)."""
+    item["labels"] = [known[k] for k in item.get("labels") or [] if k in known]
+    return item
 
 
 @router.get("/{box}/messages/{message_id}", summary="Read a message")
@@ -133,7 +153,7 @@ def read(
             b, message_id, base=settings.public_url, show_remote=remote, mark_seen=not keep_unread
         )
     )
-    return found
+    return _label_ids(_known_labels(conn, b), found)
 
 
 @router.get("/{box}/messages/{message_id}/blobs/{blob_id}", summary="An attachment")
@@ -177,11 +197,17 @@ class Change(Strict):
     """True: it's junk (to Junk, and the filter learns). False: not junk (back to Inbox)."""
     trash: bool = False
     """To Deleted; things already in Deleted or Junk are deleted for good."""
+    add_labels: list[str] = Field(default_factory=list, max_length=100)
+    """Label ids to put on them."""
+    remove_labels: list[str] = Field(default_factory=list, max_length=100)
+    """Label ids to take off them."""
 
 
 @router.post("/{box}/messages/change", summary="Mark, star, move, junk or delete messages")
 def change(box: str, body: Change, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     b = _box(request, conn, person.id, box)
+    add = labels.keywords(conn, b.mailbox_id, body.add_labels)
+    remove = labels.keywords(conn, b.mailbox_id, body.remove_labels)
 
     def work() -> dict[str, Any]:
         if body.trash:
@@ -189,11 +215,63 @@ def change(box: str, body: Change, request: Request, conn: Db, person: UserPrinc
         if body.junk is not None:
             return {"changed": mail.junk(b, body.ids, body.junk)}
         return {
-            "changed": mail.change(b, body.ids, seen=body.seen, flagged=body.flagged, move_to=body.move_to)
+            "changed": mail.change(
+                b,
+                body.ids,
+                seen=body.seen,
+                flagged=body.flagged,
+                move_to=body.move_to,
+                add_keywords=add,
+                remove_keywords=remove,
+            )
         }
 
     result: dict[str, Any] = _guard(work)
     return result
+
+
+# ---------------------------------------------------------------------------- labels
+
+
+class LabelIn(Strict):
+    name: Annotated[str, Field(min_length=1, max_length=60)]
+    colour: str = "blue"
+    """One of grey, red, orange, yellow, green, teal, blue, purple, pink."""
+
+
+@router.get("/{box}/labels", summary="A mailbox's labels")
+def list_labels(box: str, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    return {"data": [labels.public(r) for r in labels.of_box(conn, b.mailbox_id)]}
+
+
+@router.post("/{box}/labels", status_code=201, summary="Make a label")
+def create_label(
+    box: str, body: LabelIn, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    with transaction(conn):
+        return labels.create(conn, b.mailbox_id, body.name, body.colour)
+
+
+@router.patch("/{box}/labels/{label_id}", summary="Rename a label or change its colour")
+def update_label(
+    box: str, label_id: str, body: LabelIn, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    with transaction(conn):
+        return labels.update(conn, b.mailbox_id, label_id, body.name, body.colour)
+
+
+@router.delete("/{box}/labels/{label_id}", status_code=204, summary="Delete a label (messages are kept)")
+def delete_label(box: str, label_id: str, request: Request, conn: Db, person: UserPrincipal) -> Response:
+    """Takes it off every message that has it, then removes it. The messages stay where they are."""
+    b = _box(request, conn, person.id, box)
+    row = labels.get(conn, b.mailbox_id, label_id)
+    _guard(lambda: mail.drop_keyword(b, row["keyword"]))
+    with transaction(conn):
+        conn.execute("DELETE FROM labels WHERE id = ?", (label_id,))
+    return Response(status_code=204)
 
 
 # ---------------------------------------------------------------------------- writing

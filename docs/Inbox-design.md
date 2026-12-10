@@ -84,11 +84,12 @@ Steps that can't be automated (for example DNS not on Cloudflare) show the exact
 
 Follows the Studio Apps rules: a web app, not a web site; no page scrolling on desktop; long lists paged in one window; items open in a popup modal; buttons on the side set in Appearance; light and dark modes with an accent colour; the numbered How To side panel.
 
-- Side bar: Inbox, Sent, Drafts, Archive, Junk, Trash, custom folders, shared mailboxes
+- Side bar: Inbox, Sent, Drafts, Archive, Junk, Trash, custom folders (**Built:** folders inside folders, shown as a tree), labels, shared mailboxes
 - Message list: paged, with unread state, flags, multi-select, move, archive and delete
 - Message view (popup): sanitised HTML (remote images blocked until allowed), attachments, reply, reply-all, forward
 - Compose (popup): rich text, attachments, signature per identity, send-from shared mailbox, draft autosave
-- Search: from, to, subject, body, date range and has-attachment (JMAP Email/query)
+- Search: from, to, subject, body, date range, has-attachment and label (JMAP Email/query)
+- Labels (**Built:** 0.3.0): a mailbox's labels, each with a name and colour, are in Inbox's database (`labels`); a message has one when it carries the label's keyword (`lbl_…`, the label's id in lower case) in Stalwart. So labels go with a message between folders, are shared in a shared mailbox, are searched with `hasKeyword`, and show on phones as IMAP flags. Renaming changes only the database; deleting takes the keyword off every message first.
 - Junk: "Not junk" and "Junk" buttons that train Stalwart's filter
 - Settings (per user): signature, out-of-office (Sieve vacation), simple rules (Sieve), app passwords
 - Settings (Owner): domain status and DNS checks, quotas, aliases, shared mailboxes, retention
@@ -166,6 +167,8 @@ Phones and desktop mail apps (Apple Mail, Gmail app, Outlook, Thunderbird) conne
 - **Notices** (mailbox nearly full, a leaver's mailbox about to be deleted) are placed straight
   into the person's Inbox, from postmaster@, so they arrive even before sending is set up.
 - **Rules and out-of-office** are one Sieve script per mailbox, written by Inbox (a mailbox
-  runs one script at a time).
+  runs one script at a time). A rule's folder is the folder's path, a folder inside another
+  after a "/" (`fileinto :create "Inbox/Archive"`, Stalwart's separator); a rule that labels
+  mail adds the label's keyword (`addflag`).
 - **Not in v1:** encryption (v2), calendar and contacts (Contact and Timekeeper own those),
   "last used" for phones.

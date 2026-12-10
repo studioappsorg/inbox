@@ -87,7 +87,17 @@ def box(server: MailServer, conn: sqlite3.Connection, user_id: str, mailbox_id: 
 # ---------------------------------------------------------------------------- folders
 
 
+SEPARATOR = "/"
+"""Between a folder and the one it's inside, in the mail server's folder paths ("Inbox/Archive"),
+as rules (Sieve fileinto) and phones (IMAP) name them. So no folder name may have one."""
+
+
 def folders(b: Box) -> list[dict[str, Any]]:
+    """Every folder as a tree, flattened: each one straight after the folder it's inside.
+
+    `path` is the mail server's name for it ("Inbox/Archive"), which rules use; `label` is the
+    same in the names people see, with arrows between; `depth` is how far in it is (0 at the top).
+    """
     found = b.jmap.one(
         "Mailbox/get",
         {
@@ -104,17 +114,40 @@ def folders(b: Box) -> list[dict[str, Any]]:
             f["name"].lower(),
         )
 
-    return [
-        {
-            "id": f["id"],
-            "name": ROLE_NAMES.get(f.get("role") or "", f["name"]),
-            "role": f.get("role"),
-            "parent_id": f.get("parentId"),
-            "total": f.get("totalEmails", 0),
-            "unread": f.get("unreadEmails", 0),
-        }
-        for f in sorted(found, key=order)
-    ]
+    ids = {f["id"] for f in found}
+    inside: dict[str | None, list[dict[str, Any]]] = {}
+    for f in found:
+        parent = f.get("parentId")
+        inside.setdefault(parent if parent in ids else None, []).append(f)
+
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def walk(parent: str | None, path: str, label: str, depth: int) -> None:
+        for f in sorted(inside.get(parent, []), key=order):
+            if f["id"] in seen:  # a loop: shouldn't happen, but never hang on one
+                continue
+            seen.add(f["id"])
+            shown = ROLE_NAMES.get(f.get("role") or "", f["name"])
+            here = f"{path}{SEPARATOR}{f['name']}" if path else f["name"]
+            here_label = f"{label} \u203a {shown}" if label else shown
+            out.append(
+                {
+                    "id": f["id"],
+                    "name": shown,
+                    "role": f.get("role"),
+                    "parent_id": f.get("parentId") if f.get("parentId") in ids else None,
+                    "path": here,
+                    "label": here_label,
+                    "depth": depth,
+                    "total": f.get("totalEmails", 0),
+                    "unread": f.get("unreadEmails", 0),
+                }
+            )
+            walk(f["id"], here, here_label, depth + 1)
+
+    walk(None, "", "", 0)
+    return out
 
 
 def folder_by_role(b: Box, role: str) -> str:
@@ -129,30 +162,85 @@ def folder_by_role(b: Box, role: str) -> str:
     raise ProblemError(404, "no-folder", f"No {ROLE_NAMES.get(role, role)} folder", None)
 
 
+def _folder_name(name: str) -> str:
+    name = " ".join(name.split())
+    if not name:
+        raise ProblemError(422, "bad-folder-name", "Give the folder a name", None)
+    if SEPARATOR in name:
+        raise ProblemError(
+            422, "bad-folder-name", f"A folder name can't have “{SEPARATOR}” in it",
+            "To put a folder inside another, choose that folder under Inside.",
+        )  # fmt: skip
+    return name
+
+
+def _check_parent(b: Box, folder_id: str | None, parent_id: str | None) -> None:
+    """The folder it goes inside must be one of this mailbox's, and (when moving one) not
+    itself or a folder inside it."""
+    if parent_id is None:
+        return
+    tree = folders(b)
+    if not any(f["id"] == parent_id for f in tree):
+        raise ProblemError(422, "no-folder", "That folder isn't there any more", "Choose another.")
+    if folder_id is None:
+        return
+    below = {folder_id}
+    for f in tree:  # in tree order, so a folder's parent is always seen before it
+        if f["parent_id"] in below:
+            below.add(f["id"])
+    if parent_id in below:
+        raise ProblemError(422, "folder-in-itself", "A folder can't go inside itself", None)
+
+
+def _not_set(answer: dict[str, Any], key: str, action: str) -> None:
+    """A clear problem when the mail server didn't make or change a folder (a name taken, say)."""
+    failed = (answer.get(f"not{action.capitalize()}") or {}).get(key)
+    if not failed:
+        set_result(answer, key, action=action)
+        return
+    if failed.get("type") in ("alreadyExists",) or "exist" in str(failed.get("description", "")).lower():
+        raise ProblemError(409, "folder-exists", "There's already a folder with that name there", None)
+    raise ProblemError(
+        422, "folder-not-saved", "That folder couldn't be saved", str(failed.get("description") or "")
+    )
+
+
 def create_folder(b: Box, name: str, parent_id: str | None) -> str:
+    name = _folder_name(name)
+    _check_parent(b, None, parent_id)
     answer = b.jmap.one(
         "Mailbox/set", {"accountId": b.account, "create": {"f": {"name": name, "parentId": parent_id}}}
     )
-    return str(set_result(answer, "f")["id"])
+    _not_set(answer, "f", "created")
+    return str(answer["created"]["f"]["id"])
+
+
+def change_folder(b: Box, folder_id: str, name: str, *, parent_id: str | None, move: bool) -> None:
+    """Rename it, and (when `move`) put it inside `parent_id`, or at the top when that's None."""
+    patch: dict[str, Any] = {"name": _folder_name(name)}
+    if move:
+        _check_parent(b, folder_id, parent_id)
+        patch["parentId"] = parent_id
+    answer = b.jmap.one("Mailbox/set", {"accountId": b.account, "update": {folder_id: patch}})
+    _not_set(answer, folder_id, "updated")
 
 
 def rename_folder(b: Box, folder_id: str, name: str) -> None:
-    answer = b.jmap.one("Mailbox/set", {"accountId": b.account, "update": {folder_id: {"name": name}}})
-    set_result(answer, folder_id, action="updated")
+    change_folder(b, folder_id, name, parent_id=None, move=False)
 
 
 def delete_folder(b: Box, folder_id: str) -> None:
-    """Only an empty folder of the person's own making (the mail server refuses others)."""
+    """Only an empty folder of the person's own making, with no folders inside it (the mail
+    server refuses others)."""
     answer = b.jmap.one(
         "Mailbox/set", {"accountId": b.account, "destroy": [folder_id], "onDestroyRemoveEmails": False}
     )
     if folder_id not in (answer.get("destroyed") or []):
         reason = (answer.get("notDestroyed") or {}).get(folder_id, {})
-        detail = (
-            "Move or delete what's in it first."
-            if reason.get("type") == "mailboxHasEmail"
-            else reason.get("description")
-        )
+        detail = {
+            "mailboxHasEmail": "Move or delete what's in it first.",
+            "mailboxHasChild": "Move or delete the folders inside it first.",
+        }.get(reason.get("type") or "", reason.get("description"))
         raise ProblemError(409, "folder-not-deleted", "That folder can't be deleted", detail)
 
 
@@ -177,16 +265,20 @@ def _summary(e: dict[str, Any]) -> dict[str, Any]:
         "flagged": bool(keywords.get("$flagged")),
         "answered": bool(keywords.get("$answered")),
         "draft": bool(keywords.get("$draft")),
+        "labels": sorted(k.lower() for k, v in keywords.items() if v and k.lower().startswith("lbl_")),
+        # Label keywords here; the API turns them into label ids (labels.on_message).
     }
 
 
 def search_filter(
     folder_id: str | None, text: str = "", unread: bool = False, flagged: bool = False,
-    attachments: bool = False, after: str = "", before: str = "",
+    attachments: bool = False, after: str = "", before: str = "", keyword: str = "",
 ) -> dict[str, Any]:  # fmt: skip
     conditions: list[dict[str, Any]] = []
     if folder_id:
         conditions.append({"inMailbox": folder_id})
+    if keyword:  # a label
+        conditions.append({"hasKeyword": keyword})
     if text.strip():
         conditions.append({"text": text.strip()[:200]})
     if unread:
@@ -333,9 +425,16 @@ def change(
     seen: bool | None = None,
     flagged: bool | None = None,
     move_to: str | None = None,
+    add_keywords: list[str] | None = None,
+    remove_keywords: list[str] | None = None,
 ) -> list[str]:
-    """Mark read/unread, star, or move to a folder (by id). Returns the ids changed."""
+    """Mark read/unread, star, move to a folder (by id), or put on and take off labels (by their
+    keywords). Returns the ids changed."""
     patch: dict[str, Any] = {}
+    for keyword in add_keywords or []:
+        patch[f"keywords/{keyword}"] = True
+    for keyword in remove_keywords or []:
+        patch[f"keywords/{keyword}"] = None
     if seen is not None:
         patch["keywords/$seen"] = True if seen else None
     if flagged is not None:
@@ -393,3 +492,22 @@ def empty_folder(b: Box, folder_id: str) -> int:
             return total
         b.jmap.one("Email/set", {"accountId": b.account, "destroy": ids})
         total += len(ids)
+
+
+def drop_keyword(b: Box, keyword: str) -> int:
+    """Take a label off every message that has it (when the label is deleted)."""
+    total = 0
+    while True:
+        ids = b.jmap.one(
+            "Email/query", {"accountId": b.account, "filter": {"hasKeyword": keyword}, "limit": 500}
+        )["ids"]
+        if not ids:
+            return total
+        answer = b.jmap.one(
+            "Email/set",
+            {"accountId": b.account, "update": {i: {f"keywords/{keyword}": None} for i in ids}},
+        )
+        changed = len(answer.get("updated") or {})
+        total += changed
+        if not changed:  # nothing would change: don't go round for ever
+            return total

@@ -124,9 +124,19 @@ export interface Mailbox {
   created_at: string;
 }
 
-export interface Folder { id: string; name: string; role: string | null; parent_id: string | null; total: number; unread: number }
+/** `path` is the mail server's name ("Inbox/Archive", what rules use); `label` is the same in the
+ * names people see ("Inbox › Archive"); `depth` is how far in (0 at the top). Listed as a tree:
+ * each folder straight after the one it's inside. */
+export interface Folder {
+  id: string; name: string; role: string | null; parent_id: string | null;
+  path: string; label: string; depth: number; total: number; unread: number;
+}
 
-export interface MyBox { id: string; address: string; name: string; shared: boolean; folders: Folder[] }
+export const LABEL_COLOURS = ['grey', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
+export type LabelColour = (typeof LABEL_COLOURS)[number];
+export interface Label { id: string; name: string; colour: LabelColour }
+
+export interface MyBox { id: string; address: string; name: string; shared: boolean; folders: Folder[]; labels: Label[] }
 
 export interface EmailAddress { name: string | null; email: string }
 
@@ -146,6 +156,8 @@ export interface Summary {
   flagged: boolean;
   answered: boolean;
   draft: boolean;
+  /** Label ids. */
+  labels: string[];
 }
 
 export interface MessagePage { data: Summary[]; total: number; position: number }
@@ -206,7 +218,14 @@ export interface DnsRecord {
   why: string; ok: boolean; found: string[]; advice_only?: boolean;
 }
 
-export interface Rule { field: 'from' | 'to' | 'subject'; contains: string; action: 'move' | 'read' | 'star' | 'delete'; folder: string; stop: boolean }
+export interface Rule {
+  field: 'from' | 'to' | 'subject'; contains: string; action: 'move' | 'read' | 'star' | 'delete' | 'label';
+  /** For move: the folder's path ("Inbox/Archive"). */
+  folder: string;
+  /** For label: the label's id. */
+  label: string;
+  stop: boolean;
+}
 export interface OutOfOffice { enabled: boolean; subject: string; message: string; start: string | null; end: string | null }
 export interface ServerSettings {
   username: string;

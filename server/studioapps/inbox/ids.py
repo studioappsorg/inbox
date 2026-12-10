@@ -14,6 +14,7 @@ PREFIXES: Final = {
     "job": "job",
     "rule": "rul",
     "export": "exp",
+    "label": "lbl",
 }
 
 

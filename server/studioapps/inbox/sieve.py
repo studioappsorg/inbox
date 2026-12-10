@@ -20,13 +20,16 @@ class Rule(BaseModel):
 
     field: Literal["from", "to", "subject"] = "from"
     contains: str = Field(min_length=1, max_length=200)
-    action: Literal["move", "read", "star", "delete"] = "move"
-    folder: str = Field(default="", max_length=100)
-    """For move: the folder's name."""
+    action: Literal["move", "read", "star", "delete", "label"] = "move"
+    folder: str = Field(default="", max_length=500)
+    """For move: the folder's path in the mail server, a folder inside another after a "/"
+    ("Inbox/Archive"). Made if it isn't there."""
+    label: str = Field(default="", max_length=60)
+    """For label: the label's id."""
     stop: bool = True
     """Don't look at later rules for this message."""
 
-    @field_validator("contains", "folder")
+    @field_validator("contains", "folder", "label")
     @classmethod
     def _plain(cls, value: str) -> str:
         if any(c in value for c in "\r\n\0"):
@@ -63,8 +66,10 @@ def _multiline(text: str) -> str:
 _HEADER = {"from": "From", "to": "To", "subject": "Subject"}
 
 
-def script(rules: list[Rule], away: OutOfOffice) -> str:
-    """The Sieve script for these choices ("" when there's nothing to do)."""
+def script(rules: list[Rule], away: OutOfOffice, label_keywords: dict[str, str] | None = None) -> str:
+    """The Sieve script for these choices ("" when there's nothing to do). `label_keywords`: each
+    label id's keyword, for rules that label mail (a rule for a label that's gone does nothing)."""
+    label_keywords = label_keywords or {}
     body: list[str] = []
     needs: set[str] = set()
     for rule in rules:
@@ -72,15 +77,19 @@ def script(rules: list[Rule], away: OutOfOffice) -> str:
         if rule.field != "subject":
             test = f"address :contains {quote(_HEADER[rule.field])} {quote(rule.contains)}"
         actions: list[str] = []
-        if rule.action == "move" and rule.folder:
+        if rule.action == "move" and rule.folder.strip("/ "):
             needs |= {"fileinto", "mailbox"}
-            actions.append(f"fileinto :create {quote(rule.folder)};")
+            path = "/".join(part.strip() for part in rule.folder.split("/") if part.strip())
+            actions.append(f"fileinto :create {quote(path)};")
         elif rule.action == "read":
             needs.add("imap4flags")
             actions.append('addflag "\\\\Seen";')
         elif rule.action == "star":
             needs.add("imap4flags")
             actions.append('addflag "\\\\Flagged";')
+        elif rule.action == "label" and rule.label in label_keywords:
+            needs.add("imap4flags")
+            actions.append(f"addflag {quote(label_keywords[rule.label])};")
         elif rule.action == "delete":
             needs |= {"fileinto", "mailbox"}
             actions.append('fileinto :specialuse "\\\\Trash" "Deleted Items";')

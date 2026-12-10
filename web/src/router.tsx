@@ -56,16 +56,21 @@ export function navigate(to: string, { replace = false } = {}): void {
     .finally(go);
 }
 
+/**
+ * The app path, without the query. The screen redraws when either changes: `/mail/x?folder=a`
+ * to `?folder=b` keeps the path the same, and must still show the other folder.
+ */
 export function usePath(): string {
-  const [path, setPath] = useState(appPath());
+  const [where, setWhere] = useState(appPath() + location.search);
   useEffect(() => {
-    const update = () => setPath(appPath());
+    const update = () => setWhere(appPath() + location.search);
     listeners.add(update);
     return () => {
       listeners.delete(update);
     };
   }, []);
-  return path;
+  const at = where.indexOf('?');
+  return at < 0 ? where : where.slice(0, at);
 }
 
 /** `match('/campaigns/:id', '/campaigns/cmp_1')` → `{ id: 'cmp_1' }`; null when it doesn't match. */

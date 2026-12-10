@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 (11 Dec 2026)
+
+- **Choosing another folder works every time.** After the first folder you chose, clicking
+  another one did nothing until the page was reloaded: the app only redrew when the page's path
+  changed, and choosing a folder changes only the `?folder=` part of the address. It now redraws
+  for either (this also affects any other screen whose address differs only after the `?`).
+- **Folders inside folders.** New folder has an *Inside* choice (for example Inbox, so you get
+  Inbox › Archive), and ⋯ beside a folder renames it or moves it inside another, or back to the
+  top. Folders are listed as a tree, indented under the one they're in, and the Move to list
+  shows the whole path. A folder can't go inside itself, names can't have "/" in them, and a
+  folder with folders inside it can't be deleted until they're moved or deleted.
+- **Rules can file into any folder, including ones inside others.** My settings > Rules now
+  chooses the folder from a list (Inbox › Archive is filed by its path, `Inbox/Archive`), or
+  *A new folder…* to type a name that's made when mail first goes there.
+- **Labels.** Make labels with a name and colour under Labels on the left (+ New label; ⋯ to
+  rename, recolour or delete). Put them on ticked messages with *Label…*, or in an open message
+  with *+ Label* (and × to take one off). A message can have any number, and keeps them when it's
+  moved. Click a label to see all its mail, from every folder, or choose it beside Search to
+  look for words in it. Rules can label mail as it arrives (*Label it*). A shared mailbox's
+  labels are shared by everyone in it. Labels are kept as message keywords in the mail server,
+  so phones see them as IMAP flags. Deleting a label takes it off every message; the messages stay.
+
 ## 0.2.0 (10 Dec 2026)
 
 - **Pictures in messages.** Press Picture, or paste or drop one in. Click a picture to make it

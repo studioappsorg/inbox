@@ -17,7 +17,10 @@ const HELP: Array<[RegExp, Help]> = [
       'To write something new, press New message.',
     ],
     good: [
-      'Tick messages to move, star or delete several at once.',
+      'Tick messages to move, star, label or delete several at once.',
+      'To put a folder inside another (Inbox, then Archive), press + New folder and choose it under Inside. Press ⋯ beside a folder to rename or move it.',
+      'Labels go on messages wherever they\'re filed, as many as you like. Press + New label, then use Label… on ticked messages, or + Label in an open message.',
+      'Click a label on the left to see all its mail, or choose it beside Search to look for words in it.',
       'Wrongly in Junk? Open it and press Not junk. The filter learns.',
       'Pictures from other websites are held back until you press Show pictures: they tell senders you opened it.',
       'Search looks in every folder unless you pick one.',
@@ -33,8 +36,8 @@ const HELP: Array<[RegExp, Help]> = [
     good: ['Each sender gets the reply once a day at most.', 'It stops by itself after the last day.'],
   }],
   [/^\/me\/rules/, {
-    steps: ['Press Add a rule.', 'Choose what to look at (who it\'s from, who it\'s to, or the subject) and the words to look for.', 'Choose what happens: move it to a folder, mark it read, star it or delete it.', 'Press Save.'],
-    good: ['Rules work as mail arrives, on your phone too.', 'A folder that doesn\'t exist yet is made.'],
+    steps: ['Press Add a rule.', 'Choose what to look at (who it\'s from, who it\'s to, or the subject) and the words to look for.', 'Choose what happens: move it to a folder, label it, mark it read, star it or delete it.', 'Press Save.'],
+    good: ['Rules work as mail arrives, on your phone too.', 'Any folder can be chosen, including ones inside others, such as Inbox › Archive.', 'Choose A new folder… to type a name: it\'s made when mail first goes there.'],
   }],
   [/^\/me\/phones/, {
     steps: ['Press Add a phone, and give it a name.', 'iPhone: scan the code with the camera, tap Add to iPhone, then install the profile in Settings.', 'Android and others: scan the code and copy the settings into your mail app.'],

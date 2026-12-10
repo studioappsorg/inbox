@@ -67,6 +67,13 @@ def test_rules_become_one_sieve_script() -> None:
     assert "\n..\n" in text  # a line with just "." survives the text: block
     assert 'currentdate :value "ge" "date" "2026-12-20"' in text
     assert sieve.script([], sieve.OutOfOffice()) == ""
+    # A folder inside another goes by its path; a label by its keyword (none for a label that's gone).
+    inside = sieve.Rule(field="from", contains="bank", action="move", folder=" Inbox / Archive ")
+    labelled = sieve.Rule(field="subject", contains="order", action="label", label="lbl_A", stop=False)
+    gone = sieve.Rule(field="subject", contains="x", action="label", label="lbl_B")
+    text = sieve.script([inside, labelled, gone], sieve.OutOfOffice(), {"lbl_A": "lbl_a"})
+    assert 'fileinto :create "Inbox/Archive";' in text and 'addflag "lbl_a";' in text
+    assert "lbl_B" not in text and text.count("if ") == 2
     with pytest.raises(ValueError):
         sieve.Rule(contains="two\nlines")
 

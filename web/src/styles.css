@@ -55,6 +55,33 @@
 .folder__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder__count { flex: none; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--ui-accent); color: #fff; font-size: 12px; font-weight: 700; text-align: center; }
 .folders .link-button { margin: 6px 10px 0; font-size: 13px; }
+.side-title--labels { margin-top: 18px; padding-left: 10px; }
+
+/* ---- Labels ------------------------------------------------------------- */
+
+.label--grey { --label: #8a94a6; }
+.label--red { --label: #d64545; }
+.label--orange { --label: #e0812b; }
+.label--yellow { --label: #d6a815; }
+.label--green { --label: #3c9a5f; }
+.label--teal { --label: #1f9a9a; }
+.label--blue { --label: #3b78d8; }
+.label--purple { --label: #8a5cd0; }
+.label--pink { --label: #d4508f; }
+.label-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--label); vertical-align: middle; }
+.label-chip { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; vertical-align: 1px;
+  color: var(--ui-text); background: color-mix(in srgb, var(--label) 22%, transparent); border: 1px solid color-mix(in srgb, var(--label) 55%, transparent); }
+.label-chip__off { border: 0; background: none; color: var(--ui-muted); cursor: pointer; padding: 0 0 0 4px; font-size: 14px; line-height: 1; }
+.label-chip__off:hover { color: var(--ui-text); }
+.reader__labels { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.reader__add-label, .mail__label-filter { padding: 3px 6px; border: 1px solid var(--ui-input-border); border-radius: 8px; background: var(--ui-surface); font-size: 13px; }
+.mail__label-filter { padding: 7px 8px; font-size: inherit; }
+.label-colours { display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin: 0; padding: 0; }
+.label-colours legend { margin-bottom: 6px; font-weight: 600; }
+.label-colour { width: 28px; height: 28px; border-radius: 50%; background: var(--label); cursor: pointer; outline: 2px solid transparent; outline-offset: 2px; }
+.label-colour.is-on { outline-color: var(--ui-text); }
+.label-colour input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.label-colour:focus-within { outline-color: var(--ui-accent); }
 
 /* ---- The list ----------------------------------------------------------- */
 

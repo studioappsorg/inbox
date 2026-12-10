@@ -11,7 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 
-from .. import devices, mailboxes, sanitize, sieve
+from .. import devices, labels, mailboxes, sanitize, sieve
 from ..db import now, transaction
 from ..deps import AppSettings, Db, UserPrincipal
 from ..errors import ProblemError
@@ -107,9 +107,15 @@ def put_prefs(
 ) -> dict[str, Any]:
     row = _mine(conn, person.id)
     before = _load(conn, row["id"])
+    mine = {r["id"]: r["keyword"] for r in labels.of_box(conn, row["id"])}
+    for rule in body.rules:
+        if rule.action == "label" and rule.label not in mine:
+            raise ProblemError(422, "no-label", "A rule's label isn't there any more", "Choose another.")
+        if rule.action == "move" and not rule.folder.strip("/ "):
+            raise ProblemError(422, "no-folder", "Choose a folder for each rule that moves mail", None)
     if (before.rules, before.out_of_office) != (body.rules, body.out_of_office):
         try:
-            _install_script(request, conn, row, sieve.script(body.rules, body.out_of_office))
+            _install_script(request, conn, row, sieve.script(body.rules, body.out_of_office, mine))
         except (JmapError, MailServerDown) as exc:
             raise mailboxes.problem_from(exc) from None
     with transaction(conn):

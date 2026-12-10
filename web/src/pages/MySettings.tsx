@@ -2,7 +2,7 @@
 
 import { Button, Card, Checkbox, CopyText, EmptyState, Field, Modal, Notice, PageHeader, Select, Tabs, TextArea, formatDate } from '@studioapps/ui';
 import { useRef, useState } from 'preact/hooks';
-import { api, type Device, type NewDevice, type Prefs, type Rule, type ServerSettings } from '../api';
+import { api, type Device, type MyBox, type NewDevice, type Prefs, type Rule, type ServerSettings } from '../api';
 import { RichEditor } from '../editor';
 import { useSession } from '../session';
 import { useAction, useLoad } from '../ui';
@@ -92,33 +92,58 @@ function Away({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
 }
 
 const FIELDS: Array<[string, string]> = [['from', "It's from"], ['to', "It's to"], ['subject', 'The subject has']];
-const ACTIONS: Array<[string, string]> = [['move', 'Move it to the folder'], ['read', 'Mark it read'], ['star', 'Star it'], ['delete', 'Delete it']];
+const ACTIONS: Array<[string, string]> = [
+  ['move', 'Move it to the folder'], ['label', 'Label it'], ['read', 'Mark it read'], ['star', 'Star it'], ['delete', 'Delete it'],
+];
+const NEW_FOLDER = '__new__';
 
 function Rules({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
-  const [rules, setRules] = useState<Rule[]>(prefs.rules);
+  const [rules, setRules] = useState<Rule[]>(prefs.rules.map((r) => ({ ...r, label: r.label ?? '' })));
+  const [typing, setTyping] = useState<Set<number>>(new Set());
+  const [boxes] = useLoad(() => api<{ data: MyBox[] }>('/mail'), []);
+  const mine = boxes.state === 'ready' ? boxes.data.data.find((b) => !b.shared) ?? null : null;
   const { busy, error, done, save } = useSave(prefs, onSaved);
   const set = (n: number, change: Partial<Rule>) => setRules(rules.map((r, i) => (i === n ? { ...r, ...change } : r)));
+  const folders = (mine?.folders ?? []).filter((f) => f.role !== 'drafts' && f.role !== 'sent');
+  const folderOptions = (current: string): Array<[string, string]> => {
+    const list: Array<[string, string]> = folders.map((f) => [f.path, f.label]);
+    if (current && !list.some(([path]) => path === current)) list.push([current, `${current.split('/').join(' › ')} (made when mail first goes there)`]);
+    return [['', 'Choose a folder…'], ...list, [NEW_FOLDER, 'A new folder…']];
+  };
+  const labels = mine?.labels ?? [];
+  const actions = ACTIONS.filter(([a]) => a !== 'label' || labels.length > 0 || rules.some((r) => r.action === 'label'));
   return (
     <Card title="Rules">
       <form class="form" onSubmit={(e) => { e.preventDefault(); void save({ rules: rules.filter((r) => r.contains.trim()) }); }}>
         {rules.length === 0 && <p class="muted">No rules yet. Rules sort mail as it arrives, on your phone too.</p>}
+        {boxes.state === 'error' && <Notice tone="error">Your folders couldn't be loaded: {boxes.error}</Notice>}
         {rules.map((r, n) => (
           <fieldset key={n} class="rule">
             <legend>Rule {n + 1}</legend>
             <div class="rule__row">
               <Select label="When" value={r.field} options={FIELDS} onValue={(v) => set(n, { field: v as Rule['field'] })} />
               <Field label="the words" value={r.contains} onValue={(v) => set(n, { contains: v })} placeholder="e.g. invoice" />
-              <Select label="then" value={r.action} options={ACTIONS} onValue={(v) => set(n, { action: v as Rule['action'] })} />
-              {r.action === 'move' && <Field label="Folder" value={r.folder} onValue={(v) => set(n, { folder: v })} placeholder="e.g. Invoices" />}
+              <Select label="then" value={r.action} options={actions} onValue={(v) => set(n, { action: v as Rule['action'] })} />
+              {r.action === 'move' && (typing.has(n)
+                ? <Field label="New folder" value={r.folder} onValue={(v) => set(n, { folder: v.replace(/\//g, '') })} placeholder="e.g. Invoices"
+                         hint="Made when mail first goes there. For one inside another, make it in Mail first." />
+                : <Select label="Folder" value={r.folder} options={folderOptions(r.folder)} onValue={(v) => {
+                    if (v === NEW_FOLDER) { setTyping(new Set(typing).add(n)); set(n, { folder: '' }); }
+                    else set(n, { folder: v });
+                  }} />)}
+              {r.action === 'label' && (
+                <Select label="Label" value={r.label} onValue={(v) => set(n, { label: v })}
+                        options={[['', 'Choose a label…'], ...labels.map((l): [string, string] => [l.id, l.name])]} />
+              )}
             </div>
             <div class="actions">
               <Checkbox label="Stop here (don't apply later rules)" checked={r.stop} onChecked={(v) => set(n, { stop: v })} />
-              <button type="button" class="link-button" onClick={() => setRules(rules.filter((_, i) => i !== n))}>Remove</button>
+              <button type="button" class="link-button" onClick={() => { setRules(rules.filter((_, i) => i !== n)); setTyping(new Set()); }}>Remove</button>
             </div>
           </fieldset>
         ))}
         <div class="actions">
-          <Button onClick={() => setRules([...rules, { field: 'from', contains: '', action: 'move', folder: '', stop: true }])}>Add a rule</Button>
+          <Button onClick={() => setRules([...rules, { field: 'from', contains: '', action: 'move', folder: '', label: '', stop: true }])}>Add a rule</Button>
           <Button variant="primary" type="submit" busy={busy}>Save</Button>
         </div>
         {error && <Notice tone="error">{error}</Notice>}

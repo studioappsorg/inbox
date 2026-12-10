@@ -205,6 +205,106 @@ def test_folders(owner: Browser, domain: str) -> None:
     assert wait_for_message(owner, box, "Flour order", folder=made)
 
 
+def test_folders_inside_folders(owner: Browser, domain: str) -> None:
+    box = my_box(owner)
+    inbox = folder_id(owner, box, "inbox")
+    response = owner.post(f"/mail/{box}/folders", {"name": "Archive", "parent_id": inbox})
+    assert response.status_code == 201, response.text
+    archive = response.json()["id"]
+    deeper = owner.post(f"/mail/{box}/folders", {"name": "2026", "parent_id": archive}).json()["id"]
+    tree = {f["id"]: f for f in owner.get(f"/mail/{box}/folders").json()["data"]}
+    assert tree[archive]["path"] == "Inbox/Archive" and tree[archive]["depth"] == 1
+    assert tree[archive]["label"] == "Inbox \u203a Archive" and tree[archive]["parent_id"] == inbox
+    assert tree[deeper]["path"] == "Inbox/Archive/2026" and tree[deeper]["depth"] == 2
+    order = list(tree)  # each folder straight after the one it's inside
+    assert order.index(inbox) < order.index(archive) < order.index(deeper)
+    # No "/" in a name; not inside itself or a folder inside it; not deleted while it has folders.
+    assert owner.post(f"/mail/{box}/folders", {"name": "a/b"}).status_code == 422
+    assert (
+        owner.patch(f"/mail/{box}/folders/{archive}", {"name": "Archive", "parent_id": deeper}).status_code
+        == 422
+    )
+    assert owner.delete(f"/mail/{box}/folders/{archive}").status_code == 409
+    # Moved to the top level, then back; renaming alone leaves it where it is.
+    assert owner.patch(f"/mail/{box}/folders/{deeper}", {"name": "2026", "parent_id": None}).is_success
+    assert {f["id"]: f for f in owner.get(f"/mail/{box}/folders").json()["data"]}[deeper]["path"] == "2026"
+    assert owner.patch(f"/mail/{box}/folders/{deeper}", {"name": "Old", "parent_id": archive}).is_success
+    assert owner.patch(f"/mail/{box}/folders/{deeper}", {"name": "Older"}).is_success
+    found = {f["id"]: f for f in owner.get(f"/mail/{box}/folders").json()["data"]}[deeper]
+    assert found["path"] == "Inbox/Archive/Older"
+    # A rule files mail into a folder inside another, by its path.
+    prefs = {
+        "signature": "",
+        "rules": [{"field": "subject", "contains": "statement", "action": "move", "folder": "Inbox/Archive"}],
+        "out_of_office": {"enabled": False},
+    }
+    assert owner.put("/me/prefs", prefs).is_success
+    deliver(f"olive@{domain}", "Your statement for May")
+    assert wait_for_message(owner, box, "Your statement for May", folder=archive)
+    paths = [f["path"] for f in owner.get(f"/mail/{box}/folders").json()["data"]]
+    assert paths.count("Inbox/Archive") == 1  # the rule found the folder; it didn't make another
+    assert owner.put("/me/prefs", {**prefs, "rules": []}).is_success
+
+
+def test_labels(owner: Browser, domain: str) -> None:
+    box = my_box(owner)
+    response = owner.post(f"/mail/{box}/labels", {"name": "Clients", "colour": "green"})
+    assert response.status_code == 201, response.text
+    clients = response.json()
+    urgent = owner.post(f"/mail/{box}/labels", {"name": "Urgent", "colour": "red"}).json()
+    assert owner.post(f"/mail/{box}/labels", {"name": "clients"}).status_code == 409
+    assert owner.post(f"/mail/{box}/labels", {"name": "Odd", "colour": "beige"}).status_code == 422
+    listed = owner.get("/mail").json()["data"][0]["labels"]
+    assert [x["name"] for x in listed] == ["Clients", "Urgent"]
+
+    deliver(f"olive@{domain}", "Quote for Acme")
+    deliver(f"olive@{domain}", "Lunch on Friday")
+    acme = wait_for_message(owner, box, "Quote for Acme")
+    assert acme["labels"] == []
+    change = {"ids": [acme["id"]], "add_labels": [clients["id"], urgent["id"]]}
+    assert owner.post(f"/mail/{box}/messages/change", change).is_success
+    # Search on a label: alone, and with words. The label goes with the message when it moves.
+    tagged = owner.get(f"/mail/{box}/messages?label={clients['id']}").json()
+    assert [m["subject"] for m in tagged["data"]] == ["Quote for Acme"]
+    assert set(tagged["data"][0]["labels"]) == {clients["id"], urgent["id"]}
+    assert owner.get(f"/mail/{box}/messages?label={clients['id']}&q=Lunch").json()["data"] == []
+    archive = owner.post(f"/mail/{box}/folders", {"name": "Done"}).json()["id"]
+    assert owner.post(f"/mail/{box}/messages/change", {"ids": [acme["id"]], "move_to": archive}).is_success
+    moved = owner.get(f"/mail/{box}/messages/{acme['id']}").json()
+    assert moved["folders"] == [archive] and set(moved["labels"]) == {clients["id"], urgent["id"]}
+    # Off again; renamed; deleted (the message stays, without it).
+    off = {"ids": [acme["id"]], "remove_labels": [urgent["id"]]}
+    assert owner.post(f"/mail/{box}/messages/change", off).is_success
+    assert owner.get(f"/mail/{box}/messages?label={urgent['id']}").json()["data"] == []
+    renamed = owner.patch(f"/mail/{box}/labels/{clients['id']}", {"name": "Customers", "colour": "teal"})
+    assert renamed.json() == {"id": clients["id"], "name": "Customers", "colour": "teal"}
+    assert owner.delete(f"/mail/{box}/labels/{clients['id']}").status_code == 204
+    assert owner.get(f"/mail/{box}/messages/{acme['id']}").json()["labels"] == []
+    assert owner.get(f"/mail/{box}/messages?label={clients['id']}").status_code == 404
+    # Someone else's label can't be used.
+    assert (
+        owner.post(f"/mail/{box}/messages/change", {"ids": [acme["id"]], "add_labels": ["lbl_x"]}).status_code
+        == 404
+    )
+
+    # A rule can label mail as it arrives.
+    prefs = {
+        "signature": "",
+        "rules": [
+            {"field": "subject", "contains": "Order", "action": "label", "label": urgent["id"], "stop": False}
+        ],
+        "out_of_office": {"enabled": False},
+    }
+    response = owner.put("/me/prefs", prefs)
+    assert response.status_code == 200, response.text
+    deliver(f"olive@{domain}", "Order 77")
+    order = wait_for_message(owner, box, "Order 77")
+    assert order["labels"] == [urgent["id"]]
+    bad = {**prefs, "rules": [{**prefs["rules"][0], "label": "lbl_gone"}]}
+    assert owner.put("/me/prefs", bad).status_code == 422
+    assert owner.put("/me/prefs", {**prefs, "rules": []}).is_success
+
+
 def test_renaming_keeps_the_old_address(owner: Browser, domain: str) -> None:
     person = add_person(owner, "Tim Baker")
     mailbox_id = person["mailbox"]["id"]
