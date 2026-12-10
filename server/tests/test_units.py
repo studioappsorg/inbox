@@ -112,7 +112,7 @@ def test_mail_hostname(tmp_path: Path) -> None:
     with account("acme"):
         assert hub.database_path == tmp_path / "acme" / "inbox" / "inbox.db"
         assert hub.public_url == "https://acme.getstudioapps.com/inbox"
-        assert hub.stalwart_dir == tmp_path / "stalwart"  # one mail server for every account
+        assert hub.stalwart_dir == tmp_path / "_apps" / "inbox" / "stalwart"  # one for every account
 
 
 def test_iphone_profile(tmp_path: Path) -> None:

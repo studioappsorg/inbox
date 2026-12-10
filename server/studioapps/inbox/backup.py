@@ -42,10 +42,10 @@ def _databases(settings: Settings) -> list[Path]:
 def make(settings: Settings, server: MailServer, target: Path | None = None) -> tuple[Path, float]:
     """Write the backup and return (its path, seconds the mail server was stopped)."""
     stamp = datetime.now(UTC).strftime("%Y-%m-%d-%H%M%S")
-    folder = settings.data_dir / "backups"
+    folder = settings.install_dir / "backups"
     folder.mkdir(parents=True, exist_ok=True)
     target = target or folder / f"inbox-{stamp}.tar.gz"
-    with tempfile.TemporaryDirectory(dir=settings.data_dir, prefix=".backup-") as work:
+    with tempfile.TemporaryDirectory(dir=settings.install_dir, prefix=".backup-") as work:
         staging = Path(work)
         for db in _databases(settings):
             copy = staging / "databases" / db.relative_to(settings.data_dir)
@@ -80,7 +80,7 @@ def make(settings: Settings, server: MailServer, target: Path | None = None) -> 
 
 
 def keep_newest(settings: Settings, keep: int) -> int:
-    found = sorted((settings.data_dir / "backups").glob("inbox-*.tar.gz"), reverse=True)
+    found = sorted((settings.install_dir / "backups").glob("inbox-*.tar.gz"), reverse=True)
     for old in found[keep:]:
         old.unlink(missing_ok=True)
     return max(0, len(found) - keep)
@@ -88,7 +88,7 @@ def keep_newest(settings: Settings, keep: int) -> int:
 
 def restore(settings: Settings, archive: Path) -> None:
     """Put a backup back. Run with Inbox stopped (the `inbox` host command does that)."""
-    with tempfile.TemporaryDirectory(dir=settings.data_dir, prefix=".restore-") as work:
+    with tempfile.TemporaryDirectory(dir=settings.install_dir, prefix=".restore-") as work:
         staging = Path(work)
         with tarfile.open(archive, "r:gz") as tar:
             tar.extractall(staging, filter="data")

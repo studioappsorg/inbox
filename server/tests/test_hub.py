@@ -17,12 +17,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
-from studioapps.inbox import hub
+from studioapps.inbox import backup, hub
 from studioapps.inbox.app import create_app
-from studioapps.inbox.config import Settings
+from studioapps.inbox.config import MailPorts, Settings
 from studioapps.inbox.server import MailServer
 
-from .conftest import SINK_PORT, Sink, deliver
+from .conftest import SINK_PORT, STALWART_BIN, Sink, deliver
 
 pytestmark = pytest.mark.stalwart
 
@@ -217,3 +217,33 @@ def test_mail_hosts_reach_inbox_without_an_account(app: TestClient) -> None:
     assert app.get("/.well-known/acme-challenge/no-such-token-here").status_code in (404, 503)
     # Everything else still needs the hub.
     assert app.get("/inbox/api/v1/me").status_code == 404
+
+
+def test_behind_the_hub_only_its_own_folders_are_written(tmp_path: Path) -> None:
+    """Behind StudioHub the data folder's top level is the hub's: Inbox may write only in
+    `_apps/inbox/` (its mail server, secrets, backups) and `<account>/inbox/`. Writing anywhere
+    else fails on a server, where each app runs as a user of its own."""
+    if not STALWART_BIN:
+        pytest.skip("no Stalwart binary")
+    data = tmp_path / "data"
+    own = Settings(
+        data_dir=data,
+        base_url="https://{account}.getstudioapps-hub-tests.net/inbox",
+        hub=True,
+        base_path="/inbox",
+        stalwart_bin=STALWART_BIN,
+        ports=MailPorts(smtp=32525, submission=35587, submissions=34465, imaps=39993, http=38085),
+        spam_network_checks=False,
+        mail_host="mail.getstudioapps-hub-tests.net",
+    )
+    assert own.stalwart_dir == data / "_apps" / "inbox" / "stalwart"
+    assert own.secrets_dir == data / "_apps" / "inbox" / "secrets"
+    server = MailServer(own)
+    server.start()
+    try:
+        assert server.configured, server.last_error
+        backup.make(own, server)
+    finally:
+        server.stop()
+    assert sorted(p.name for p in data.iterdir()) == ["_apps"]
+    assert {p.name for p in (data / "_apps" / "inbox").iterdir()} >= {"stalwart", "secrets", "backups"}

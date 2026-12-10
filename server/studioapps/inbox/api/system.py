@@ -19,7 +19,7 @@ def health(request: Request) -> dict[str, Any]:
     answering too, but stays 200 while it starts, so Docker doesn't restart Inbox for it."""
     settings: Settings = request.app.state.settings
     if settings.hub and CURRENT_ACCOUNT.get() is None:
-        settings.data_dir.mkdir(parents=True, exist_ok=True)
+        settings.install_dir.mkdir(parents=True, exist_ok=True)
     else:
         conn = connect(settings.database_path)
         try:

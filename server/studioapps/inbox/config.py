@@ -181,16 +181,23 @@ class Settings:
         return self.folder / "exports"
 
     @property
+    def install_dir(self) -> Path:
+        """What belongs to the whole install rather than one account: the data folder on its own,
+        and `<data>/_apps/inbox/` behind StudioHub, the one folder outside the accounts' that the
+        hub gives Inbox (the data folder's top level is the hub's, and Inbox can't write there)."""
+        return self.data_dir / "_apps" / APP_FOLDER if self.hub else self.data_dir
+
+    @property
     def stalwart_dir(self) -> Path:
         """The mail server's own folder: its config.json, data (RocksDB) and logs. One for the
         whole install, behind StudioHub too."""
-        return self.data_dir / "stalwart"
+        return self.install_dir / "stalwart"
 
     @property
     def secrets_dir(self) -> Path:
         """The key that encrypts mailbox credentials, and the mail server's admin password.
         Never inside a database, so a copied database alone opens nothing."""
-        return self.data_dir / "secrets"
+        return self.install_dir / "secrets"
 
     @property
     def jmap_url(self) -> str:

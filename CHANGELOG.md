@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 (10 Dec 2026)
+
+- **Starts behind StudioHub on a server.** The mail server's files, the secrets and backups now
+  live in `<data>/_apps/inbox/` behind the hub. Before, Inbox put them at the top of the data
+  folder, which is the hub's: on a server, where each app runs as a user of its own, it couldn't
+  write there, the mail server never started and the hub removed it as unhealthy. On its own
+  install nothing moves.
+
 ## 0.1.1 (10 Dec 2026)
 
 - **Installable from StudioHub**: behind the hub, Let's Encrypt's checks and mail apps'
