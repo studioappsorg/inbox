@@ -1,0 +1,269 @@
+"""/api/v1/mail: the signed-in person's mail, in their own mailbox and the shared ones they
+belong to. `{box}` is a mailbox id (mbx_…) from GET /mail."""
+
+from __future__ import annotations
+
+import urllib.request
+from collections.abc import Iterator
+from typing import Annotated, Any
+
+from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
+from pydantic import Field
+
+from .. import compose, mail, mailboxes
+from ..deps import AppSettings, Db, UserPrincipal
+from ..errors import ProblemError
+from ..schemas import Strict
+from ..server import NotReady
+from ..stalwart.client import JmapError, MailServerDown
+
+router = APIRouter(prefix="/mail", tags=["Mail"])
+
+
+def _box(request: Request, conn: Db, person_id: str, box_id: str) -> mail.Box:
+    try:
+        return mail.box(request.app.state.mail, conn, person_id, box_id)
+    except (JmapError, MailServerDown, NotReady) as exc:
+        raise mailboxes.problem_from(exc) from None
+
+
+def _guard(work: Any) -> Any:
+    try:
+        return work()
+    except (JmapError, MailServerDown, NotReady) as exc:
+        raise mailboxes.problem_from(exc) from None
+
+
+@router.get("", summary="My mailboxes and their folders")
+def my_mailboxes(request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    def work() -> dict[str, Any]:
+        found = mail.boxes(request.app.state.mail, conn, person.id)
+        return {
+            "data": [
+                {
+                    "id": b.mailbox_id,
+                    "address": b.address,
+                    "name": b.name,
+                    "shared": b.shared,
+                    "folders": mail.folders(b),
+                }
+                for b in found
+            ]
+        }
+
+    result: dict[str, Any] = _guard(work)
+    return result
+
+
+@router.get("/{box}/folders", summary="A mailbox's folders, with unread counts")
+def folders(box: str, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    return {"data": _guard(lambda: mail.folders(b))}
+
+
+class FolderIn(Strict):
+    name: Annotated[str, Field(min_length=1, max_length=100)]
+    parent_id: str | None = None
+
+
+@router.post("/{box}/folders", status_code=201, summary="Make a folder")
+def create_folder(
+    box: str, body: FolderIn, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    return {"id": _guard(lambda: mail.create_folder(b, body.name, body.parent_id))}
+
+
+@router.patch("/{box}/folders/{folder_id}", summary="Rename a folder")
+def rename_folder(
+    box: str, folder_id: str, body: FolderIn, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    _guard(lambda: mail.rename_folder(b, folder_id, body.name))
+    return {"id": folder_id}
+
+
+@router.delete("/{box}/folders/{folder_id}", status_code=204, summary="Delete an empty folder")
+def delete_folder(box: str, folder_id: str, request: Request, conn: Db, person: UserPrincipal) -> Response:
+    b = _box(request, conn, person.id, box)
+    _guard(lambda: mail.delete_folder(b, folder_id))
+    return Response(status_code=204)
+
+
+@router.post("/{box}/folders/{folder_id}/empty", summary="Empty Deleted or Junk")
+def empty(box: str, folder_id: str, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    return {"deleted": _guard(lambda: mail.empty_folder(b, folder_id))}
+
+
+@router.get("/{box}/messages", summary="A page of a folder, or a search")
+def messages(
+    box: str,
+    request: Request,
+    conn: Db,
+    person: UserPrincipal,
+    folder: str = "",
+    q: Annotated[str, Query(max_length=200)] = "",
+    unread: bool = False,
+    flagged: bool = False,
+    attachments: bool = False,
+    after: Annotated[str, Query(pattern=r"^(\d{4}-\d{2}-\d{2})?$")] = "",
+    before: Annotated[str, Query(pattern=r"^(\d{4}-\d{2}-\d{2})?$")] = "",
+    page: Annotated[int, Query(ge=1, le=100000)] = 1,
+    per_page: Annotated[int, Query(ge=10, le=100)] = 50,
+) -> dict[str, Any]:
+    """Searching looks in every folder unless one is named."""
+    b = _box(request, conn, person.id, box)
+    filter_ = mail.search_filter(folder or None, q, unread, flagged, attachments, after, before)
+    found: dict[str, Any] = _guard(lambda: mail.page(b, filter_, (page - 1) * per_page, per_page))
+    found["page"] = page
+    found["per_page"] = per_page
+    return found
+
+
+@router.get("/{box}/messages/{message_id}", summary="Read a message")
+def read(
+    box: str, message_id: str, request: Request, conn: Db, person: UserPrincipal, settings: AppSettings,
+    remote: bool = False, keep_unread: bool = False,
+) -> dict[str, Any]:  # fmt: skip
+    """Marks it read unless keep_unread. `remote=1` shows pictures from other servers."""
+    b = _box(request, conn, person.id, box)
+    found: dict[str, Any] = _guard(
+        lambda: mail.read(
+            b, message_id, base=settings.public_url, show_remote=remote, mark_seen=not keep_unread
+        )
+    )
+    return found
+
+
+@router.get("/{box}/messages/{message_id}/blobs/{blob_id}", summary="An attachment")
+def attachment(
+    box: str, message_id: str, blob_id: str, request: Request, conn: Db, person: UserPrincipal,
+    name: str = "attachment", inline: bool = False,
+) -> Response:  # fmt: skip
+    b = _box(request, conn, person.id, box)
+    data: bytes = _guard(lambda: mail.blob(b, blob_id, name))
+    safe = "".join(c for c in name if c.isprintable() and c not in '"\\/')[:200] or "attachment"
+    kind = "application/octet-stream"
+    if inline:  # pictures inside a message: only these types, so nothing else can be shown as a page
+        media = {
+            "png": "image/png",
+            "jpg": "image/jpeg",
+            "jpeg": "image/jpeg",
+            "gif": "image/gif",
+            "webp": "image/webp",
+        }
+        kind = media.get(safe.rsplit(".", 1)[-1].lower(), kind)
+    disposition = "inline" if inline else "attachment"
+    return Response(
+        data,
+        media_type=kind,
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{safe}"',
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, max-age=3600",
+        },
+    )
+
+
+class Change(Strict):
+    ids: list[str] = Field(min_length=1, max_length=500)
+    seen: bool | None = None
+    flagged: bool | None = None
+    move_to: str | None = None
+    """A folder id."""
+    junk: bool | None = None
+    """True: it's junk (to Junk, and the filter learns). False: not junk (back to Inbox)."""
+    trash: bool = False
+    """To Deleted; things already in Deleted or Junk are deleted for good."""
+
+
+@router.post("/{box}/messages/change", summary="Mark, star, move, junk or delete messages")
+def change(box: str, body: Change, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+
+    def work() -> dict[str, Any]:
+        if body.trash:
+            return mail.trash(b, body.ids)
+        if body.junk is not None:
+            return {"changed": mail.junk(b, body.ids, body.junk)}
+        return {
+            "changed": mail.change(b, body.ids, seen=body.seen, flagged=body.flagged, move_to=body.move_to)
+        }
+
+    result: dict[str, Any] = _guard(work)
+    return result
+
+
+# ---------------------------------------------------------------------------- writing
+
+
+def _sender_name(conn: Db, b: mail.Box, person_name: str) -> str:
+    return b.name if b.shared else person_name
+
+
+@router.post("/{box}/drafts", summary="Save a draft")
+def save_draft(
+    box: str, body: compose.Draft, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    return {"id": _guard(lambda: compose.save_draft(b, body, _sender_name(conn, b, person.name)))}
+
+
+@router.post("/{box}/send", summary="Send a message")
+def send(box: str, body: compose.Draft, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    result: dict[str, Any] = _guard(lambda: compose.send(b, body, _sender_name(conn, b, person.name)))
+    return result
+
+
+@router.post("/{box}/attachments", summary="Upload an attachment (then send its blob_id)")
+async def upload(
+    box: str, request: Request, conn: Db, person: UserPrincipal, file: Annotated[UploadFile, File()]
+) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    data = await file.read(compose.MAX_ATTACHMENT_BYTES + 1)
+    result: dict[str, Any] = _guard(
+        lambda: compose.upload(
+            b, data, file.content_type or "application/octet-stream", file.filename or "attachment"
+        )
+    )
+    return result
+
+
+# ---------------------------------------------------------------------------- live updates
+
+
+@router.get("/{box}/events", summary="New mail as it arrives (server-sent events)")
+def events(box: str, request: Request, conn: Db, person: UserPrincipal) -> StreamingResponse:
+    """Passes on the mail server's change notices for this mailbox, so the list updates without
+    reloading. The client falls back to asking every 30 seconds when this isn't available."""
+    b = _box(request, conn, person.id, box)
+    url = f"{b.jmap.base_url}/jmap/eventsource/?types=Email,Mailbox&closeafter=no&ping=25"
+    upstream = urllib.request.Request(
+        url, headers={"Authorization": b.jmap.login.header, "Accept": "text/event-stream"}
+    )
+    try:
+        response = urllib.request.urlopen(upstream, timeout=60)  # our own mail server
+    except OSError as exc:
+        raise ProblemError(503, "no-events", "Live updates aren't available", str(exc)) from None
+
+    def stream() -> Iterator[bytes]:
+        try:
+            while True:
+                line = response.readline()
+                if not line:
+                    return
+                yield line
+        except OSError:
+            return
+        finally:
+            response.close()
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

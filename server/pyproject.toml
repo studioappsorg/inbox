@@ -1,0 +1,70 @@
+[project]
+name = "studioapps-inbox"
+version = "0.1.0"
+description = "Mailboxes and webmail for small businesses, on your own server"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "pydantic>=2.7",
+  "email-validator>=2.1",
+  "python-multipart>=0.0.9",
+  # Encrypts the mailbox credentials Inbox keeps (people never see them).
+  "cryptography>=43",
+  # Makes the HTML of incoming email safe to show.
+  "nh3>=0.2.18",
+  # The DNS checks (MX, A, autoconfig) on the Owner's settings page.
+  "dnspython>=2.6",
+  # The QR code a phone scans to set itself up.
+  "segno>=1.6",
+  # Windows has no time zone database of its own; this supplies it (and in slim containers).
+  "tzdata>=2024.1",
+  # What every Studio app shares. From the tag's archive, so no git is needed.
+  "studioapps-common @ https://github.com/studioappsorg/studioapps-common/archive/refs/tags/v0.4.1.tar.gz#subdirectory=python",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6", "mypy>=1.11", "aiosmtpd>=1.4"]
+
+[project.scripts]
+inbox = "studioapps.inbox.cli:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["studioapps.inbox*"]
+namespaces = true  # studioapps is shared by every Studio app: never add studioapps/__init__.py
+
+[tool.setuptools.package-data]
+"studioapps.inbox" = ["migrations/*.sql", "static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["stalwart: needs a real Stalwart binary (INBOX_TEST_STALWART_BIN)"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# The phone set-up page and the autoconfig files are templates: their lines are as long as they are.
+"studioapps/inbox/devices.py" = ["E501"]
+"tests/*" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["studioapps.inbox"]
+explicit_package_bases = true
+mypy_path = "."
+
+[[tool.mypy.overrides]]
+module = ["nh3", "dns.*"]
+ignore_missing_imports = true

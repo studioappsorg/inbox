@@ -1,0 +1,105 @@
+"""Backups: Inbox's databases and the mail server's data, in one .tar.gz.
+
+Stalwart's store (RocksDB) has no live backup, so the mail server is stopped for the moment its
+folder is copied, then started again (design §7): seconds on a small business's server. Mail
+that arrives meanwhile is retried by the sending server, so none is lost. The databases are
+copied with SQLite's online backup, without stopping anything.
+
+Only the server process can stop and start the mail server, so `inbox backup` (the command)
+asks it to, over 127.0.0.1 with a token from the secrets folder.
+"""
+
+from __future__ import annotations
+
+import logging
+import secrets
+import shutil
+import sqlite3
+import tarfile
+import tempfile
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .config import Settings
+from .db import connect
+from .secretbox import read_or_make
+from .server import MailServer
+
+log = logging.getLogger("inbox")
+
+
+def token(settings: Settings) -> str:
+    return read_or_make(settings.secrets_dir / "backup.token", secrets.token_urlsafe(32).encode()).decode()
+
+
+def _databases(settings: Settings) -> list[Path]:
+    if settings.hub:
+        return sorted(settings.data_dir.glob("*/inbox/inbox.db"))
+    return [settings.database_path] if settings.database_path.exists() else []
+
+
+def make(settings: Settings, server: MailServer, target: Path | None = None) -> tuple[Path, float]:
+    """Write the backup and return (its path, seconds the mail server was stopped)."""
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d-%H%M%S")
+    folder = settings.data_dir / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = target or folder / f"inbox-{stamp}.tar.gz"
+    with tempfile.TemporaryDirectory(dir=settings.data_dir, prefix=".backup-") as work:
+        staging = Path(work)
+        for db in _databases(settings):
+            copy = staging / "databases" / db.relative_to(settings.data_dir)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            source = connect(db)
+            destination = sqlite3.connect(copy)
+            try:
+                source.backup(destination)
+            finally:
+                destination.close()
+                source.close()
+        stalwart = settings.stalwart_dir
+        stopped = 0.0
+        if stalwart.exists():
+            started = time.monotonic()
+            with server.process.paused():
+                shutil.copytree(stalwart / "data", staging / "stalwart" / "data", dirs_exist_ok=True)
+                stopped = time.monotonic() - started
+            config = stalwart / "config.json"
+            if config.exists():
+                shutil.copy2(config, staging / "stalwart" / "config.json")
+        secrets_dir = settings.secrets_dir
+        if secrets_dir.exists():
+            # Without the key, the mailbox credentials in the databases can't be read.
+            shutil.copytree(secrets_dir, staging / "secrets", dirs_exist_ok=True)
+        with tarfile.open(target, "w:gz") as archive:
+            for item in sorted(staging.iterdir()):
+                archive.add(item, arcname=item.name)
+    target.chmod(0o600)
+    log.info("Backup written to %s (mail server stopped %.1fs)", target, stopped)
+    return target, stopped
+
+
+def keep_newest(settings: Settings, keep: int) -> int:
+    found = sorted((settings.data_dir / "backups").glob("inbox-*.tar.gz"), reverse=True)
+    for old in found[keep:]:
+        old.unlink(missing_ok=True)
+    return max(0, len(found) - keep)
+
+
+def restore(settings: Settings, archive: Path) -> None:
+    """Put a backup back. Run with Inbox stopped (the `inbox` host command does that)."""
+    with tempfile.TemporaryDirectory(dir=settings.data_dir, prefix=".restore-") as work:
+        staging = Path(work)
+        with tarfile.open(archive, "r:gz") as tar:
+            tar.extractall(staging, filter="data")
+        for db in (staging / "databases").rglob("inbox.db") if (staging / "databases").exists() else []:
+            place = settings.data_dir / db.relative_to(staging / "databases")
+            place.parent.mkdir(parents=True, exist_ok=True)
+            for suffix in ("", "-wal", "-shm"):
+                Path(str(place) + suffix).unlink(missing_ok=True)
+            shutil.copy2(db, place)
+        if (staging / "stalwart" / "data").exists():
+            shutil.rmtree(settings.stalwart_dir / "data", ignore_errors=True)
+            shutil.copytree(staging / "stalwart" / "data", settings.stalwart_dir / "data")
+        if (staging / "secrets").exists():
+            shutil.copytree(staging / "secrets", settings.secrets_dir, dirs_exist_ok=True)

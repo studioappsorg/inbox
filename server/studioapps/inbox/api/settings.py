@@ -1,0 +1,205 @@
+"""/api/v1/settings: the domain, sending, mailbox defaults, DNS and the mail server (owners)."""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from fastapi import APIRouter, Request
+
+from .. import dns, mailboxes
+from ..db import transaction
+from ..deps import AppSettings, Db, OwnerPrincipal, UserPrincipal
+from ..errors import ProblemError
+from ..repositories import settings as stored
+from ..server import MailServer
+from ..stalwart import admin as server_admin
+from ..stalwart.client import JmapError, MailServerDown
+from ..worker import attention
+
+router = APIRouter(prefix="/settings", tags=["Settings"])
+
+
+def server_ip() -> str:
+    """This server's public address, as the installer found it (for the A record)."""
+    return os.environ.get("INBOX_PUBLIC_IP", "").strip()
+
+
+def _all(conn: Db, settings: AppSettings, request: Request) -> dict[str, Any]:
+    mail: MailServer = request.app.state.mail
+    return {
+        "business": stored.get_group(conn, "business", stored.Business).model_dump(),
+        "mail": {"domain": stored.get_group(conn, "mail", stored.MailDomain).domain},
+        "relay": stored.public("relay", stored.get_group(conn, "relay", stored.Relay)),
+        "mailboxes": stored.get_group(conn, "mailboxes", stored.Mailboxes).model_dump(),
+        "dns": stored.public("dns", stored.get_group(conn, "dns", stored.DnsProvider)),
+        "server": {
+            "hostname": settings.mail_hostname,
+            "ip": server_ip(),
+            "hub": settings.hub,
+            "ports": {
+                "smtp": settings.ports.public_smtp,
+                "imaps": settings.ports.public_imaps,
+                "submission": settings.ports.public_submission,
+                "submissions": settings.ports.public_submissions,
+            },
+        },
+        "attention": attention(conn),
+        "mail_server": mail.status(),
+    }
+
+
+@router.get("", summary="Every setting (secrets as set / not set)")
+def get_settings(conn: Db, settings: AppSettings, request: Request, _: UserPrincipal) -> dict[str, Any]:
+    return _all(conn, settings, request)
+
+
+@router.put("/business", summary="The business's name")
+def put_business(
+    body: stored.Business, conn: Db, settings: AppSettings, request: Request, _: OwnerPrincipal
+) -> dict[str, Any]:
+    with transaction(conn):
+        stored.put_group(conn, "business", body)
+    return _all(conn, settings, request)
+
+
+@router.put("/domain", summary="The email domain")
+def put_domain(
+    body: stored.MailDomain, conn: Db, settings: AppSettings, request: Request, person: OwnerPrincipal
+) -> dict[str, Any]:
+    """Chosen once, before the first mailbox: addresses are made with it. It can't change once
+    mailboxes exist (that would change everyone's address)."""
+    current = stored.get_group(conn, "mail", stored.MailDomain)
+    if not body.domain:
+        raise ProblemError(422, "no-domain", "Enter your domain", "Like yourbakery.com.au")
+    if (
+        current.domain
+        and current.domain != body.domain
+        and conn.execute("SELECT 1 FROM mailboxes").fetchone()
+    ):
+        raise ProblemError(
+            409, "domain-in-use", "Mailboxes already use this domain",
+            "Changing it would change everyone's address. Ask Studio Apps support to move domains.",
+        )  # fmt: skip
+    server: MailServer = request.app.state.mail
+    with transaction(conn):
+        stored.put_group(conn, "mail", stored.MailDomain(domain=body.domain))
+        stored.event(conn, "domain.set", f"Email domain set to {body.domain}")
+    try:
+        server.domain_for(conn)
+        server.apply_routing()
+    except (JmapError, MailServerDown) as exc:
+        raise mailboxes.problem_from(exc) from None
+    # The owner who chose it gets the first mailbox, so there's something to open straight away;
+    # behind StudioHub, so does everyone the hub has already given Inbox to.
+    if mailboxes.of_user(conn, person.id) is None:
+        mailboxes.create_person(server, conn, person.id)
+    if settings.hub:
+        from ..hub import make_missing
+
+        make_missing(server, conn)
+    return _all(conn, settings, request)
+
+
+class RelayIn(stored.Relay):
+    keep_password: bool = True
+    """Leave the saved password as it is when `password` is empty."""
+
+
+@router.put("/sending", summary="The sending provider's SMTP server")
+def put_sending(
+    body: RelayIn, conn: Db, settings: AppSettings, request: Request, _: OwnerPrincipal
+) -> dict[str, Any]:
+    current = stored.get_group(conn, "relay", stored.Relay)
+    if current.from_hub:
+        raise ProblemError(
+            409, "from-studiohub", "Set in StudioHub", "Change sending in StudioHub's Business settings."
+        )
+    password = body.password or (current.password if body.keep_password else "")
+    relay = stored.Relay(
+        host=body.host.strip(),
+        port=body.port,
+        security=body.security,
+        username=body.username.strip(),
+        password=password,
+    )
+    with transaction(conn):
+        stored.put_group(conn, "relay", relay)
+        stored.event(conn, "sending.set", f"Sending through {relay.host or 'nothing'}")
+    try:
+        request.app.state.mail.apply_relay(conn)
+    except (JmapError, MailServerDown) as exc:
+        raise mailboxes.problem_from(exc) from None
+    return _all(conn, settings, request)
+
+
+@router.put("/mailboxes", summary="Mailbox defaults")
+def put_mailboxes(
+    body: stored.Mailboxes, conn: Db, settings: AppSettings, request: Request, _: OwnerPrincipal
+) -> dict[str, Any]:
+    with transaction(conn):
+        stored.put_group(conn, "mailboxes", body)
+    return _all(conn, settings, request)
+
+
+class DnsIn(stored.DnsProvider):
+    keep_token: bool = True
+
+
+@router.put("/dns", summary="The DNS provider (Cloudflare)")
+def put_dns(
+    body: DnsIn, conn: Db, settings: AppSettings, request: Request, _: OwnerPrincipal
+) -> dict[str, Any]:
+    current = stored.get_group(conn, "dns", stored.DnsProvider)
+    token = body.cloudflare_token.strip() or (current.cloudflare_token if body.keep_token else "")
+    with transaction(conn):
+        stored.put_group(conn, "dns", stored.DnsProvider(cloudflare_token=token))
+    return _all(conn, settings, request)
+
+
+@router.get("/dns-check", summary="Are the DNS records right?")
+def dns_check(conn: Db, settings: AppSettings, _: UserPrincipal) -> dict[str, Any]:
+    mail = stored.get_group(conn, "mail", stored.MailDomain)
+    if not mail.domain:
+        raise ProblemError(409, "no-domain", "Choose your email domain first", None)
+    records = dns.check(settings, mail.domain, server_ip())
+    return {"records": records, "ok": all(r["ok"] for r in records if not r.get("advice_only"))}
+
+
+@router.post("/dns-apply", summary="Add the DNS records through Cloudflare")
+def dns_apply(conn: Db, settings: AppSettings, _: OwnerPrincipal) -> dict[str, Any]:
+    mail = stored.get_group(conn, "mail", stored.MailDomain)
+    provider = stored.get_group(conn, "dns", stored.DnsProvider)
+    if not mail.domain or not provider.configured:
+        raise ProblemError(409, "no-dns-provider", "Add a Cloudflare token first", None)
+    try:
+        done = dns.cloudflare_apply(provider.cloudflare_token, settings, mail.domain, server_ip())
+    except dns.DnsApiError as exc:
+        raise ProblemError(502, "dns-provider", "Cloudflare refused that", str(exc)) from None
+    with transaction(conn):
+        stored.event(conn, "dns.applied", "; ".join(done) or "DNS records already right")
+    return {"done": done}
+
+
+@router.post("/certificate", summary="Get the mail server's certificate from Let's Encrypt")
+def certificate(conn: Db, settings: AppSettings, request: Request, _: OwnerPrincipal) -> dict[str, Any]:
+    """Once mail.<domain> points here. Phones check it on 993 and 587."""
+    server: MailServer = request.app.state.mail
+    try:
+        _domain, domain_id = server.domain_for(conn)
+        server_admin.ensure_certificate(settings, server.admin(), domain_id)
+    except (JmapError, MailServerDown) as exc:
+        raise mailboxes.problem_from(exc) from None
+    with transaction(conn):
+        stored.event(conn, "certificate.requested", f"Certificate requested for {settings.mail_hostname}")
+    return {"requested": True, "hostname": settings.mail_hostname}
+
+
+@router.get("/activity", summary="What's happened (mailboxes made, renamed, deleted)")
+def activity(conn: Db, _: OwnerPrincipal, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    limit = max(1, min(limit, 200))
+    total = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+    rows = conn.execute(
+        "SELECT kind, text, created_at FROM events ORDER BY id DESC LIMIT ? OFFSET ?", (limit, max(offset, 0))
+    ).fetchall()
+    return {"data": [dict(r) for r in rows], "total": total}

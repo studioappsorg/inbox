@@ -1,0 +1,208 @@
+"""Behind StudioHub: people arrive from the hub and get mailboxes, are switched off when the hub
+takes Inbox away, sending comes from the hub's Business settings, and each account has its own
+domain on the one shared mail server."""
+
+from __future__ import annotations
+
+import base64
+import json
+import time
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from fastapi.testclient import TestClient
+
+from studioapps.inbox import hub
+from studioapps.inbox.app import create_app
+from studioapps.inbox.config import Settings
+from studioapps.inbox.server import MailServer
+
+from .conftest import SINK_PORT, Sink, deliver
+
+pytestmark = pytest.mark.stalwart
+
+KEY = Ed25519PrivateKey.generate()
+KID = "kid_test"
+CSRF = "hub-csrf-token"
+IDS = {"acme": "acc_01JACMEBAKERY0000000000000", "zenith": "acc_01JZENITHSHOP000000000000"}
+BASE = "/inbox/api/v1"
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def token(aud: str = "inbox") -> str:
+    issued = int(time.time())
+    parts = [
+        _b64(json.dumps(p, separators=(",", ":")).encode())
+        for p in (
+            {"alg": "EdDSA", "typ": "JWT", "kid": KID},
+            {"aud": aud, "iat": issued, "exp": issued + 120},
+        )
+    ]
+    signing_input = ".".join(parts)
+    return f"{signing_input}.{_b64(KEY.sign(signing_input.encode()))}"
+
+
+def signed() -> dict[str, str]:
+    return {"Authorization": f"Bearer {token()}"}
+
+
+def person(
+    name: str = "acme", user: str = "usr_ada", role: str = "owner", email: str = "ada@acme-hub-tests.net"
+) -> dict[str, str]:
+    return {
+        "X-Studio-Account": name,
+        "X-Studio-Account-Id": IDS[name],
+        "X-Studio-User": user,
+        "X-Studio-Email": email,
+        "X-Studio-Name": "Ada%20Lovelace" if user == "usr_ada" else "Ben%20Baker",
+        "X-Studio-Role": role,
+        "X-Studio-Csrf": CSRF,
+        "X-CSRF-Token": CSRF,
+    }
+
+
+@pytest.fixture(autouse=True)
+def _fresh() -> Iterator[None]:
+    yield
+    hub._ready.clear()
+
+
+@pytest.fixture
+def behind(settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
+    jwks = {
+        "keys": [
+            {
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "kid": KID,
+                "x": _b64(KEY.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)),
+            }
+        ]
+    }
+    monkeypatch.setattr(hub, "_get_json", lambda url, credential="": jwks)
+    monkeypatch.setattr(hub, "report_started", lambda settings: None)
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text(
+        "<!doctype html><html><head><title>Inbox</title></head><body></body></html>"
+    )
+    return replace(
+        settings,
+        base_url="https://{account}.getstudioapps-hub-tests.net/inbox",
+        web_dir=web,
+        hub=True,
+        base_path="/inbox",
+        hub_url="http://hub:8090",
+        app_credential="shc_secret",
+        gateway_ips=("testclient",),
+    )
+
+
+@pytest.fixture
+def app(behind: Settings) -> Iterator[TestClient]:
+    server = MailServer(behind)
+    with TestClient(create_app(behind, server), base_url="http://inbox-app:8080") as client:
+        deadline = time.monotonic() + 30
+        while not server.configured and time.monotonic() < deadline:
+            time.sleep(0.1)
+        yield client
+
+
+def test_manifest_asks_for_the_hubs_sending(app: TestClient) -> None:
+    found = app.get("/_studio/manifest").json()
+    assert found["slug"] == "inbox" and found["default_role"] == "user"
+    assert found["uses_settings"] == ["profile", "sending"] and found["public_paths"] == ["/p/"]
+    assert app.get("/_studio/health").json()["mail_server"]["answering"]
+
+
+def test_people_from_the_hub_get_mailboxes(app: TestClient, sink: Sink) -> None:
+    domain = f"acme-{time.monotonic_ns()}-hub-tests.net"
+    assert (
+        app.post(
+            "/_studio/accounts/acme/provision",
+            json={"account_id": IDS["acme"], "name": "Acme"},
+            headers=signed(),
+        ).status_code
+        == 200
+    )
+    # Ada (an owner) opens Inbox: no domain yet, so no mailbox yet.
+    me = app.get(f"{BASE}/auth/me", headers=person())
+    assert me.status_code == 200 and me.json()["mailbox"] is None
+    # The hub adds Ben before the domain is chosen.
+    ben = {
+        "id": "usr_ben",
+        "userName": "ben@acme-hub-tests.net",
+        "name": {"formatted": "Ben Baker"},
+        "role": "user",
+    }
+    assert app.put("/_studio/accounts/acme/users/usr_ben", json=ben, headers=signed()).status_code == 200
+    # Choosing the domain gives both their mailboxes.
+    assert app.put(f"{BASE}/settings/domain", json={"domain": domain}, headers=person()).status_code == 200
+    listed = {m["address"]: m for m in app.get(f"{BASE}/mailboxes", headers=person()).json()["data"]}
+    assert set(listed) == {f"ada@{domain}", f"ben@{domain}"}
+    # People are the hub's to add here.
+    assert (
+        app.post(
+            f"{BASE}/users", json={"name": "X", "password": "a long enough password"}, headers=person()
+        ).status_code
+        == 409
+    )
+
+    # Sending comes from the hub's Business settings (and is then locked here).
+    sending = {
+        "method": "smtp",
+        "from_email": f"hello@{domain}",
+        "smtp": {
+            "host": "127.0.0.1",
+            "port": SINK_PORT,
+            "security": "none",
+            "username": "u",
+            "password": "p",
+        },
+    }
+    assert (
+        app.put(
+            "/_studio/accounts/acme/settings",
+            json={
+                "version": 3,
+                "settings": {"sending": sending, "profile": {"business_name": "Acme Bakery"}},
+            },
+            headers=signed(),
+        ).status_code
+        == 200
+    )
+    got = app.get(f"{BASE}/settings", headers=person()).json()
+    assert (
+        got["relay"]["from_hub"]
+        and got["relay"]["host"] == "127.0.0.1"
+        and got["business"]["name"] == "Acme Bakery"
+    )
+    assert app.put(f"{BASE}/settings/sending", json={"host": "x"}, headers=person()).status_code == 409
+    ada_box = next(b for b in app.get(f"{BASE}/mail", headers=person()).json()["data"])
+    sent = app.post(
+        f"{BASE}/mail/{ada_box['id']}/send",
+        json={"to": [{"email": "cust@cust-hub-tests.net"}], "subject": "From the hub"},
+        headers=person(),
+    )
+    assert sent.status_code == 200, sent.text
+    assert sink.wait_for("From the hub")["from"] == f"ada@{domain}"
+
+    # The hub takes Inbox away from Ben: his mailbox is switched off, mail kept.
+    assert app.delete("/_studio/accounts/acme/users/usr_ben", headers=signed()).status_code == 204
+    listed = {m["address"]: m for m in app.get(f"{BASE}/mailboxes", headers=person()).json()["data"]}
+    assert listed[f"ben@{domain}"]["status"] == "disabled"
+    deliver(f"ben@{domain}", "Still kept")
+    # Given back, it's on again.
+    assert app.put("/_studio/accounts/acme/users/usr_ben", json=ben, headers=signed()).status_code == 200
+    listed = {m["address"]: m for m in app.get(f"{BASE}/mailboxes", headers=person()).json()["data"]}
+    assert listed[f"ben@{domain}"]["status"] == "active"
+    stats: dict[str, Any] = app.get("/_studio/accounts/acme/stats", headers=signed()).json()
+    assert stats["stats"]["mailboxes"] == 2
