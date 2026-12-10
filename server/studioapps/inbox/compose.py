@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from . import sanitize
 from .errors import ProblemError
@@ -23,6 +23,12 @@ MAX_RECIPIENTS = 100
 class Address(BaseModel):
     name: str = Field(default="", max_length=200)
     email: EmailStr
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _no_name(cls, value: object) -> object:
+        """An address typed on its own (ada@acme.com) comes with no name: null, not text."""
+        return "" if value is None else value
 
 
 class Attachment(BaseModel):

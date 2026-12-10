@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (10 Dec 2026)
+
+- **Saving a draft or sending to an address typed on its own** (`ada@acme.com`, no name) failed
+  with "Input should be a valid string": the app sends no name as null, which the server
+  refused. It's now taken as no name.
+
 ## 0.1.2 (10 Dec 2026)
 
 - **Starts behind StudioHub on a server.** The mail server's files, the secrets and backups now

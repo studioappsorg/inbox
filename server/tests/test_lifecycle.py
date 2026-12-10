@@ -159,12 +159,13 @@ def test_drafts_and_attachments(owner: Browser, relay) -> None:
     )
     assert upload.status_code == 200, upload.text
     attachment = upload.json()
-    draft = owner.post(f"/mail/{box}/drafts", {"to": [{"email": "a@b-inbox-tests.net"}], "subject": "Prices", "html": "<p>Attached</p>",
+    # As the web app sends an address typed without a name: name null.
+    draft = owner.post(f"/mail/{box}/drafts", {"to": [{"name": None, "email": "a@b-inbox-tests.net"}], "subject": "Prices", "html": "<p>Attached</p>",
                                                "attachments": [attachment]})  # fmt: skip
     assert draft.status_code == 200, draft.text
     drafts = folder_id(owner, box, "drafts")
     assert wait_for_message(owner, box, "Prices", folder=drafts)["attachments"]
-    sent = owner.post(f"/mail/{box}/send", {"to": [{"email": "a@b-inbox-tests.net"}], "subject": "Prices", "html": "<p>Attached</p>",
+    sent = owner.post(f"/mail/{box}/send", {"to": [{"name": None, "email": "a@b-inbox-tests.net"}], "subject": "Prices", "html": "<p>Attached</p>",
                                             "attachments": [attachment], "draft_id": draft.json()["id"]})  # fmt: skip
     assert sent.status_code == 200, sent.text
     assert "Bread $5" in relay.wait_for("Prices")["data"] or "QnJlYWQgJDU" in relay.wait_for("Prices")["data"]
