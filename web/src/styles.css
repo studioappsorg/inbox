@@ -1,0 +1,132 @@
+/* Inbox's own styles. The kit's (ui.css, app.css) are loaded first and hold the colours. */
+
+:root {
+  --ui-accent: #2f5d8a;
+  --ui-accent-hover: #264d73;
+  --ui-accent-soft: #e1e9f2;
+  --ui-accent-text: #234a70;
+  --ui-focus: #2f5d8a33;
+}
+[data-theme="dark"] {
+  --ui-accent: #4a7fb5;
+  --ui-accent-hover: #3d6c9c;
+  --ui-accent-soft: #1d2c40;
+  --ui-accent-text: #a9c8ea;
+  --ui-focus: #4a7fb555;
+}
+
+.link-button { border: 0; background: none; padding: 0; color: var(--ui-link); font: inherit; font-size: 14px; cursor: pointer; text-decoration: underline; }
+.app-bar__who { color: var(--ui-muted); font-size: 14px; padding: 0 6px; }
+.danger { color: var(--ui-danger); }
+.plain-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.inline-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 6px 0 12px; }
+.inline-form .field { flex: 1; min-width: 200px; }
+.check--inline { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; }
+.check--inline input { margin: 0; }
+.table--click tbody tr { cursor: pointer; }
+.table--click tbody tr:hover, .table--click tbody tr:focus-visible { background: var(--ui-surface-hover); outline: none; }
+
+/* ---- The panels beside each screen ------------------------------------- */
+
+.next-list { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 8px; }
+.next__link { display: block; padding: 9px 12px; border: 1px solid var(--ui-border); border-left: 3px solid var(--ui-accent); border-radius: 8px; color: var(--ui-text); text-decoration: none; overflow-wrap: anywhere; }
+.next__link:hover { background: var(--ui-surface-hover); }
+.next--now .next__link { border-left-color: var(--ui-success); }
+.next__link strong { display: block; font-size: 14px; }
+.next__link span { font-size: 13px; color: var(--ui-muted); }
+.side-title { margin: 14px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--ui-muted); }
+.howto__steps { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 12px; }
+.howto__steps li { display: flex; gap: 10px; }
+.howto__n { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ui-accent); color: #fff; font-size: 13px; font-weight: 700; }
+.howto__good { margin: 0; padding-left: 18px; display: grid; gap: 8px; color: var(--ui-label); }
+
+/* ---- Folders ------------------------------------------------------------ */
+
+.folders { display: flex; flex-direction: column; gap: 10px; }
+.folders > .btn { width: 100%; }
+.folders__box ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.folder { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--ui-text); text-decoration: none; font-size: 15px; }
+.folder:hover { background: var(--ui-surface-hover); }
+.folder.is-active { background: var(--ui-accent-soft); color: var(--ui-accent-text); font-weight: 700; }
+.folder__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder__count { flex: none; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--ui-accent); color: #fff; font-size: 12px; font-weight: 700; text-align: center; }
+.folders .link-button { margin: 6px 10px 0; font-size: 13px; }
+
+/* ---- The list ----------------------------------------------------------- */
+
+.mail__search { align-items: center; }
+.mail__search input.search { padding: 8px 11px; border: 1px solid var(--ui-input-border); border-radius: 8px; background: var(--ui-surface); }
+.mail__bulk { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-height: 40px; margin-bottom: 6px; }
+.mail__bulk .btn { padding: 6px 11px; font-size: 14px; }
+.mail__move { padding: 6px 8px; border: 1px solid var(--ui-input-border); border-radius: 8px; background: var(--ui-surface); }
+.messages { list-style: none; margin: 0; padding: 0; border: 1px solid var(--ui-border); border-radius: 10px; overflow: hidden; background: var(--ui-surface); }
+.message-row { display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 10px; border-top: 1px solid var(--ui-border); }
+.message-row:first-child { border-top: 0; }
+.message-row:hover { background: var(--ui-surface-hover); }
+.message-row.is-selected { background: var(--ui-accent-soft); }
+.message-row > input { flex: none; margin: 0 4px; accent-color: var(--ui-accent); }
+.star { flex: none; border: 0; background: none; font-size: 18px; color: var(--ui-muted); cursor: pointer; padding: 4px; }
+.star.is-on { color: #c98a0a; }
+.message-row__open { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(120px, 220px) 1fr auto; gap: 14px; align-items: center; height: 100%;
+  border: 0; background: none; text-align: left; cursor: pointer; font-size: 15px; color: var(--ui-text); padding: 0 4px; }
+.message-row__who, .message-row__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-row__preview { color: var(--ui-muted); }
+.message-row__meta { display: flex; gap: 8px; align-items: center; color: var(--ui-muted); font-size: 13px; white-space: nowrap; }
+.is-unread .message-row__who, .is-unread .message-row__subject { font-weight: 800; }
+.is-unread { box-shadow: inset 3px 0 0 var(--ui-accent); }
+@media (max-width: 760px) {
+  .message-row { height: auto; padding: 8px 6px; }
+  .message-row__open { grid-template-columns: 1fr auto; }
+  .message-row__text { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* ---- Reading ------------------------------------------------------------ */
+
+.ui-modal:has(.reader), .ui-modal:has(.compose) { width: min(980px, 96vw); }
+.reader { display: flex; flex-direction: column; gap: 10px; }
+.reader__actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.reader__actions .btn { padding: 6px 11px; font-size: 14px; }
+.reader__nav { margin-left: auto; display: flex; gap: 4px; }
+.reader__head { margin: 0; display: grid; gap: 3px; font-size: 14px; }
+.reader__head div { display: flex; gap: 10px; }
+.reader__head dt { flex: none; width: 48px; color: var(--ui-muted); }
+.reader__head dd { margin: 0; overflow-wrap: anywhere; }
+.reader__body { width: 100%; height: min(56vh, 600px); border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface); }
+.attachments { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.attachments li { padding: 6px 10px; border: 1px solid var(--ui-border); border-radius: 8px; font-size: 14px; }
+
+/* ---- Writing ------------------------------------------------------------ */
+
+.compose__fields { display: grid; gap: 4px; }
+.compose__row { display: grid; grid-template-columns: 70px 1fr; gap: 8px; align-items: center; margin: 0; }
+.compose__row > span:first-child { color: var(--ui-muted); font-size: 14px; }
+.compose__row input, .compose__row select { padding: 7px 10px; border: 1px solid var(--ui-input-border); border-radius: 8px; background: var(--ui-surface); width: 100%; }
+.compose__cc { justify-self: end; font-size: 13px; }
+.compose__tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 4px; }
+.compose__tools .btn { padding: 4px 10px; font-size: 14px; }
+.compose__attach { cursor: pointer; }
+.compose__editor { min-height: 260px; max-height: 46vh; overflow-y: auto; padding: 12px; border: 1px solid var(--ui-input-border); border-radius: 8px; background: var(--ui-surface); line-height: 1.5; }
+.compose__editor:focus { outline: 3px solid var(--ui-focus); border-color: var(--ui-accent); }
+.compose__editor blockquote { border-left: 3px solid var(--ui-border); margin: 0 0 0 4px; padding-left: 10px; color: var(--ui-muted); }
+.compose .ui-modal__foot { display: flex; gap: 8px; align-items: center; }
+.compose .ui-modal__foot .btn--danger { margin-left: auto; }
+
+/* ---- Settings ----------------------------------------------------------- */
+
+.mailbox-box { display: flex; flex-direction: column; gap: 10px; }
+.rule { border: 1px solid var(--ui-border); border-radius: 10px; padding: 10px 14px; margin: 0; display: grid; gap: 8px; }
+.rule legend { font-size: 13px; font-weight: 700; color: var(--ui-muted); padding: 0 4px; }
+.rule__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.rule .actions { justify-content: space-between; align-items: center; }
+.server-settings { margin: 0; display: grid; gap: 8px; }
+.server-settings div { display: grid; grid-template-columns: 200px 1fr; gap: 10px; align-items: center; }
+.server-settings dt { color: var(--ui-muted); font-size: 14px; }
+.server-settings dd { margin: 0; overflow-wrap: anywhere; }
+.phone-setup { display: flex; flex-direction: column; gap: 12px; }
+.phone-setup__qr svg { width: 200px; height: 200px; display: block; margin: 0 auto; border-radius: 8px; background: #fff; padding: 6px; }
+.dns td code { font-size: 13px; overflow-wrap: anywhere; }
+.dns td { vertical-align: middle; }
+
+/* Space between the fields of a pop-up. */
+.ui-modal__body:not(.reader):not(.phone-setup) { display: flex; flex-direction: column; gap: 14px; }
+.dns td code { white-space: nowrap; }

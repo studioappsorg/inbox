@@ -110,15 +110,14 @@ def messages(
     attachments: bool = False,
     after: Annotated[str, Query(pattern=r"^(\d{4}-\d{2}-\d{2})?$")] = "",
     before: Annotated[str, Query(pattern=r"^(\d{4}-\d{2}-\d{2})?$")] = "",
-    page: Annotated[int, Query(ge=1, le=100000)] = 1,
-    per_page: Annotated[int, Query(ge=10, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=10_000_000)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, Any]:
-    """Searching looks in every folder unless one is named."""
+    """Newest first, `limit` at a time from `offset`. Searching looks in every folder unless one
+    is named."""
     b = _box(request, conn, person.id, box)
     filter_ = mail.search_filter(folder or None, q, unread, flagged, attachments, after, before)
-    found: dict[str, Any] = _guard(lambda: mail.page(b, filter_, (page - 1) * per_page, per_page))
-    found["page"] = page
-    found["per_page"] = per_page
+    found: dict[str, Any] = _guard(lambda: mail.page(b, filter_, offset, limit))
     return found
 
 

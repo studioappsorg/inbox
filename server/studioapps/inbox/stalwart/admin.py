@@ -107,7 +107,7 @@ def start_settings(settings: Settings, jmap: Jmap) -> bool:
     pyzor = _one(jmap, "x:SpamPyzor/get", {"ids": ["singleton"]})["list"][0]
     if bool(pyzor.get("enable")) != settings.spam_network_checks:
         _one(jmap, "x:SpamPyzor/set", {"update": {"singleton": {"enable": settings.spam_network_checks}}})
-    return smtp_port_rules(settings, jmap) or changed
+    return changed
 
 
 # Stalwart's own rules tell mail from other servers (no sign-in, SPF/DKIM checks, strict EHLO)
@@ -143,6 +143,7 @@ def configure_server(settings: Settings, jmap: Jmap) -> bool:
     """Bring the server's own settings to what Inbox needs. Safe to run on every start.
     Returns True when something changed that takes a restart to apply."""
     restart = start_settings(settings, jmap)
+    smtp_port_rules(settings, jmap)  # applied by the reload below; no restart needed
 
     system = _one(jmap, "x:SystemSettings/get", {"ids": ["singleton"]})["list"][0]
     host = settings.mail_hostname

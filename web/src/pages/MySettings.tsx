@@ -1,0 +1,215 @@
+/** My settings: signature, out-of-office, rules, and phones. Everyone has these, owner or not. */
+
+import { Button, Card, Checkbox, CopyText, EmptyState, Field, Modal, Notice, PageHeader, Select, Tabs, TextArea, formatDate } from '@studioapps/ui';
+import { useState } from 'preact/hooks';
+import { api, type Device, type NewDevice, type Prefs, type Rule, type ServerSettings } from '../api';
+import { useSession } from '../session';
+import { useAction, useLoad } from '../ui';
+
+export function MySettings({ address }: { address: string }) {
+  const { session } = useSession();
+  const [prefs, reload] = useLoad(() => api<Prefs>('/me/prefs'), []);
+  if (!session.mailbox) {
+    return <EmptyState title="No mailbox yet"><p>Once your mailbox is made, its settings are here.</p></EmptyState>;
+  }
+  return (
+    <>
+      <PageHeader title="My settings" intro={session.mailbox.address} />
+      {prefs.state === 'error' && <Notice tone="error">{prefs.error}</Notice>}
+      {prefs.state === 'ready' && (
+        <Tabs label="My settings" address={address} tabs={[
+          ['/me/signature', 'Signature', () => <Signature prefs={prefs.data} onSaved={reload} />],
+          ['/me/away', 'Out of office', () => <Away prefs={prefs.data} onSaved={reload} />],
+          ['/me/rules', 'Rules', () => <Rules prefs={prefs.data} onSaved={reload} />],
+          ['/me/phones', 'Phones & apps', () => <Phones server={prefs.data.server} />],
+        ]} />
+      )}
+    </>
+  );
+}
+
+function useSave(prefs: Prefs, onSaved: () => void) {
+  const [busy, error, run] = useAction();
+  const [done, setDone] = useState(false);
+  const save = (change: Partial<Prefs>) =>
+    run(async () => {
+      setDone(false);
+      await api('/me/prefs', 'PUT', {
+        signature: prefs.signature, out_of_office: prefs.out_of_office, rules: prefs.rules, ...change,
+      });
+      setDone(true);
+      onSaved();
+    });
+  return { busy, error, done, save };
+}
+
+function Signature({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
+  const [text, setText] = useState(prefs.signature.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ''));
+  const { busy, error, done, save } = useSave(prefs, onSaved);
+  const html = text.trim() ? `<p>${text.trim().split('\n').map((l) => l.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)).join('<br>')}</p>` : '';
+  return (
+    <Card title="Signature">
+      <form class="form" onSubmit={(e) => { e.preventDefault(); void save({ signature: html }); }}>
+        <TextArea label="Your signature" value={text} onValue={setText} rows={5} hint="Added under new messages and replies." />
+        {error && <Notice tone="error">{error}</Notice>}
+        {done && <Notice tone="success">Saved.</Notice>}
+        <div class="actions"><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
+      </form>
+    </Card>
+  );
+}
+
+function Away({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
+  const [away, setAway] = useState(prefs.out_of_office);
+  const { busy, error, done, save } = useSave(prefs, onSaved);
+  return (
+    <Card title="Out of office">
+      <form class="form" onSubmit={(e) => { e.preventDefault(); void save({ out_of_office: { ...away, start: away.start || null, end: away.end || null } }); }}>
+        <Checkbox label="Send an automatic reply" checked={away.enabled} onChecked={(v) => setAway({ ...away, enabled: v })} />
+        <Field label="Subject" value={away.subject} onValue={(v) => setAway({ ...away, subject: v })} />
+        <TextArea label="Message" value={away.message} onValue={(v) => setAway({ ...away, message: v })} rows={5}
+                  placeholder="I'm away until Monday 6 January. For anything urgent, email info@…" />
+        <div class="form-grid">
+          <label class="field"><span>First day (optional)</span><input type="date" value={away.start ?? ''} onInput={(e) => setAway({ ...away, start: e.currentTarget.value })} /></label>
+          <label class="field"><span>Last day (optional)</span><input type="date" value={away.end ?? ''} onInput={(e) => setAway({ ...away, end: e.currentTarget.value })} /></label>
+        </div>
+        {error && <Notice tone="error">{error}</Notice>}
+        {done && <Notice tone="success">{away.enabled ? 'Saved. Your automatic reply is on.' : 'Saved. No automatic reply.'}</Notice>}
+        <div class="actions"><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
+      </form>
+    </Card>
+  );
+}
+
+const FIELDS: Array<[string, string]> = [['from', "It's from"], ['to', "It's to"], ['subject', 'The subject has']];
+const ACTIONS: Array<[string, string]> = [['move', 'Move it to the folder'], ['read', 'Mark it read'], ['star', 'Star it'], ['delete', 'Delete it']];
+
+function Rules({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
+  const [rules, setRules] = useState<Rule[]>(prefs.rules);
+  const { busy, error, done, save } = useSave(prefs, onSaved);
+  const set = (n: number, change: Partial<Rule>) => setRules(rules.map((r, i) => (i === n ? { ...r, ...change } : r)));
+  return (
+    <Card title="Rules">
+      <form class="form" onSubmit={(e) => { e.preventDefault(); void save({ rules: rules.filter((r) => r.contains.trim()) }); }}>
+        {rules.length === 0 && <p class="muted">No rules yet. Rules sort mail as it arrives, on your phone too.</p>}
+        {rules.map((r, n) => (
+          <fieldset key={n} class="rule">
+            <legend>Rule {n + 1}</legend>
+            <div class="rule__row">
+              <Select label="When" value={r.field} options={FIELDS} onValue={(v) => set(n, { field: v as Rule['field'] })} />
+              <Field label="the words" value={r.contains} onValue={(v) => set(n, { contains: v })} placeholder="e.g. invoice" />
+              <Select label="then" value={r.action} options={ACTIONS} onValue={(v) => set(n, { action: v as Rule['action'] })} />
+              {r.action === 'move' && <Field label="Folder" value={r.folder} onValue={(v) => set(n, { folder: v })} placeholder="e.g. Invoices" />}
+            </div>
+            <div class="actions">
+              <Checkbox label="Stop here (don't apply later rules)" checked={r.stop} onChecked={(v) => set(n, { stop: v })} />
+              <button type="button" class="link-button" onClick={() => setRules(rules.filter((_, i) => i !== n))}>Remove</button>
+            </div>
+          </fieldset>
+        ))}
+        <div class="actions">
+          <Button onClick={() => setRules([...rules, { field: 'from', contains: '', action: 'move', folder: '', stop: true }])}>Add a rule</Button>
+          <Button variant="primary" type="submit" busy={busy}>Save</Button>
+        </div>
+        {error && <Notice tone="error">{error}</Notice>}
+        {done && <Notice tone="success">Saved. New mail follows these rules.</Notice>}
+      </form>
+    </Card>
+  );
+}
+
+const KINDS: Array<[string, string]> = [
+  ['iphone', 'iPhone or iPad'], ['android', 'Android phone'], ['mac', 'Mac'], ['windows', 'Windows PC (Outlook)'], ['other', 'Something else'],
+];
+
+function Phones({ server }: { server: ServerSettings }) {
+  const [devices, reload] = useLoad(() => api<{ data: Device[] }>('/me/devices'), []);
+  const [adding, setAdding] = useState(false);
+  const [busy, error, run] = useAction();
+  return (
+    <>
+      <Card title="Phones and mail apps">
+        <p class="muted">Each phone or mail app gets its own password. Remove a lost phone and only that one stops.</p>
+        {devices.state === 'ready' && devices.data.data.length > 0 && (
+          <table class="table">
+            <thead><tr><th>Name</th><th>Added</th><th /></tr></thead>
+            <tbody>
+              {devices.data.data.map((d) => (
+                <tr key={d.id}>
+                  <td>{d.label}</td><td>{formatDate(d.created_at)}</td>
+                  <td class="table__actions"><Button variant="danger" busy={busy} onClick={() => {
+                    if (confirm(`Remove ${d.label}? Mail stops working on it straight away.`)) void run(async () => { await api(`/me/devices/${d.id}`, 'DELETE'); reload(); });
+                  }}>Remove</Button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {error && <Notice tone="error">{error}</Notice>}
+        <div class="actions"><Button variant="primary" onClick={() => setAdding(true)}>Add a phone</Button></div>
+      </Card>
+      <Card title="Settings, if your app asks">
+        <ServerTable server={server} />
+      </Card>
+      {adding && <AddPhone onClose={() => { setAdding(false); reload(); }} />}
+    </>
+  );
+}
+
+function ServerTable({ server, password }: { server: ServerSettings; password?: string }) {
+  const rows: Array<[string, string, string]> = [
+    ['Email address and username', server.username, ''],
+    ...(password ? [['Password', password, ''] as [string, string, string]] : []),
+    ['Incoming server (IMAP)', server.incoming.host, `port ${server.incoming.port}, ${server.incoming.security}`],
+    ['Outgoing server (SMTP)', server.outgoing.host, `port ${server.outgoing.port}, ${server.outgoing.security}`],
+  ];
+  return (
+    <dl class="server-settings">
+      {rows.map(([k, v, more]) => <div key={k}><dt>{k}</dt><dd><CopyText text={v} /> {more && <span class="muted">{more}</span>}</dd></div>)}
+    </dl>
+  );
+}
+
+function AddPhone({ onClose }: { onClose: () => void }) {
+  const [label, setLabel] = useState('');
+  const [kind, setKind] = useState('iphone');
+  const [made, setMade] = useState<NewDevice | null>(null);
+  const [busy, error, run] = useAction();
+  return (
+    <Modal title={made ? `Set up ${made.label}` : 'Add a phone'} onClose={onClose}>
+      {!made ? (
+        <form class="ui-modal__form" onSubmit={(e) => { e.preventDefault(); void run(async () => setMade(await api<NewDevice>('/me/devices', 'POST', { label, kind }))); }}>
+          <div class="ui-modal__body">
+            <Select label="What is it?" value={kind} options={KINDS} onValue={setKind} />
+            <Field label="A name for it" value={label} onValue={setLabel} placeholder="e.g. My iPhone" required />
+            {error && <Notice tone="error">{error}</Notice>}
+          </div>
+          <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy}>Next</Button></div>
+        </form>
+      ) : (
+        <div class="ui-modal__body phone-setup">
+          <ol class="howto__steps">
+            {kind === 'iphone' || kind === 'mac' ? (
+              <>
+                <li><span class="howto__n">1</span><span>Point the {kind === 'mac' ? "iPhone's" : ''} camera at the code, and open the link it shows.{kind === 'mac' ? ' On the Mac itself, press Download profile instead.' : ''}</span></li>
+                <li><span class="howto__n">2</span><span>Tap <strong>Add to iPhone</strong>, then <strong>Allow</strong>.</span></li>
+                <li><span class="howto__n">3</span><span>Open <strong>Settings</strong>, tap <strong>Profile Downloaded</strong>, then <strong>Install</strong>.</span></li>
+              </>
+            ) : (
+              <>
+                <li><span class="howto__n">1</span><span>Point the phone's camera at the code and open the link. It shows these settings with copy buttons.</span></li>
+                <li><span class="howto__n">2</span><span>In your mail app, choose <strong>Add account</strong>, then <strong>Other</strong> or <strong>IMAP</strong>.</span></li>
+                <li><span class="howto__n">3</span><span>Copy in the address, password and servers.</span></li>
+              </>
+            )}
+          </ol>
+          <div class="phone-setup__qr" dangerouslySetInnerHTML={{ __html: made.qr_svg.replace(/^<\?xml[^>]*>/, '') }} />
+          {(kind === 'mac' || kind === 'iphone') && <p><a class="btn" href={made.profile_url}>Download profile</a></p>}
+          <ServerTable server={made.server} password={made.password} />
+          <Notice tone="warning">This password is shown only now. The code and link stop working in 15 minutes.</Notice>
+          <div class="actions"><Button variant="primary" onClick={onClose}>Done</Button></div>
+        </div>
+      )}
+    </Modal>
+  );
+}

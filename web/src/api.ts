@@ -1,0 +1,250 @@
+/**
+ * Talking to the Inbox API from the browser.
+ *
+ * The session cookie travels automatically. Every change also carries the session's CSRF token,
+ * which the server checks so other websites can't act on the person's behalf. Errors arrive as
+ * RFC 9457 problem details and are thrown as ApiError.
+ */
+
+import { BASE, HUB } from './router';
+
+export function apiUrl(path: string): string {
+  return `${BASE}/api/v1${path}`;
+}
+
+export interface FieldError { location: string; message: string }
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly type: string;
+  readonly detail: string | undefined;
+  readonly errors: FieldError[];
+
+  constructor(status: number, body: Record<string, unknown> | null) {
+    super(String(body?.title ?? `Request failed (${status})`));
+    this.status = status;
+    this.type = String(body?.type ?? '');
+    this.detail = typeof body?.detail === 'string' ? body.detail : undefined;
+    this.errors = Array.isArray(body?.errors) ? (body.errors as FieldError[]) : [];
+  }
+
+  get summary(): string {
+    if (this.errors.length) return this.errors.map((e) => e.message.replace(/^value is not a valid email address: /, '')).join(' ');
+    return this.detail ? `${this.message}. ${this.detail}` : this.message;
+  }
+}
+
+let csrfToken: string | null = null;
+let onSignedOut: (() => void) | null = null;
+
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
+export function onSessionEnded(handler: () => void): void {
+  onSignedOut = handler;
+}
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+
+async function handle<T>(response: Response, path: string): Promise<T> {
+  if (response.status === 204) return undefined as T;
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const problem = (data && typeof data === 'object' ? data : null) as Record<string, unknown> | null;
+    if (response.status === 401 && HUB) location.reload();
+    else if (response.status === 401 && !path.startsWith('/auth/')) onSignedOut?.();
+    throw new ApiError(response.status, problem);
+  }
+  return data as T;
+}
+
+export async function api<T>(path: string, method: Method = 'GET', body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  const response = await fetch(apiUrl(path), {
+    method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return handle<T>(response, path);
+}
+
+export async function upload<T>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  const response = await fetch(apiUrl(path), {
+    method: 'POST', credentials: 'same-origin', body: form,
+    headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+  });
+  return handle<T>(response, path);
+}
+
+// ---------------------------------------------------------------------------- shapes
+
+export type Role = 'owner' | 'user';
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  active?: boolean;
+  signs_in_with?: 'password' | 'studiohub';
+  created_at: string;
+  last_login_at: string | null;
+  mailbox?: { id: string; address: string; status: MailboxStatus } | null;
+}
+
+export interface Session {
+  user: User;
+  csrf_token: string;
+  mailbox: { id: string; address: string; status: MailboxStatus } | null;
+}
+
+export interface AuthStatus { setup_required: boolean; hub?: boolean; user: Session | null }
+
+export type MailboxStatus = 'active' | 'disabled' | 'forwarding';
+
+export interface Mailbox {
+  id: string;
+  kind: 'person' | 'shared';
+  address: string;
+  local_part: string;
+  name: string;
+  status: MailboxStatus;
+  quota_gb: number;
+  used_bytes: number | null;
+  person: { id: string; name: string; email: string; active: boolean } | null;
+  members: Array<{ id: string; name: string; email: string }>;
+  aliases: string[];
+  forward_to: string | null;
+  delete_after: string | null;
+  devices: number;
+  ready: boolean;
+  created_at: string;
+}
+
+export interface Folder { id: string; name: string; role: string | null; parent_id: string | null; total: number; unread: number }
+
+export interface MyBox { id: string; address: string; name: string; shared: boolean; folders: Folder[] }
+
+export interface EmailAddress { name: string | null; email: string }
+
+export interface Summary {
+  id: string;
+  thread_id: string;
+  folders: string[];
+  from: EmailAddress[];
+  to: EmailAddress[];
+  cc: EmailAddress[];
+  subject: string;
+  preview: string;
+  received_at: string;
+  size: number;
+  attachments: boolean;
+  seen: boolean;
+  flagged: boolean;
+  answered: boolean;
+  draft: boolean;
+}
+
+export interface MessagePage { data: Summary[]; total: number; position: number }
+
+export interface Attachment { name: string; type: string; size: number; url: string; inline: boolean }
+
+export interface MessageDetail extends Omit<Summary, 'attachments'> {
+  reply_to: EmailAddress[];
+  bcc: EmailAddress[];
+  sent_at: string | null;
+  message_id: string | null;
+  html: string;
+  text: string;
+  remote_held: boolean;
+  attachments: Attachment[];
+}
+
+export interface Uploaded { blob_id: string; name: string; type: string; size: number }
+
+export interface DraftBody {
+  to: EmailAddress[];
+  cc: EmailAddress[];
+  bcc: EmailAddress[];
+  subject: string;
+  html: string;
+  attachments: Array<{ blob_id: string; name: string; type: string }>;
+  in_reply_to?: string | null;
+  forward_of?: string | null;
+  draft_id?: string | null;
+}
+
+export interface AttentionItem { key: string; text: string; link: string; level: 'high' | 'normal' }
+
+export interface ServerStatus {
+  managed: boolean;
+  running: boolean | null;
+  restarts: number;
+  configured: boolean;
+  problem: string;
+  hostname: string;
+  queue: number | null;
+  answering?: boolean;
+}
+
+export interface AllSettings {
+  business: { name: string };
+  mail: { domain: string };
+  relay: { host: string; port: number; security: 'starttls' | 'tls' | 'none'; username: string; password_set: boolean; from_hub: boolean };
+  mailboxes: { default_quota_gb: number; forward_days: number; phones: boolean };
+  dns: { cloudflare_token_set: boolean };
+  server: { hostname: string; ip: string; hub: boolean; ports: { smtp: number; imaps: number; submission: number; submissions: number } };
+  attention: AttentionItem[];
+  mail_server: ServerStatus;
+}
+
+export interface DnsRecord {
+  type: string; name: string; value: string; priority: number | null; port: number | null;
+  why: string; ok: boolean; found: string[]; advice_only?: boolean;
+}
+
+export interface Rule { field: 'from' | 'to' | 'subject'; contains: string; action: 'move' | 'read' | 'star' | 'delete'; folder: string; stop: boolean }
+export interface OutOfOffice { enabled: boolean; subject: string; message: string; start: string | null; end: string | null }
+export interface ServerSettings {
+  username: string;
+  incoming: { protocol: string; host: string; port: number; security: string };
+  outgoing: { protocol: string; host: string; port: number; security: string };
+  outgoing_alt: { protocol: string; host: string; port: number; security: string };
+}
+export interface Prefs { signature: string; out_of_office: OutOfOffice; rules: Rule[]; address: string; server: ServerSettings }
+
+export interface Device { id: string; label: string; kind: string; created_at: string }
+export interface NewDevice extends Device {
+  password: string; address: string; server: ServerSettings; setup_url: string; profile_url: string; qr_svg: string;
+}
+
+export interface Export {
+  id: string; mailbox_id: string | null; address: string; status: 'queued' | 'running' | 'done' | 'failed';
+  size: number | null; error: string; created_at: string; finished_at: string | null; download: string | null;
+}
+
+// ---------------------------------------------------------------------------- formatting
+
+export function who(list: EmailAddress[]): string {
+  return list.map((a) => a.name || a.email).join(', ');
+}
+
+export function sizeText(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
+export function when(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (date.getFullYear() === now.getFullYear()) return date.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  return date.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+}

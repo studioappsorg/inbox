@@ -1,0 +1,47 @@
+// Builds the web app into dist/, which the Inbox server serves.
+//   node scripts/build.mjs           production build (minified)
+//   node scripts/build.mjs --watch   rebuild on change; run `inbox serve` alongside
+//   --with-parent                    (with --watch) stop when the program that started it stops;
+//                                    the server uses this when INBOX_WEB_WATCH=1
+import { build, context } from 'esbuild';
+import { watch as watchFile } from 'node:fs';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+
+const watch = process.argv.includes('--watch');
+const options = {
+  entryPoints: ['src/main.tsx'],
+  bundle: true,
+  format: 'esm',
+  target: 'es2022',
+  outfile: 'dist/app.js',
+  jsx: 'automatic',
+  jsxImportSource: 'preact',
+  sourcemap: true,
+  minify: !watch,
+  logLevel: 'info',
+};
+
+const STATIC = [['index.html', 'dist/index.html']];
+// The shared look (@studioapps/ui) first, then Inbox's own styles on top of it.
+const STYLES = ['node_modules/@studioapps/ui/src/ui.css', 'node_modules/@studioapps/ui/src/app.css', 'src/styles.css'];
+const styles = async () => writeFile('dist/styles.css', (await Promise.all(STYLES.map((f) => readFile(f, 'utf8')))).join('\n'));
+
+await mkdir('dist', { recursive: true });
+for (const [from, to] of STATIC) await copyFile(from, to);
+await styles();
+if (watch) {
+  await (await context(options)).watch();
+  if (process.argv.includes('--with-parent')) {
+    // The server holds our stdin open; when it stops, stdin closes and so do we.
+    process.stdin.on('close', () => process.exit(0));
+    process.stdin.on('end', () => process.exit(0));
+    process.stdin.resume();
+  }
+  // esbuild only watches the code, so copy the page and styles again whenever they change.
+  for (const [from, to] of STATIC) {
+    watchFile(from, () => copyFile(from, to).then(() => console.log(`[watch] copied ${from}`)).catch(() => {}));
+  }
+  watchFile('src/styles.css', () => styles().then(() => console.log('[watch] styles')).catch(() => {}));
+} else {
+  await build(options);
+}
