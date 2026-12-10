@@ -7,7 +7,15 @@ the sending provider (Settings > Sending); Inbox never sends straight to other s
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
+import html as htmllib
+import re
+import secrets
+from dataclasses import dataclass
 from typing import Any
+from urllib.parse import unquote
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -18,6 +26,10 @@ from .stalwart.client import JmapError, set_result
 
 MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 MAX_RECIPIENTS = 100
+MAX_PICTURES = 30
+MAX_PICTURE_BYTES = 10 * 1024 * 1024
+"""Pictures in a message's text, together. Plenty for photos the app has scaled down, and well
+under what sending providers take (SES: 40 MB, and base64 adds a third)."""
 
 
 class Address(BaseModel):
@@ -42,7 +54,7 @@ class Draft(BaseModel):
     cc: list[Address] = Field(default_factory=list, max_length=MAX_RECIPIENTS)
     bcc: list[Address] = Field(default_factory=list, max_length=MAX_RECIPIENTS)
     subject: str = Field(default="", max_length=500)
-    html: str = Field(default="", max_length=2_000_000)
+    html: str = Field(default="", max_length=16_000_000)
     attachments: list[Attachment] = Field(default_factory=list, max_length=50)
     in_reply_to: str | None = Field(default=None, max_length=100)
     """The id of the message being answered (threads the reply, marks it answered)."""
@@ -81,8 +93,94 @@ def _threading(b: Box, message_id: str | None) -> dict[str, Any]:
     return {"inReplyTo": ids or None, "references": [*(original.get("references") or []), *ids] or None}
 
 
+# ---------------------------------------------------------------------------- pictures in the text
+
+_IMG_SRC = re.compile(r"""(<img\b[^>]*?\bsrc\s*=\s*)(["'])(.*?)\2""", re.I | re.S)
+_DATA = re.compile(r"^data:(image/(?:png|jpeg|gif|webp));base64,(.*)$", re.I | re.S)
+_OURS = re.compile(r"/api/v1/mail/[^/]+/messages/([^/?#]+)/blobs/([^/?#]+)")
+
+
+@dataclass
+class Picture:
+    blob_id: str
+    type: str
+    name: str
+    cid: str
+
+
+def _pictures(b: Box, html: str) -> tuple[str, list[Picture]]:
+    """The message's pictures made part of it: each one shown in the text (pasted or added in the
+    editor as data:, or one already in a message, a reply's or a draft's) becomes an inline part
+    the text points at with cid:, as mail apps expect. Pictures on the web stay links."""
+    pictures: list[Picture] = []
+    known: dict[str, Picture] = {}
+    total = 0
+    looked_up: dict[str, dict[str, Any]] = {}
+
+    def parts_of(message_id: str) -> dict[str, Any]:
+        if message_id not in looked_up:
+            got = b.jmap.one(
+                "Email/get",
+                {"accountId": b.account, "ids": [message_id], "properties": ["attachments"],
+                 "bodyProperties": ["blobId", "type", "name"]},
+            )["list"]  # fmt: skip
+            looked_up[message_id] = {
+                str(a["blobId"]): a for a in (got[0].get("attachments") or [] if got else [])
+            }
+        return looked_up[message_id]
+
+    def add(key: str, blob_id: str, kind: str, name: str) -> str:
+        if key not in known:
+            if len(known) >= MAX_PICTURES:
+                raise ProblemError(
+                    413, "too-many-pictures", "Too many pictures",
+                    f"A message can have up to {MAX_PICTURES} pictures in its text. Attach the rest.",
+                )  # fmt: skip
+            known[key] = Picture(blob_id, kind, name, f"{secrets.token_hex(8)}@inbox")
+            pictures.append(known[key])
+        return "cid:" + known[key].cid
+
+    def swap(match: re.Match[str]) -> str:
+        nonlocal total
+        quote = match.group(2)
+
+        def put(cid: str) -> str:
+            return f"{match.group(1)}{quote}{cid}{quote}"
+
+        src = htmllib.unescape(match.group(3)).strip()
+        data = _DATA.match(src)
+        if data:
+            try:
+                raw = base64.b64decode(re.sub(r"\s+", "", data.group(2)), validate=True)
+            except (binascii.Error, ValueError):
+                return match.group(0)
+            total += len(raw)
+            if total > MAX_PICTURE_BYTES:
+                raise ProblemError(
+                    413, "pictures-too-big", "The pictures are too big",
+                    "Pictures in a message's text can be up to 10 MB together. Make them smaller, "
+                    "or attach them instead.",
+                )  # fmt: skip
+            kind = data.group(1).lower()
+            key = "data:" + hashlib.sha256(raw).hexdigest()
+            blob = known[key].blob_id if key in known else b.jmap.upload(b.account, raw, kind)["blobId"]
+            return put(add(key, blob, kind, "picture." + kind[6:]))
+        ours = _OURS.search(src)
+        if ours:
+            message_id, blob_id = unquote(ours.group(1)), unquote(ours.group(2))
+            part = parts_of(message_id).get(blob_id)
+            if part is None:
+                return match.group(0)
+            kind = str(part.get("type") or "application/octet-stream")
+            name = str(part.get("name") or "picture")
+            return put(add("blob:" + blob_id, blob_id, kind, name))
+        return match.group(0)
+
+    return _IMG_SRC.sub(swap, html), pictures
+
+
 def _email(b: Box, draft: Draft, sender_name: str, drafts_id: str) -> dict[str, Any]:
-    html = draft.html.strip() or "<p></p>"
+    html, pictures = _pictures(b, draft.html.strip() or "<p></p>")
     email: dict[str, Any] = {
         "mailboxIds": {drafts_id: True},
         "keywords": {"$draft": True, "$seen": True},
@@ -92,15 +190,42 @@ def _email(b: Box, draft: Draft, sender_name: str, drafts_id: str) -> dict[str, 
         "bcc": _addresses(draft.bcc),
         "subject": draft.subject,
         "bodyValues": {"h": {"value": html}, "t": {"value": sanitize.html_to_text(html)}},
-        "textBody": [{"partId": "t", "type": "text/plain"}],
-        "htmlBody": [{"partId": "h", "type": "text/html"}],
         **_threading(b, draft.in_reply_to),
     }
+    # Spelled out, so the pictures sit with the HTML in multipart/related, where every mail app
+    # looks for them, and the attachments come after it.
+    text_part: dict[str, Any] = {"partId": "t", "type": "text/plain"}
+    html_part: dict[str, Any] = {"partId": "h", "type": "text/html"}
+    if pictures:
+        html_part = {
+            "type": "multipart/related",
+            "subParts": [
+                html_part,
+                *(
+                    {
+                        "blobId": p.blob_id,
+                        "type": p.type,
+                        "name": p.name,
+                        "cid": p.cid,
+                        "disposition": "inline",
+                    }
+                    for p in pictures
+                ),
+            ],
+        }
+    structure: dict[str, Any] = {"type": "multipart/alternative", "subParts": [text_part, html_part]}
     if draft.attachments:
-        email["attachments"] = [
-            {"blobId": a.blob_id, "name": a.name, "type": a.type, "disposition": "attachment"}
-            for a in draft.attachments
-        ]
+        structure = {
+            "type": "multipart/mixed",
+            "subParts": [
+                structure,
+                *(
+                    {"blobId": a.blob_id, "name": a.name, "type": a.type, "disposition": "attachment"}
+                    for a in draft.attachments
+                ),
+            ],
+        }
+    email["bodyStructure"] = structure
     return {k: v for k, v in email.items() if v is not None}
 
 

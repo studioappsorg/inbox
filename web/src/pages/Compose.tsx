@@ -1,6 +1,6 @@
 /**
  * Writing a message, in a pop-up over the list: new, reply, reply all, forward, or a draft
- * opened again. Bold, italic, lists and links; attachments; the signature from My settings.
+ * opened again. Bold, italic, lists, links and pictures; attachments; the signature from My settings.
  * Drafts save when you close it, so nothing typed is lost.
  */
 
@@ -8,6 +8,7 @@ import { Button, Modal, Notice } from '@studioapps/ui';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, upload, sizeText, who, type DraftBody, type MessageDetail, type MyBox, type Prefs, type Uploaded } from '../api';
 import { useSession } from '../session';
+import { RichEditor } from '../editor';
 import { addressesText, describe, parseAddresses } from '../ui';
 
 export interface ComposeStart {
@@ -137,7 +138,7 @@ export function Compose({ start, boxes, onClose }: { start: ComposeStart; boxes:
   };
 
   const close = () => {
-    const typed = (editor.current?.innerText ?? '').trim().length > 0 || subject || to;
+    const typed = (editor.current?.innerText ?? '').trim().length > 0 || !!editor.current?.querySelector('img') || subject || to;
     if (changed.current && typed) void save(true);
     else onClose(false);
   };
@@ -158,12 +159,6 @@ export function Compose({ start, boxes, onClose }: { start: ComposeStart; boxes:
     } finally {
       setBusy('');
     }
-  };
-
-  const format = (command: string, value?: string) => {
-    editor.current?.focus();
-    document.execCommand(command, false, value);
-    changed.current = true;
   };
 
   const title = start.mode === 'forward' ? 'Forward' : start.reply ? 'Reply' : start.draft ? 'Draft' : 'New message';
@@ -191,19 +186,8 @@ export function Compose({ start, boxes, onClose }: { start: ComposeStart; boxes:
             ) : <button type="button" class="link-button compose__cc" onClick={() => setShowCc(true)}>Cc / Bcc</button>}
             <label class="compose__row"><span>Subject</span><input value={subject} onInput={(e) => setSubject(e.currentTarget.value)} /></label>
           </div>
-          <div class="compose__tools" role="toolbar" aria-label="Formatting">
-            <button type="button" class="btn" onClick={() => format('bold')} aria-label="Bold"><b>B</b></button>
-            <button type="button" class="btn" onClick={() => format('italic')} aria-label="Italic"><i>I</i></button>
-            <button type="button" class="btn" onClick={() => format('underline')} aria-label="Underline"><u>U</u></button>
-            <button type="button" class="btn" onClick={() => format('insertUnorderedList')} aria-label="Bulleted list">• List</button>
-            <button type="button" class="btn" onClick={() => format('insertOrderedList')} aria-label="Numbered list">1. List</button>
-            <button type="button" class="btn" onClick={() => {
-              const url = prompt('Link to (https://…)');
-              if (url && /^(https?:|mailto:)/i.test(url)) format('createLink', url);
-            }} aria-label="Link">🔗 Link</button>
-            <label class="btn compose__attach">📎 Attach<input type="file" multiple hidden onChange={(e) => void attach(e.currentTarget.files)} /></label>
-          </div>
-          <div class="compose__editor" ref={editor} contentEditable role="textbox" aria-multiline="true" aria-label="Message" />
+          <RichEditor editor={editor} label="Message" onChange={() => { changed.current = true; }} onError={setError}
+                      extra={<label class="btn compose__attach">📎 Attach<input type="file" multiple hidden onChange={(e) => void attach(e.currentTarget.files)} /></label>} />
           {files.length > 0 && (
             <ul class="attachments">
               {files.map((f) => (

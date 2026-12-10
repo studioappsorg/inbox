@@ -11,7 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 
-from .. import devices, mailboxes, sieve
+from .. import devices, mailboxes, sanitize, sieve
 from ..db import now, transaction
 from ..deps import AppSettings, Db, UserPrincipal
 from ..errors import ProblemError
@@ -33,7 +33,8 @@ def _mine(conn: sqlite3.Connection, user_id: str) -> sqlite3.Row:
 
 
 class Prefs(BaseModel):
-    signature: str = Field(default="", max_length=20_000)
+    signature: str = Field(default="", max_length=3_000_000)
+    """HTML: text, links and pictures (kept as data: in it, so they go out with each message)."""
     """HTML, added under new messages and replies."""
     out_of_office: sieve.OutOfOffice = Field(default_factory=sieve.OutOfOffice)
     rules: list[sieve.Rule] = Field(default_factory=list, max_length=100)
@@ -118,7 +119,7 @@ def put_prefs(
             " updated_at = excluded.updated_at",
             (
                 row["id"],
-                body.signature,
+                sanitize.clean(body.signature, show_remote=True)[0] if body.signature.strip() else "",
                 json.dumps({"rules": [r.model_dump(mode="json") for r in body.rules],
                             "out_of_office": body.out_of_office.model_dump(mode="json")}),
                 now(),

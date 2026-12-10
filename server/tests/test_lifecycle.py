@@ -403,3 +403,43 @@ def test_backup_stops_the_mail_server_briefly(mail_server: MailServer) -> None:
         names = archive.getnames()
     assert "stalwart" in names and any(n.startswith("stalwart/data") for n in names) and "secrets" in names
     assert mail_server.status()["answering"]
+
+
+# A 1-pixel PNG, as the editor sends a picture pasted or added: in the text, as data:.
+PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def test_pictures_in_the_text_go_inline(owner: Browser, relay) -> None:
+    box = my_box(owner)
+    html = f'<p>Our logo:</p><p><a href="https://acme.example"><img src="data:image/png;base64,{PIXEL}" style="width:120px"></a></p>'
+    draft = owner.post(f"/mail/{box}/drafts", {"to": [{"name": None, "email": "a@b-inbox-tests.net"}], "subject": "Logo", "html": html})  # fmt: skip
+    assert draft.status_code == 200, draft.text
+    # Opened again, the draft's picture comes from Inbox; saved and sent, it's the same picture.
+    shown = owner.get(f"/mail/{box}/messages/{draft.json()['id']}").json()
+    assert "/blobs/" in shown["html"] and "data:" not in shown["html"]
+    sent = owner.post(f"/mail/{box}/send", {"to": [{"email": "a@b-inbox-tests.net"}], "subject": "Logo",
+                                            "html": shown["html"], "draft_id": draft.json()["id"]})  # fmt: skip
+    assert sent.status_code == 200, sent.text
+    data = relay.wait_for("Logo")["data"]
+    assert "multipart/related" in data and "Content-ID: <" in data
+    assert 'src="cid:' in data.replace("=\r\n", "").replace("3D", "") and "data:image" not in data
+    assert "https://acme.example" in data.replace("=\r\n", "")
+
+    big = "A" * (11 * 1024 * 1024 // 3 * 4)
+    refused = owner.post(
+        f"/mail/{box}/drafts", {"subject": "Big", "html": f'<img src="data:image/png;base64,{big}">'}
+    )
+    assert refused.status_code == 413 and "10 MB" in refused.text
+
+
+def test_signature_keeps_pictures_and_links_and_nothing_else(owner: Browser) -> None:
+    signature = (
+        f'<p><a href="https://acme.example"><img src="data:image/png;base64,{PIXEL}" style="width:120px"></a></p>'
+        '<p>Olive · <a href="https://acme.example">acme.example</a></p><script>alert(1)</script>'
+        '<p onclick="alert(1)"><a href="javascript:alert(1)">x</a></p>'
+    )
+    prefs = {"signature": signature, "rules": [], "out_of_office": {"enabled": False}}
+    assert owner.put("/me/prefs", prefs).is_success
+    saved = owner.get("/me/prefs").json()["signature"]
+    assert f"data:image/png;base64,{PIXEL}" in saved and 'href="https://acme.example"' in saved
+    assert "<script" not in saved and "onclick" not in saved and "javascript:" not in saved

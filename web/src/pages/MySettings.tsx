@@ -1,8 +1,9 @@
 /** My settings: signature, out-of-office, rules, and phones. Everyone has these, owner or not. */
 
 import { Button, Card, Checkbox, CopyText, EmptyState, Field, Modal, Notice, PageHeader, Select, Tabs, TextArea, formatDate } from '@studioapps/ui';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { api, type Device, type NewDevice, type Prefs, type Rule, type ServerSettings } from '../api';
+import { RichEditor } from '../editor';
 import { useSession } from '../session';
 import { useAction, useLoad } from '../ui';
 
@@ -44,14 +45,23 @@ function useSave(prefs: Prefs, onSaved: () => void) {
 }
 
 function Signature({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
-  const [text, setText] = useState(prefs.signature.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ''));
+  const editor = useRef<HTMLDivElement>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const { busy, error, done, save } = useSave(prefs, onSaved);
-  const html = text.trim() ? `<p>${text.trim().split('\n').map((l) => l.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)).join('<br>')}</p>` : '';
+  const html = () => {
+    const box = editor.current;
+    if (!box) return '';
+    const empty = !box.innerText.trim() && !box.querySelector('img');
+    return empty ? '' : box.innerHTML;
+  };
   return (
     <Card title="Signature">
-      <form class="form" onSubmit={(e) => { e.preventDefault(); void save({ signature: html }); }}>
-        <TextArea label="Your signature" value={text} onValue={setText} rows={5} hint="Added under new messages and replies." />
-        {error && <Notice tone="error">{error}</Notice>}
+      <form class="form" onSubmit={(e) => { e.preventDefault(); void save({ signature: html() }); }}>
+        <p class="muted">Added under new messages and replies. Add your logo, links to your website or social pages,
+          and pictures: click a picture to change its size, link it or remove it.</p>
+        <RichEditor editor={editor} label="Your signature" initial={prefs.signature} maxPictureWidth={800}
+                    class="signature-editor" onChange={() => setProblem(null)} onError={setProblem} />
+        {(problem || error) && <Notice tone="error">{problem || error}</Notice>}
         {done && <Notice tone="success">Saved.</Notice>}
         <div class="actions"><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
       </form>

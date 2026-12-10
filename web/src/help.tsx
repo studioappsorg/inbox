@@ -21,9 +21,13 @@ const HELP: Array<[RegExp, Help]> = [
       'Wrongly in Junk? Open it and press Not junk. The filter learns.',
       'Pictures from other websites are held back until you press Show pictures: they tell senders you opened it.',
       'Search looks in every folder unless you pick one.',
+      'To put a picture in a message, press Picture, or paste or drop it in. Click it to change its size or link it.',
     ],
   }],
-  [/^\/me\/signature/, { steps: ['Type your signature.', 'Press Save.'], good: ['It goes under new messages and replies. You can change it in each message.'] }],
+  [/^\/me\/signature/, {
+    steps: ['Type your signature.', 'Add your logo with Picture, then click it to make it smaller or link it to your website.', 'Select words and press Link to link them.', 'Press Save.'],
+    good: ['It goes under new messages and replies. You can change it in each message.', 'Pictures go inside each message, so they show even when the reader holds back pictures from the web.'],
+  }],
   [/^\/me\/away/, {
     steps: ['Tick Send an automatic reply.', 'Write your message.', 'Choose the first and last day, or leave them empty.', 'Press Save.'],
     good: ['Each sender gets the reply once a day at most.', 'It stops by itself after the last day.'],

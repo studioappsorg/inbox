@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 (10 Dec 2026)
+
+- **Pictures in messages.** Press Picture, or paste or drop one in. Click a picture to make it
+  small, medium, large or full width, link it, or remove it. Pictures are scaled down in the
+  browser (photos to 1600 pixels wide) and go inside the message as inline parts
+  (multipart/related, `cid:`), so they show in every mail app without "load remote pictures".
+  Pictures in a draft opened again, or quoted in a reply or forward, go with it too. Up to 30
+  pictures and 10 MB in a message's text.
+- **A signature with your logo and links.** My settings > Signature has the same editor: words,
+  links, and pictures (kept small, 800 pixels at most). It's cleaned when saved: no scripts, and
+  links only to web, mail and phone addresses.
+
 ## 0.1.3 (10 Dec 2026)
 
 - **Saving a draft or sending to an address typed on its own** (`ada@acme.com`, no name) failed
