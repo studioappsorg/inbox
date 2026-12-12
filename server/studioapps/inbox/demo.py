@@ -16,6 +16,7 @@ from datetime import datetime
 from email.message import EmailMessage
 from email.utils import format_datetime, formataddr
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import mail, mailboxes
 from .db import transaction
@@ -44,6 +45,33 @@ def _person_boxes(server: MailServer, conn: sqlite3.Connection) -> list[mail.Box
 def _total(b: mail.Box) -> int:
     answer = b.jmap.one("Email/query", {"accountId": b.account, "limit": 1, "calculateTotal": True})
     return int(answer.get("total") or 0)
+
+
+RESERVED = (".example", ".test", ".invalid", ".localhost", ".local")
+"""Names kept out of the internet (RFC 2606, 6761), which the mail server won't take as a domain."""
+
+
+def _reserved(domain: str) -> bool:
+    return domain.endswith(RESERVED) or "." not in domain
+
+
+def _usable(server: MailServer, wanted: str) -> str:
+    """`wanted`, or for a reserved name its first part under this server's own address:
+    swanriveryoga.example on demo.studioapps.org → swanriveryoga.demo.studioapps.org."""
+    if not wanted:
+        raise DemoError("The document has no domain")
+    if not _reserved(wanted):
+        return wanted
+    settings = server.settings
+    host = (
+        urlsplit(settings.base_url.replace("{account}", settings.account_name or "")).hostname or ""
+    ).lower()
+    if not host or "." not in host or host.replace(".", "").isdigit() or _reserved(host):
+        raise DemoError(
+            f"{wanted} can't be a mail domain, and this server has no web address to make one from:"
+            " set StudioHub's address first (Settings > Domain)"
+        )
+    return f"{wanted.split('.')[0]}.{host}"
 
 
 def is_empty(server: MailServer, conn: sqlite3.Connection) -> bool:
@@ -101,12 +129,12 @@ def load(server: MailServer, conn: sqlite3.Connection, body: dict[str, Any]) -> 
     people: dict[str, str] = body.get("people") or {}
     warnings: list[str] = []
 
-    # The domain: the sample's, unless the account has chosen one already.
+    # The domain: the sample's, unless the account has chosen one already. A reserved name such as
+    # swanriveryoga.example, which the mail server refuses, becomes one under this server's address.
     current = stored.get_group(conn, "mail", stored.MailDomain)
-    if not current.domain:
-        domain = str(records.get("domain") or "").strip().lower()
-        if not domain:
-            raise DemoError("The document has no domain")
+    unused = not conn.execute("SELECT 1 FROM mailboxes").fetchone()
+    if not current.domain or (_reserved(current.domain) and unused):
+        domain = _usable(server, str(records.get("domain") or "").strip().lower())
         with transaction(conn):
             stored.put_group(conn, "mail", stored.MailDomain(domain=domain))
             stored.event(conn, "domain.set", f"Email domain set to {domain} (demo)")
