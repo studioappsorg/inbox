@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 (12 Dec 2026)
+
+- **The demo's mail domain works on a real server.** The mail server refuses reserved names such
+  as `swanriveryoga.example`, so the sample business's domain now goes under the server's own
+  address instead (`swanriveryoga.studioapps.org`), and a load that failed on the reserved name
+  isn't stuck with it.
+
 ## 0.4.0 (12 Dec 2026)
 
 - **StudioHub's Demo module can load its sample business into Inbox.** StudioHub's signed

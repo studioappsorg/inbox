@@ -110,3 +110,17 @@ def test_only_into_an_empty_account_unless_replacing(app: TestClient) -> None:
         ).status_code
         == 422
     )
+
+
+def test_a_reserved_domain_goes_under_the_servers_own_address(app: TestClient) -> None:
+    """The mail server refuses names like swanriveryoga.example, so the sample's goes under this
+    server's address instead; and a load that failed on one isn't stuck with it."""
+    label = f"yoga{time.monotonic_ns()}"
+    app.post(f"{STUDIO}/provision", json={"account_id": IDS["acme"]}, headers=signed())
+    app.get(f"{BASE}/auth/me", headers=person())
+    r = app.post(f"{STUDIO}/demo/load", json=body(f"{label}.example"), headers=signed())
+    assert r.status_code == 200, r.text
+    expected = f"{label}.acme.getstudioapps-hub-tests.net"
+    assert set(boxes(app, person())) == {"ada", "hello"}
+    addresses = {b["address"] for b in app.get(f"{BASE}/mail", headers=person()).json()["data"]}
+    assert addresses == {f"ada@{expected}", f"hello@{expected}"}
