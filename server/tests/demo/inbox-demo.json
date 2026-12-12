@@ -1,0 +1,1252 @@
+{
+ "format": 1,
+ "records": {
+  "domain": "swanriveryoga.example",
+  "staff": [
+   {
+    "key": "priya",
+    "name": "Priya Nair",
+    "email": "user@swanriveryoga.example"
+   },
+   {
+    "key": "jordan",
+    "name": "Jordan Ellis",
+    "email": "accounts@swanriveryoga.example"
+   }
+  ],
+  "mailboxes": [
+   {
+    "key": "hello",
+    "kind": "shared",
+    "local": "hello",
+    "name": "Swan River Yoga",
+    "members": [
+     "priya",
+     "owners"
+    ]
+   },
+   {
+    "key": "priya",
+    "kind": "person"
+   },
+   {
+    "key": "jordan",
+    "kind": "person"
+   }
+  ],
+  "messages": [
+   {
+    "key": "mail-10-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Liam O'Connor",
+     "email": "liam.oconnor@mail.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Parking near the studio",
+    "at": "2026-07-15T08:40:00Z",
+    "text": "Where's the best place to park for the 6am class?",
+    "message_id": "<mail-10-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-10-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Liam O'Connor",
+      "email": "liam.oconnor@mail.example"
+     }
+    ],
+    "subject": "Re: Parking near the studio",
+    "at": "2026-07-15T09:30:00Z",
+    "text": "Street parking on Riverside Walk is free before 8am, and the council car park on Hay Street is two minutes away.",
+    "message_id": "<mail-10-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-10-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-10-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-03-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Daniel Reyes",
+     "email": "daniel.reyes@mail.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Pausing my pack while I travel",
+    "at": "2026-07-24T23:31:00Z",
+    "text": "Hi team, I'm away for five weeks from next Monday. Can I pause my 10-class pack?\n\nDaniel",
+    "message_id": "<mail-03-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-03-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Daniel Reyes",
+      "email": "daniel.reyes@mail.example"
+     }
+    ],
+    "subject": "Re: Pausing my pack while I travel",
+    "at": "2026-07-26T01:45:00Z",
+    "text": "Hi Daniel, of course: we'll add five weeks to your pack's expiry. Have a great trip!",
+    "message_id": "<mail-03-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-03-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-03-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-02-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Sarah Whitfield",
+     "email": "member@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "First class nerves",
+    "at": "2026-09-27T12:41:00Z",
+    "text": "Hello! I've never done yoga and I'm a bit nervous. Which class should I start with, and do I need to bring anything?\n\nSarah",
+    "message_id": "<mail-02-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-02-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Sarah Whitfield",
+      "email": "member@swanriveryoga.example"
+     }
+    ],
+    "subject": "Re: First class nerves",
+    "at": "2026-09-28T01:10:00Z",
+    "text": "Hi Sarah,\n\nGentle Hatha on Monday, Wednesday or Friday at 9:30 is perfect for a first class. We have mats and props, so just bring water and wear something comfy. The Intro pack (3 classes for $39) is a good way to start.\n\nOur blog post 'What to expect at your first yoga class' might help too.\n\nPriya",
+    "message_id": "<mail-02-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-02-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-02-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-02-3",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Sarah Whitfield",
+     "email": "member@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Re: First class nerves",
+    "at": "2026-09-28T04:02:00Z",
+    "text": "Thank you, that's really reassuring. See you Wednesday!",
+    "message_id": "<mail-02-3.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-02-2.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-02-1.demo@swanriveryoga.example>",
+     "<mail-02-2.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-22-1",
+    "mailbox": "jordan",
+    "folder": "inbox",
+    "from": {
+     "name": "Alex Morgan",
+     "email": "alex@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "jordan"
+     }
+    ],
+    "subject": "BAS for the quarter",
+    "at": "2026-10-03T01:00:00Z",
+    "text": "Hi Jordan, the quarter's BAS is due on the 28th. Is there anything you need from us?",
+    "message_id": "<mail-22-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-22-2",
+    "mailbox": "jordan",
+    "folder": "sent",
+    "from": {
+     "mailbox": "jordan"
+    },
+    "to": [
+     {
+      "name": "Alex Morgan",
+      "email": "alex@swanriveryoga.example"
+     }
+    ],
+    "subject": "Re: BAS for the quarter",
+    "at": "2026-10-04T02:30:00Z",
+    "text": "All good, Alex. The bank feed is up to date. I'll have it lodged by the 20th.",
+    "message_id": "<mail-22-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-22-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-22-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-01-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Megan Price",
+     "email": "megan.price@coastline-eng.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Workplace yoga for our team",
+    "at": "2026-10-11T01:12:00Z",
+    "text": "Hi,\n\nWe're an engineering firm in West Perth with about 14 staff. We'd love a weekly yoga session in our boardroom at lunchtime. Is that something you do, and roughly what would it cost?\n\nThanks,\nMegan Price\nOffice Manager, Coastline Engineering",
+    "message_id": "<mail-01-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-01-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Megan Price",
+      "email": "megan.price@coastline-eng.example"
+     }
+    ],
+    "subject": "Re: Workplace yoga for our team",
+    "at": "2026-10-11T03:40:00Z",
+    "text": "Hi Megan,\n\nYes, we'd love to. Tom runs our workplace sessions: an hour, weekly or fortnightly, for up to fifteen people, with mats provided. It's $180 a session plus GST, invoiced monthly.\n\nWould a trial session help the team decide?\n\nPriya\nSwan River Yoga",
+    "message_id": "<mail-01-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-01-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-01-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-01-3",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Megan Price",
+     "email": "megan.price@coastline-eng.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Re: Workplace yoga for our team",
+    "at": "2026-10-13T06:03:00Z",
+    "text": "A trial would be great. Could Tom do a Thursday at 12:30? The boardroom is free then.",
+    "message_id": "<mail-01-3.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-01-2.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-01-1.demo@swanriveryoga.example>",
+     "<mail-01-2.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-01-4",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Megan Price",
+      "email": "megan.price@coastline-eng.example"
+     }
+    ],
+    "subject": "Re: Workplace yoga for our team",
+    "at": "2026-10-14T00:55:00Z",
+    "text": "Thursday 12:30 works. Tom will arrive at 12:15 to set up. See you then!",
+    "message_id": "<mail-01-4.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-01-3.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-01-1.demo@swanriveryoga.example>",
+     "<mail-01-2.demo@swanriveryoga.example>",
+     "<mail-01-3.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-12-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Grace Chen",
+     "email": "grace.chen@inbox.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "My pack has expired — can I still book?",
+    "at": "2026-10-18T00:15:00Z",
+    "text": "Hi, I tried to book but it says my pack has expired. Do I need to buy a new one?",
+    "message_id": "<mail-12-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-12-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Grace Chen",
+      "email": "grace.chen@inbox.example"
+     }
+    ],
+    "subject": "Re: My pack has expired — can I still book?",
+    "at": "2026-10-18T01:20:00Z",
+    "text": "Hi Grace, yes, your 5-class pack ran out last month. Any new pack opens booking straight away, and your downloads too. We'd love to see you back!",
+    "message_id": "<mail-12-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-12-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-12-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-01-5",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Megan Price",
+     "email": "megan.price@coastline-eng.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Re: Workplace yoga for our team",
+    "at": "2026-10-21T08:20:00Z",
+    "text": "The team loved it. Can we go weekly from next month? Please send the paperwork through.\n\nMegan",
+    "message_id": "<mail-01-5.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-01-4.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-01-1.demo@swanriveryoga.example>",
+     "<mail-01-2.demo@swanriveryoga.example>",
+     "<mail-01-3.demo@swanriveryoga.example>",
+     "<mail-01-4.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-01-6",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Megan Price",
+      "email": "megan.price@coastline-eng.example"
+     }
+    ],
+    "subject": "Re: Workplace yoga for our team",
+    "at": "2026-10-22T02:05:00Z",
+    "text": "Wonderful! I've sent the first invoice through and booked Tom in every Thursday. Thanks Megan.",
+    "message_id": "<mail-01-6.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-01-5.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-01-1.demo@swanriveryoga.example>",
+     "<mail-01-2.demo@swanriveryoga.example>",
+     "<mail-01-3.demo@swanriveryoga.example>",
+     "<mail-01-4.demo@swanriveryoga.example>",
+     "<mail-01-5.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-24-1",
+    "mailbox": "jordan",
+    "folder": "inbox",
+    "from": {
+     "mailbox": "priya"
+    },
+    "to": [
+     {
+      "mailbox": "jordan"
+     }
+    ],
+    "subject": "Coastline Engineering billing",
+    "at": "2026-10-22T02:10:00Z",
+    "text": "Coastline are going weekly: Tom every Thursday, $180 a session plus GST, invoiced monthly. Could you set up the repeating invoice?",
+    "message_id": "<mail-24-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-24-2",
+    "mailbox": "jordan",
+    "folder": "sent",
+    "from": {
+     "mailbox": "jordan"
+    },
+    "to": [
+     {
+      "mailbox": "priya"
+     }
+    ],
+    "subject": "Re: Coastline Engineering billing",
+    "at": "2026-10-22T05:45:00Z",
+    "text": "Done. It goes out on the 1st of each month.",
+    "message_id": "<mail-24-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-24-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-24-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-20-1",
+    "mailbox": "priya",
+    "folder": "inbox",
+    "from": {
+     "name": "Tom Becker",
+     "email": "tom@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "priya"
+     }
+    ],
+    "subject": "Thursdays at Coastline",
+    "at": "2026-10-23T06:15:00Z",
+    "text": "Coastline went really well. Thursdays at 12:30 suit me every week. I've moved my Wednesday class so there's no clash.",
+    "message_id": "<mail-20-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-07-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Kira at Zen Supply",
+     "email": "orders@zensupply.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Mats and blocks order",
+    "at": "2026-10-28T02:00:00Z",
+    "text": "Hi Swan River Yoga,\n\nThanks for your order: 10 cork blocks, 6 bolsters and 12 mats. They'll ship on Thursday. Your invoice is attached to the next email.\n\nKira\nZen Supply",
+    "message_id": "<mail-07-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-07-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Kira at Zen Supply",
+      "email": "orders@zensupply.example"
+     }
+    ],
+    "subject": "Re: Mats and blocks order",
+    "at": "2026-10-28T03:15:00Z",
+    "text": "Thanks Kira. Could you deliver before 9am or after 7:30pm so we're not mid-class?",
+    "message_id": "<mail-07-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-07-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-07-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-07-3",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Kira at Zen Supply",
+     "email": "orders@zensupply.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Re: Mats and blocks order",
+    "at": "2026-10-29T01:30:00Z",
+    "text": "No problem, the driver will come at 8:30.",
+    "message_id": "<mail-07-3.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-07-2.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-07-1.demo@swanriveryoga.example>",
+     "<mail-07-2.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-23-1",
+    "mailbox": "jordan",
+    "folder": "inbox",
+    "from": {
+     "mailbox": "priya"
+    },
+    "to": [
+     {
+      "mailbox": "jordan"
+     }
+    ],
+    "subject": "Zen Supply invoice",
+    "at": "2026-10-30T03:00:00Z",
+    "text": "Forwarding the Zen Supply invoice for the new mats and blocks. It's been paid by card.",
+    "message_id": "<mail-23-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-11-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Nadia Haddad",
+     "email": "nadia.h@post.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Feedback about Sunday Yin",
+    "at": "2026-11-02T11:20:00Z",
+    "text": "Rafael's Sunday Yin is the highlight of my week. Thank you! Any chance of a second Yin class during the week?",
+    "message_id": "<mail-11-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-11-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Nadia Haddad",
+      "email": "nadia.h@post.example"
+     }
+    ],
+    "subject": "Re: Feedback about Sunday Yin",
+    "at": "2026-11-03T02:00:00Z",
+    "text": "Thanks Nadia, that's lovely to hear. We'll pass it on to Rafael, and we're looking at a Wednesday evening Yin with Mei.",
+    "message_id": "<mail-11-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-11-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-11-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-04-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Ava Park",
+     "email": "ava.park@mail.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Is pregnancy yoga OK in the first trimester?",
+    "at": "2026-11-09T10:22:00Z",
+    "text": "Hi, I'm 10 weeks pregnant. Is it safe to join the pregnancy class now, or should I wait?",
+    "message_id": "<mail-04-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-04-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Ava Park",
+      "email": "ava.park@mail.example"
+     }
+    ],
+    "subject": "Re: Is pregnancy yoga OK in the first trimester?",
+    "at": "2026-11-10T01:30:00Z",
+    "text": "Congratulations! Lena's Pregnancy class welcomes every trimester. Please check with your midwife or doctor first, and let Lena know how far along you are when you arrive.",
+    "message_id": "<mail-04-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-04-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-04-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-17-1",
+    "mailbox": "priya",
+    "folder": "inbox",
+    "from": {
+     "name": "Tom Becker",
+     "email": "tom@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "priya"
+     }
+    ],
+    "subject": "Swap Saturday for Sunday?",
+    "at": "2026-11-14T03:22:00Z",
+    "text": "Could I swap my Saturday 7:30 for Sam's Sunday class this weekend? Sam's happy if you are.",
+    "message_id": "<mail-17-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-17-2",
+    "mailbox": "priya",
+    "folder": "sent",
+    "from": {
+     "mailbox": "priya"
+    },
+    "to": [
+     {
+      "name": "Tom Becker",
+      "email": "tom@swanriveryoga.example"
+     }
+    ],
+    "subject": "Re: Swap Saturday for Sunday?",
+    "at": "2026-11-14T04:00:00Z",
+    "text": "Fine by me, Tom. I'll update the timetable.",
+    "message_id": "<mail-17-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-17-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-17-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-06-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Oliver Jackson",
+     "email": "oliver.jackson@studio.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Gift voucher for my mum",
+    "at": "2026-11-18T05:14:00Z",
+    "text": "Do you sell gift vouchers? I'd like to give my mum a 5-class pack for her birthday.",
+    "message_id": "<mail-06-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-06-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Oliver Jackson",
+      "email": "oliver.jackson@studio.example"
+     }
+    ],
+    "subject": "Re: Gift voucher for my mum",
+    "at": "2026-11-18T07:50:00Z",
+    "text": "We do! Buy the 5-class pack in her name on our Pricing page, or reply with her email and we'll set it up for you.",
+    "message_id": "<mail-06-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-06-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-06-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-06-3",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Oliver Jackson",
+     "email": "oliver.jackson@studio.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Re: Gift voucher for my mum",
+    "at": "2026-11-19T01:02:00Z",
+    "text": "Perfect, I'll do it online. Thanks!",
+    "message_id": "<mail-06-3.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-06-2.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-06-1.demo@swanriveryoga.example>",
+     "<mail-06-2.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-19-1",
+    "mailbox": "priya",
+    "folder": "inbox",
+    "from": {
+     "name": "Lena Fischer",
+     "email": "lena@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "priya"
+     }
+    ],
+    "subject": "Pregnancy class props",
+    "at": "2026-11-21T07:30:00Z",
+    "text": "Could we get two more bolsters for the small studio? The Pregnancy class is full most weeks now.",
+    "message_id": "<mail-19-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-19-2",
+    "mailbox": "priya",
+    "folder": "sent",
+    "from": {
+     "mailbox": "priya"
+    },
+    "to": [
+     {
+      "name": "Lena Fischer",
+      "email": "lena@swanriveryoga.example"
+     }
+    ],
+    "subject": "Re: Pregnancy class props",
+    "at": "2026-11-21T08:10:00Z",
+    "text": "Good idea, I'll add them to the next Zen Supply order.",
+    "message_id": "<mail-19-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-19-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-19-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-05-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Aaron Hall",
+     "email": "aaron.hall@studio.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Lost property — grey hoodie",
+    "at": "2026-11-24T11:05:00Z",
+    "text": "I think I left a grey hoodie in the main studio after Saturday's 7:30 class. Has anyone handed it in?",
+    "message_id": "<mail-05-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-05-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Aaron Hall",
+      "email": "aaron.hall@studio.example"
+     }
+    ],
+    "subject": "Re: Lost property — grey hoodie",
+    "at": "2026-11-25T00:20:00Z",
+    "text": "Yes, it's on the hook by the door. We'll keep it there until you're next in.",
+    "message_id": "<mail-05-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-05-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-05-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-18-1",
+    "mailbox": "priya",
+    "folder": "inbox",
+    "from": {
+     "name": "Sam Okafor",
+     "email": "sam@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "priya"
+     }
+    ],
+    "subject": "New Power playlist",
+    "at": "2026-11-27T22:55:00Z",
+    "text": "Made a new playlist for Power, a bit faster. Let me know if anyone says it's too loud!",
+    "message_id": "<mail-18-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-14-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Riverside Cleaning",
+     "email": "accounts@riversideclean.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Your invoice from Riverside Cleaning",
+    "at": "2026-11-29T23:00:00Z",
+    "text": "Hi, your December invoice is ready: $480.00 for eight cleans. Thank you for your business.",
+    "message_id": "<mail-14-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-25-1",
+    "mailbox": "jordan",
+    "folder": "inbox",
+    "from": {
+     "mailbox": "priya"
+    },
+    "to": [
+     {
+      "mailbox": "jordan"
+     }
+    ],
+    "subject": "Cleaning invoice",
+    "at": "2026-12-01T01:00:00Z",
+    "text": "December's cleaning invoice from Riverside Cleaning: $480. Ok to pay?",
+    "message_id": "<mail-25-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": false,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-08-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Priyanka Park",
+     "email": "priyanka.park@studio.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Can I bring my teenage son?",
+    "at": "2026-12-03T09:48:00Z",
+    "text": "My son is 15 and keen to try yoga. Can he come to Vinyasa with me?",
+    "message_id": "<mail-08-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-08-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Priyanka Park",
+      "email": "priyanka.park@studio.example"
+     }
+    ],
+    "subject": "Re: Can I bring my teenage son?",
+    "at": "2026-12-04T01:05:00Z",
+    "text": "He'd be very welcome from 14 with a parent. Hatha or Gentle Hatha are good first classes for him.",
+    "message_id": "<mail-08-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-08-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-08-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-16-1",
+    "mailbox": "priya",
+    "folder": "inbox",
+    "from": {
+     "name": "Mei Tanaka",
+     "email": "mei@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "priya"
+     }
+    ],
+    "subject": "Away next Wednesday",
+    "at": "2026-12-06T10:05:00Z",
+    "text": "Hi Priya, I'm away next Wednesday for a family wedding. Could someone cover my Yin?\n\nMei",
+    "message_id": "<mail-16-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-16-2",
+    "mailbox": "priya",
+    "folder": "sent",
+    "from": {
+     "mailbox": "priya"
+    },
+    "to": [
+     {
+      "name": "Mei Tanaka",
+      "email": "mei@swanriveryoga.example"
+     }
+    ],
+    "subject": "Re: Away next Wednesday",
+    "at": "2026-12-06T11:30:00Z",
+    "text": "No problem Mei, I'll ask Hannah.",
+    "message_id": "<mail-16-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-16-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-16-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-16-3",
+    "mailbox": "priya",
+    "folder": "inbox",
+    "from": {
+     "name": "Hannah Lee",
+     "email": "hannah@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "priya"
+     }
+    ],
+    "subject": "Re: Away next Wednesday",
+    "at": "2026-12-07T00:40:00Z",
+    "text": "Happy to take Mei's Yin next Wednesday. I'll use her usual sequence.",
+    "message_id": "<mail-16-3.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-16-2.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-16-1.demo@swanriveryoga.example>",
+     "<mail-16-2.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-16-4",
+    "mailbox": "priya",
+    "folder": "sent",
+    "from": {
+     "mailbox": "priya"
+    },
+    "to": [
+     {
+      "name": "Hannah Lee",
+      "email": "hannah@swanriveryoga.example"
+     }
+    ],
+    "subject": "Re: Away next Wednesday",
+    "at": "2026-12-07T01:10:00Z",
+    "text": "Thanks Hannah! I've put you on the timetable as cover.",
+    "message_id": "<mail-16-4.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-16-3.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-16-1.demo@swanriveryoga.example>",
+     "<mail-16-2.demo@swanriveryoga.example>",
+     "<mail-16-3.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-13-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Ananya Mitchell",
+     "email": "ananya.mitchell@mail.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Website enquiry form",
+    "at": "2026-12-07T04:31:00Z",
+    "text": "Do you run any beginners' courses? I'd rather learn the basics properly before joining a normal class.",
+    "message_id": "<mail-13-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-15-1",
+    "mailbox": "hello",
+    "folder": "junk",
+    "from": {
+     "name": "Growth Hacks",
+     "email": "growth@followers-fast.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Grow your studio with 10,000 Instagram followers!!!",
+    "at": "2026-12-08T19:12:00Z",
+    "text": "Get 10,000 followers in a week. Reply YES to start.",
+    "message_id": "<mail-15-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": false,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-09-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Ethan Williams",
+     "email": "ethan.williams@studio.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Waiting list for Thursday Power",
+    "at": "2026-12-10T13:10:00Z",
+    "text": "Thursday's 6pm Power class is full again. Is there any chance of a second class, or can I join the waiting list?",
+    "message_id": "<mail-09-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": false,
+    "flagged": true,
+    "answered": false
+   },
+   {
+    "key": "mail-21-1",
+    "mailbox": "priya",
+    "folder": "inbox",
+    "from": {
+     "name": "Alex Morgan",
+     "email": "alex@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "priya"
+     }
+    ],
+    "subject": "Summer timetable",
+    "at": "2026-12-11T12:30:00Z",
+    "text": "Priya, can we talk about the summer timetable on Monday? I'm thinking an extra 6am Vinyasa on Tuesdays.\n\nAlex",
+    "message_id": "<mail-21-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": false,
+    "flagged": false,
+    "answered": false
+   }
+  ]
+ }
+}

@@ -49,6 +49,7 @@ from .errors import ProblemError, problems
 from .ids import new_id
 from .repositories import settings as stored
 from .server import MailServer
+from .stalwart.client import JmapError, MailServerDown
 
 log = logging.getLogger("inbox")
 
@@ -61,6 +62,8 @@ MANIFEST: dict[str, Any] = {
     "version": __version__,
     "contract": 2,
     "roles": ROLES,
+    # It loads the Demo module's sample business (demo.py).
+    "demo": {"format": 1},
     "default_role": "user",
     "port": 8080,
     # A phone's set-up page (the QR code) opens without signing in; its link is random and short-lived.
@@ -621,6 +624,42 @@ def studio_router(settings: Settings, keys: HubKeys, server: MailServer) -> APIR
         finally:
             conn.close()
         return {"version": body.version}
+
+    # The Demo module's sample business (demo.py; StudioHub README "Demo accounts").
+
+    @router.get("/accounts/{name}/demo", dependencies=signed)
+    def demo_status(name: str) -> dict[str, Any]:
+        from . import demo
+
+        conn = _open(settings, name)
+        try:
+            with account(name):
+                return {"empty": demo.is_empty(server, conn), "format": demo.FORMAT}
+        except (JmapError, MailServerDown) as exc:
+            raise mailboxes.problem_from(exc) from None
+        finally:
+            conn.close()
+
+    @router.post("/accounts/{name}/demo/load", dependencies=signed)
+    def demo_load(name: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Sets up the sample mailboxes and places their mail. Without `replace` the account must be empty."""
+        from . import demo
+
+        conn = _open(settings, name)
+        try:
+            with account(name):
+                if body.get("replace"):
+                    demo.clear(server, conn)
+                elif not demo.is_empty(server, conn):
+                    raise ProblemError(409, "not-empty", "This account already has mail", None)
+                try:
+                    return demo.load(server, conn, body)
+                except (demo.DemoError, KeyError, TypeError, ValueError) as exc:
+                    raise ProblemError(422, "bad-demo", "The sample data isn't valid", str(exc)) from exc
+                except (JmapError, MailServerDown) as exc:
+                    raise mailboxes.problem_from(exc) from None
+        finally:
+            conn.close()
 
     @router.get("/accounts/{name}/stats", dependencies=signed)
     def stats(name: str) -> dict[str, Any]:

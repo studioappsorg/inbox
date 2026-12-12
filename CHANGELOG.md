@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 (12 Dec 2026)
+
+- **StudioHub's Demo module can load its sample business into Inbox.** StudioHub's signed
+  `GET /_studio/accounts/{a}/demo` says whether the account is empty (no shared mailboxes and no
+  mail), and `POST …/demo/load` sets the sample's email domain (unless one is chosen already),
+  gives the staff their mailboxes, makes the shared hello@ for them and the owners, and places two
+  months of mail straight into Inbox, Sent and Junk (read or unread, starred, answered, in
+  conversations). Nothing is sent. The manifest says `"demo": {"format": 1}`.
+
 ## 0.3.0 (11 Dec 2026)
 
 - **Choosing another folder works every time.** After the first folder you chose, clicking
