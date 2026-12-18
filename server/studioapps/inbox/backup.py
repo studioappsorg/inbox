@@ -1,4 +1,5 @@
-"""Backups: Inbox's databases and the mail server's data, in one .tar.gz.
+"""Backups: Inbox's databases and the mail server's data, in one encrypted file (sealed.py):
+`inbox-<time>.tar.gz.age`.
 
 Stalwart's store (RocksDB) has no live backup, so the mail server is stopped for the moment its
 folder is copied, then started again (design §7): seconds on a small business's server. Mail
@@ -23,6 +24,7 @@ from pathlib import Path
 
 from .config import Settings
 from .db import connect
+from .sealed import SUFFIX, open_file, seal_file
 from .secretbox import read_or_make
 from .server import MailServer
 
@@ -44,7 +46,7 @@ def make(settings: Settings, server: MailServer, target: Path | None = None) -> 
     stamp = datetime.now(UTC).strftime("%Y-%m-%d-%H%M%S")
     folder = settings.install_dir / "backups"
     folder.mkdir(parents=True, exist_ok=True)
-    target = target or folder / f"inbox-{stamp}.tar.gz"
+    target = target or folder / f"inbox-{stamp}{SUFFIX}"
     with tempfile.TemporaryDirectory(dir=settings.install_dir, prefix=".backup-") as work:
         staging = Path(work)
         for db in _databases(settings):
@@ -71,23 +73,41 @@ def make(settings: Settings, server: MailServer, target: Path | None = None) -> 
         if secrets_dir.exists():
             # Without the key, the mailbox credentials in the databases can't be read.
             shutil.copytree(secrets_dir, staging / "secrets", dirs_exist_ok=True)
-        with tarfile.open(target, "w:gz") as archive:
-            for item in sorted(staging.iterdir()):
-                archive.add(item, arcname=item.name)
-    target.chmod(0o600)
+        plain = Path(work).with_suffix(".tar.gz")
+        try:
+            with tarfile.open(plain, "w:gz") as archive:
+                for item in sorted(staging.iterdir()):
+                    archive.add(item, arcname=item.name)
+            seal_file(settings, plain, target)
+        finally:
+            plain.unlink(missing_ok=True)
     log.info("Backup written to %s (mail server stopped %.1fs)", target, stopped)
     return target, stopped
 
 
 def keep_newest(settings: Settings, keep: int) -> int:
-    found = sorted((settings.install_dir / "backups").glob("inbox-*.tar.gz"), reverse=True)
+    folder = settings.install_dir / "backups"
+    found = sorted(
+        [*folder.glob("inbox-*.tar.gz"), *folder.glob(f"inbox-*{SUFFIX}")], key=lambda p: p.name, reverse=True
+    )
     for old in found[keep:]:
         old.unlink(missing_ok=True)
     return max(0, len(found) - keep)
 
 
-def restore(settings: Settings, archive: Path) -> None:
-    """Put a backup back. Run with Inbox stopped (the `inbox` host command does that)."""
+def restore(settings: Settings, archive: Path, key_file: Path | None = None) -> None:
+    """Put a backup back. Run with Inbox stopped (the `inbox` host command does that). An
+    encrypted one opens with this install's backup key, or `key_file` (the recovery key) on a new
+    server; older, plain .tar.gz backups still restore."""
+    plain = open_file(settings, archive, key_file) if archive.name.endswith(".age") else None
+    try:
+        _restore(settings, plain or archive)
+    finally:
+        if plain is not None:
+            plain.unlink(missing_ok=True)
+
+
+def _restore(settings: Settings, archive: Path) -> None:
     with tempfile.TemporaryDirectory(dir=settings.install_dir, prefix=".restore-") as work:
         staging = Path(work)
         with tarfile.open(archive, "r:gz") as tar:

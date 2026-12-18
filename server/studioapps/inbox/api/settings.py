@@ -6,6 +6,7 @@ import os
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.responses import Response
 
 from .. import dns, mailboxes
 from ..db import transaction
@@ -203,3 +204,65 @@ def activity(conn: Db, _: OwnerPrincipal, limit: int = 50, offset: int = 0) -> d
         "SELECT kind, text, created_at FROM events ORDER BY id DESC LIMIT ? OFFSET ?", (limit, max(offset, 0))
     ).fetchall()
     return {"data": [dict(r) for r in rows], "total": total}
+
+
+# ---------------------------------------------------------------------------- backups' recovery key
+
+
+def _standalone(settings: AppSettings) -> None:
+    if settings.hub:
+        raise ProblemError(
+            404, "not-found", "Not here", "Behind StudioHub, backups are StudioHub's: see its Backups."
+        )
+
+
+@router.get("/backups", summary="The backups' recovery key: still to keep, or kept")
+def backups_view(settings: AppSettings, _: OwnerPrincipal) -> dict[str, Any]:
+    from .. import sealed
+
+    _standalone(settings)
+    return {"recovery": sealed.recovery(settings)}
+
+
+@router.get("/recovery-key", summary="Download the recovery key (until it's kept)")
+def recovery_key(conn: Db, settings: AppSettings, _: OwnerPrincipal) -> Response:
+    from .. import sealed
+
+    _standalone(settings)
+    text = sealed.recovery_text(settings)
+    if text is None:
+        raise ProblemError(
+            410, "kept", "Already kept", "Inbox no longer has it. Make a new one if it's been lost."
+        )
+    with transaction(conn):
+        stored.event(conn, "backups.recovery_key", "The backups' recovery key was downloaded")
+    return Response(
+        text,
+        media_type="text/plain",
+        headers={
+            "Content-Disposition": 'attachment; filename="inbox-recovery-key.txt"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/recovery-key/kept", summary="I've kept the recovery key: Inbox forgets it")
+def recovery_kept(conn: Db, settings: AppSettings, _: OwnerPrincipal) -> dict[str, Any]:
+    from .. import sealed
+
+    _standalone(settings)
+    sealed.recovery_kept(settings)
+    with transaction(conn):
+        stored.event(conn, "backups.recovery_key", "The recovery key is kept; Inbox forgot it")
+    return {"recovery": sealed.recovery(settings)}
+
+
+@router.post("/recovery-key/new", summary="A new recovery key, for backups from now on")
+def recovery_new(conn: Db, settings: AppSettings, _: OwnerPrincipal) -> dict[str, Any]:
+    from .. import sealed
+
+    _standalone(settings)
+    sealed.recovery_replace(settings)
+    with transaction(conn):
+        stored.event(conn, "backups.recovery_key", "A new recovery key was made")
+    return {"recovery": sealed.recovery(settings)}

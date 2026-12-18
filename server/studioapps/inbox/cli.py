@@ -90,9 +90,17 @@ def _backup(args: argparse.Namespace) -> int:
 def _restore(args: argparse.Namespace) -> int:
     """Run with Inbox stopped: `inbox restore` on the server does this for you."""
     from .backup import restore
+    from .sealed import SealedError
 
     settings = Settings.from_env()
-    restore(settings, Path(args.file))
+    try:
+        restore(settings, Path(args.file), Path(args.key) if args.key else None)
+    except SealedError as exc:
+        print(
+            f"Couldn't open {args.file}: {exc}. On a new server, give the recovery key: --key FILE",
+            file=sys.stderr,
+        )
+        return 1
     print("Restored. Start Inbox again.")
     return 0
 
@@ -153,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
 
     restore = commands.add_parser("restore", help="Put a backup back (with Inbox stopped)")
     restore.add_argument("file")
+    restore.add_argument("--key", help="The recovery key file, for a backup from another server")
     restore.set_defaults(run=_restore)
 
     reset = commands.add_parser("reset-password", help="Set a new random password for someone locked out")

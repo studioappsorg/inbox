@@ -25,6 +25,7 @@
 #   --caddy-extra TEXT          extra lines for Inbox's site in Caddy, e.g. "tls internal"
 #   --yes                       don't ask questions (needs --domain)
 #   --skip-dns-check            don't check the domain points here
+#   --no-encrypt                on a new server, don't put the data on an encrypted volume
 #   --dry-run                   write the files, but don't install or start anything
 #
 # Copyright (c) 2026 Gavin Melhuish
@@ -50,8 +51,8 @@ APP_UID=10001  # the container's inbox user
 
 # The shared Caddy's script (studio-edge), pinned to the version this installer was tested
 # with. To move to a newer one, run install/server-test.sh with it, then change both values.
-EDGE_VERSION="0.1.0"
-EDGE_SHA256="e52391e30d05f40ff1c0c42074e36c4658f9892d0be76277d058d7a6cb066bef"
+EDGE_VERSION="0.2.1"
+EDGE_SHA256="9b5da4674cccadb4893105eb1374846da9e47d8478e35572f432007d5b7619ec"
 EDGE_URL="https://github.com/studioappsorg/studio-edge/releases/download/v$EDGE_VERSION/edge-$EDGE_VERSION.sh"
 # Fixed by studio-edge: the shared Caddy is always at 172.31.250.2 on the studioapps network.
 EDGE_DIR="${STUDIOAPPS_EDGE_DIR:-/opt/studioapps/edge}"
@@ -90,7 +91,7 @@ usage() { sed -n '2,26p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 # ---------------------------------------------------------------------------
 
 parse_args() {
-  DOMAIN=""; MAIL_DOMAIN=""; ACME_EMAIL=""; DIR="$DEFAULT_DIR"; IMAGE=""; YES=0; DRY_RUN=0; SKIP_DNS=0
+  DOMAIN=""; MAIL_DOMAIN=""; ACME_EMAIL=""; DIR="$DEFAULT_DIR"; IMAGE=""; YES=0; DRY_RUN=0; SKIP_DNS=0; NO_ENCRYPT=0
   EDGE_SCRIPT=""; CADDY_EXTRA=""
   while [ $# -gt 0 ]; do
     case $1 in
@@ -103,6 +104,7 @@ parse_args() {
       --caddy-extra) CADDY_EXTRA=${2:-}; shift 2 ;;
       --yes|-y) YES=1; shift ;;
       --skip-dns-check) SKIP_DNS=1; shift ;;
+      --no-encrypt) NO_ENCRYPT=1; shift ;;
       --dry-run) DRY_RUN=1; shift ;;
       --help|-h) usage; exit 0 ;;
       *) die "Unknown option: $1 (try --help)" ;;
@@ -437,6 +439,29 @@ install_command() {
   ok "Added the 'inbox' command and a daily backup"
 }
 
+# The data on an encrypted volume (studio-edge's `studioapps encrypt`, design §8.1): on a new
+# server straight away, before anything runs; on one with data already, only when the owner says
+# (`inbox encrypt`), because it stops every app for a few minutes.
+encrypt_data() {
+  step "Encrypted data"
+  if [ "$DRY_RUN" -eq 1 ]; then say "${dim}(dry run: would put /opt/studioapps on an encrypted volume)${reset}"; return; fi
+  if [ "$NO_ENCRYPT" -eq 1 ]; then say "Left unencrypted, as asked (--no-encrypt). Encrypt it later with: inbox encrypt"; return; fi
+  if studioapps encrypt status 2>/dev/null | grep -q "Encrypted:"; then ok "Every app's data is on the encrypted volume"; return; fi
+  case "$DIR" in
+    /opt/studioapps/*) ;;
+    *) warn "Inbox's folder ($DIR) isn't under /opt/studioapps, so the encrypted volume wouldn't hold it. Left as it is."; return ;;
+  esac
+  if [ -n "$(find /opt/studioapps -mindepth 1 -maxdepth 2 -not -path '/opt/studioapps/edge*' -print -quit 2>/dev/null)" ]; then
+    warn "This server already has Studio app data, which isn't encrypted on disk. When a few minutes' break suits, run: inbox encrypt"
+    return
+  fi
+  if studioapps encrypt setup --yes; then
+    ok "Every app's data on this server will be on an encrypted volume"
+  else
+    warn "Couldn't set up the encrypted volume (see above). Inbox works without it; try later with: inbox encrypt"
+  fi
+}
+
 # The `inbox` command installed on the server.
 write_ctl() {
   printf '#!/usr/bin/env bash\nINBOX_DIR=%q\nEDGE_DIR=%q\nSITE_NAME=%q\n' "$DIR" "$EDGE_DIR" "$SITE_NAME"
@@ -457,9 +482,13 @@ Usage: inbox COMMAND
                              Follow Inbox's log, the mail server's, the shared Caddy's, or
                              Inbox's access log (Ctrl+C to stop).
   update                     Get the latest version and restart. Everything is backed up first.
-  backup [--keep N]          Back up the databases and all mail to $INBOX_DIR/backups. The mail
-                             server stops for the few seconds the copy takes.
-  restore FILE               Replace everything with a backup (asks first).
+  backup [--keep N]          Back up the databases and all mail to $INBOX_DIR/backups, encrypted.
+                             The mail server stops for the few seconds the copy takes.
+  restore FILE [--key KEY]   Replace everything with a backup (asks first). A backup from another
+                             server needs the recovery key from Settings > Backups: --key FILE.
+  encrypt [status|finish|undo]
+                             Put every Studio app's data on an encrypted volume (stops them for a
+                             few minutes), then delete the old copy once all's well (finish).
   restart | stop | start
   reset-password EMAIL       Set a new password for someone who's locked out.
   uninstall                  Stop Inbox and take its site off the shared Caddy.
@@ -480,7 +509,7 @@ backup() {
   [ "$quiet" -eq 1 ] && args+=(--quiet)
   compose exec -T app inbox "${args[@]}"
   # The backup is written inside the data folder; keep it beside the others, readable by root only.
-  find data/backups -maxdepth 1 -name 'inbox-*.tar.gz' -exec chmod 600 {} + 2>/dev/null || true
+  find data/backups -maxdepth 1 -name 'inbox-*.tar.gz*' -exec chmod 600 {} + 2>/dev/null || true
 }
 
 uninstall() {
@@ -499,8 +528,10 @@ uninstall() {
 }
 
 restore() {
-  local file=${1:-} answer name
-  [ -f "$file" ] || { echo "Usage: inbox restore data/backups/inbox-....tar.gz" >&2; exit 1; }
+  local file=${1:-} answer name key="" key_arg=()
+  [ "${2:-}" = "--key" ] && key=${3:-}
+  [ -f "$file" ] || { echo "Usage: inbox restore data/backups/inbox-....tar.gz.age [--key recovery-key.txt]" >&2; exit 1; }
+  [ -z "$key" ] || [ -f "$key" ] || { echo "No key file at $key" >&2; exit 1; }
   printf 'This replaces ALL current Inbox data and mail with %s. A backup of the current data is made first.\nType "restore" to continue: ' "$file"
   read -r answer
   [ "$answer" = "restore" ] || { echo "Cancelled."; exit 1; }
@@ -510,8 +541,13 @@ restore() {
     "$(realpath data)"/*) ;;
     *) cp "$file" "data/backups/$name" ;;
   esac
+  if [ -n "$key" ]; then
+    install -m 600 "$key" data/backups/.restore-key
+    key_arg=(--key /data/backups/.restore-key)
+  fi
   compose stop app
-  compose run --rm --no-deps -T app inbox restore "/data/backups/$name"
+  compose run --rm --no-deps -T app inbox restore "/data/backups/$name" "${key_arg[@]}" || { rm -f data/backups/.restore-key; compose start app; exit 1; }
+  rm -f data/backups/.restore-key
   compose start app
   echo "Restored. Open https://$(domain)"
 }
@@ -546,6 +582,12 @@ case ${1:-help} in
   start) compose up -d ;;
   reset-password) compose exec -T app inbox reset-password --email "${2:?Usage: inbox reset-password EMAIL}" ;;
   uninstall) uninstall ;;
+  encrypt)
+    case ${2:-setup} in
+      setup) studioapps encrypt setup ;;
+      status|finish|undo|grow) shift; studioapps encrypt "$@" ;;
+      *) usage; exit 1 ;;
+    esac ;;
   version) compose exec -T app python -c "import studioapps.inbox as i; print(i.__version__)" ;;
   help|--help|-h) usage ;;
   *) usage; exit 1 ;;
@@ -609,6 +651,7 @@ main() {
   check_dns
   check_ports
   install_edge
+  encrypt_data
   ensure_edge || die "The shared Caddy didn't start (see above)."
   write_files
   install_command
