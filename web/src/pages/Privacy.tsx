@@ -41,49 +41,86 @@ export function Privacy() {
   if (status.state !== 'ready') return null;
   const s = status.data;
   const existing = s.existing;
+  const since = s.since ? new Date(s.since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   return (
     <>
       <Card title="Only I can read my mail">
         {s.on ? (
-          <>
-            <p><strong>On.</strong> New mail is encrypted as it arrives, with your own key. Only you can read it: not
-              the owner, not whoever runs the server. It opens here with your mail passphrase.</p>
-            {existing && existing.state !== 'done' && (
-              existing.state === 'running'
-                ? <Notice>Encrypting the mail that was already here: {existing.done} of about {existing.total} so far. It carries on with this page closed.</Notice>
-                : <div class="actions"><Button variant="primary" busy={busy} onClick={() => void run(async () => { await api('/me/privacy/existing', 'POST'); reload(); })}>Encrypt my existing mail</Button>
-                    <span class="muted">Mail from before you turned this on is still readable on the server.</span></div>
+          <div class="privacy">
+            <p class="privacy__status"><span class="privacy__on">On</span>{since && <span class="muted">since {since}</span>}</p>
+            <p>New mail is encrypted as soon as it arrives. Only you can read it. To open it here, you enter
+              your mail passphrase.</p>
+
+            <h3>Older mail</h3>
+            {existing?.state === 'done' && <p>Your older mail is encrypted too.</p>}
+            {existing?.state === 'running' && (
+              <Notice>Encrypting your older mail: {existing.done} of about {existing.total} done. You can close this
+                page: it carries on without you.</Notice>
             )}
-            {existing?.state === 'done' && <p class="muted">Your existing mail is encrypted too.</p>}
+            {(!existing || existing.state === 'not-started') && (
+              <>
+                <p>Mail you received before you turned this on isn't encrypted yet.</p>
+                <div class="actions">
+                  <Button variant="primary" busy={busy} onClick={() => void run(async () => { await api('/me/privacy/existing', 'POST'); reload(); })}>
+                    Encrypt my older mail
+                  </Button>
+                </div>
+              </>
+            )}
+
+            <h3>Your key and passphrase</h3>
+            <p>To read your encrypted mail in another app, download your key. It works in Thunderbird, and in
+              FairEmail with OpenKeychain on Android. The key is locked with your passphrase, so it's safe to keep.</p>
             <div class="actions">
               <a class="btn" href={apiUrl('/me/privacy/key')} download="my-mail-key.asc">Download my key</a>
-              <Button onClick={() => setChanging(true)}>Change passphrase…</Button>
+              <Button onClick={() => setChanging(true)}>Change my passphrase…</Button>
+            </div>
+
+            <h3>Turn it off</h3>
+            <p>New mail will be stored unencrypted again. Mail that's already encrypted stays encrypted, and you
+              can still read it with your passphrase.</p>
+            <div class="actions">
               {asking
-                ? <><Button variant="danger" busy={busy} onClick={() => void run(async () => { await api('/me/privacy', 'DELETE'); setAsking(false); reload(); })}>Yes, turn it off</Button>
-                    <Button onClick={() => setAsking(false)}>Keep it on</Button></>
+                ? <>
+                    <Button variant="danger" busy={busy} onClick={() => void run(async () => { await api('/me/privacy', 'DELETE'); setAsking(false); reload(); })}>Yes, turn it off</Button>
+                    <Button onClick={() => setAsking(false)}>Keep it on</Button>
+                  </>
                 : <Button variant="danger" onClick={() => setAsking(true)}>Turn off…</Button>}
             </div>
-            {asking && <Notice tone="warning">New mail will be stored readable again. Mail already encrypted stays encrypted, and still opens with your passphrase.</Notice>}
-            <p class="small muted">The key you download is locked with your passphrase. Thunderbird (and FairEmail with OpenKeychain on Android) can use it to read your encrypted mail.</p>
-          </>
+          </div>
         ) : (
-          <>
-            <p>Have your mail encrypted with a key only you hold, so nobody else can read it: not the owner, not
-              whoever runs the server, not anyone who gets a copy of it.</p>
-            <ul class="plain-list">
-              <li>• You'll have a <strong>mail passphrase</strong>, separate from your sign-in password. Inbox asks for it once each time you open it.</li>
-              <li>• You'll keep a <strong>recovery file</strong>. Without the passphrase or that file, encrypted mail can never be read again, by anyone.</li>
-              <li>• Search finds mail by who it's from, its subject and date, not words inside it. Subjects and senders stay readable.</li>
-              <li>• Phones' and computers' own mail apps can't open encrypted mail unless they support OpenPGP (Thunderbird does).</li>
-              <li>• Rules, the spam filter and out-of-office still work: the server does them as mail arrives, then encrypts it.</li>
+          <div class="privacy">
+            <p class="privacy__lead">Lock your mail with a key that only you have. Then nobody else can read your
+              messages: not the business owner, not the people who run the server, and not anyone who gets a copy
+              of its files.</p>
+
+            <h3>How it works</h3>
+            <ol class="privacy__list">
+              <li>You choose a <strong>mail passphrase</strong>. It's different from the password you sign in with.</li>
+              <li>You download a <strong>recovery file</strong> and keep it somewhere safe, in case you forget the passphrase.</li>
+              <li>From then on, new mail is encrypted as it arrives. The first time you open an encrypted message
+                on each visit, Inbox asks for your passphrase.</li>
+            </ol>
+
+            <h3>Good to know</h3>
+            <ul class="privacy__list">
+              <li><strong>Nobody can reset it for you.</strong> If you lose both the passphrase and the recovery file,
+                your encrypted mail can never be read again, by anyone.</li>
+              <li><strong>Search is narrower.</strong> You can still search by sender, subject and date, but not by words
+                in the message. Senders and subjects aren't encrypted.</li>
+              <li><strong>Other mail apps need OpenPGP.</strong> The mail app on your phone or computer can only read
+                encrypted mail if it supports OpenPGP, as Thunderbird does.</li>
+              <li><strong>Everything else keeps working.</strong> Rules, the spam filter and out-of-office replies happen
+                as mail arrives, before it's encrypted.</li>
             </ul>
-            {s.has_key && <Notice>You've used this before: turning it on again uses your existing key and passphrase.</Notice>}
+
+            {s.has_key && <Notice>You've used this before. Turning it back on uses the same key and passphrase.</Notice>}
             <div class="actions">
               {s.has_key
-                ? <Button variant="primary" busy={busy} onClick={() => void run(async () => { await turnOnAgain(); reload(); })}>Turn it on again</Button>
-                : <Button variant="primary" onClick={() => setTurning(true)}>Turn on…</Button>}
+                ? <Button variant="primary" busy={busy} onClick={() => void run(async () => { await turnOnAgain(); reload(); })}>Turn it back on</Button>
+                : <Button variant="primary" onClick={() => setTurning(true)}>Turn on encryption…</Button>}
             </div>
-          </>
+          </div>
         )}
         {error && <Notice tone="error">{error}</Notice>}
       </Card>
@@ -112,8 +149,8 @@ function TurnOn({ onClose }: { onClose: (done: boolean) => void }) {
   const [busy, error, run, setError] = useAction();
   const address = session.mailbox?.address ?? '';
   const make = () => run(async () => {
-    if (first.length < MIN) { setError(`Use at least ${MIN} characters: a few words together is easy to remember.`); return; }
-    if (first !== second) { setError("The two passphrases aren't the same."); return; }
+    if (first.length < MIN) { setError(`Use at least ${MIN} characters. A few words together is easy to remember.`); return; }
+    if (first !== second) { setError("The two passphrases don't match."); return; }
     setMade(await (await pgp()).makeKey(session.user.name, address, first));
     setStep('recovery');
   });
@@ -124,13 +161,15 @@ function TurnOn({ onClose }: { onClose: (done: boolean) => void }) {
     onClose(true);
   });
   return (
-    <Modal title="Only I can read my mail" onClose={() => onClose(false)}>
+    <Modal title="Turn on encryption" onClose={() => onClose(false)}>
       {step === 'passphrase' ? (
         <form class="ui-modal__form" onSubmit={(e) => { e.preventDefault(); void make(); }}>
           <div class="ui-modal__body">
-            <p>Choose a <strong>mail passphrase</strong>. It's separate from your sign-in password, and nobody can reset it for you.</p>
-            <Field label="Mail passphrase" type="password" value={first} onValue={setFirst} hint={`At least ${MIN} characters: a few words together works well.`} />
-            <Field label="The same again" type="password" value={second} onValue={setSecond} />
+            <p class="muted">Step 1 of 2</p>
+            <p>Choose a <strong>mail passphrase</strong>. It's different from the password you sign in with, and
+              nobody can reset it for you, so pick something you'll remember.</p>
+            <Field label="Mail passphrase" type="password" value={first} onValue={setFirst} hint={`At least ${MIN} characters. A few words together is easy to remember.`} />
+            <Field label="Type it again" type="password" value={second} onValue={setSecond} />
             {error && <Notice tone="error">{error}</Notice>}
           </div>
           <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy}>Next</Button><Button onClick={() => onClose(false)}>Cancel</Button></div>
@@ -138,18 +177,21 @@ function TurnOn({ onClose }: { onClose: (done: boolean) => void }) {
       ) : (
         <>
           <div class="ui-modal__body">
-            <p>Download your <strong>recovery file</strong> and keep it somewhere safe, away from this computer (a USB
-              stick in a drawer, or a password manager). If you forget your passphrase, it's the only way back in.</p>
-            <Notice tone="warning">Anyone with the recovery file can read your mail, so keep it as carefully as a house key.
-              Without it or your passphrase, encrypted mail can never be read again: not by you, the owner or support.</Notice>
+            <p class="muted">Step 2 of 2</p>
+            <p>Download your <strong>recovery file</strong>. If you ever forget your passphrase, it's the only way
+              back into your mail.</p>
+            <p>Keep it somewhere safe and away from this computer, such as a password manager or a USB stick in a drawer.</p>
+            <Notice tone="warning">Anyone who has the recovery file can read your mail, so look after it like a house key.
+              If you lose both the file and your passphrase, nobody can get your encrypted mail back: not you, the
+              business owner or support.</Notice>
             <div class="actions">
               <Button variant="primary" onClick={() => { if (made) download(`inbox-recovery-${address}.asc`, made.recovery); setSaved(true); }}>Download the recovery file</Button>
             </div>
-            <Checkbox label="I've kept the recovery file somewhere safe" checked={kept} onChecked={setKept} disabled={!saved} />
+            <Checkbox label="I've put the recovery file somewhere safe" checked={kept} onChecked={setKept} disabled={!saved} />
             {error && <Notice tone="error">{error}</Notice>}
           </div>
           <div class="ui-modal__foot">
-            <Button variant="primary" busy={busy} disabled={!kept} onClick={() => void turnOn()}>Turn it on</Button>
+            <Button variant="primary" busy={busy} disabled={!kept} onClick={() => void turnOn()}>Turn on encryption</Button>
             <Button onClick={() => onClose(false)}>Cancel</Button>
           </div>
         </>
@@ -167,7 +209,7 @@ function ChangePassphrase({ onClose }: { onClose: () => void }) {
   const [busy, error, run, setError] = useAction();
   const save = () => run(async () => {
     if (first.length < MIN) { setError(`Use at least ${MIN} characters.`); return; }
-    if (first !== second) { setError("The two new passphrases aren't the same."); return; }
+    if (first !== second) { setError("The two new passphrases don't match."); return; }
     const p = await pgp();
     let locked: string;
     try {
@@ -186,17 +228,17 @@ function ChangePassphrase({ onClose }: { onClose: () => void }) {
     <Modal title="Change your mail passphrase" onClose={onClose}>
       {done ? (
         <>
-          <div class="ui-modal__body"><Notice tone="success">Changed. Use the new passphrase from now on (on every computer).</Notice></div>
+          <div class="ui-modal__body"><Notice tone="success">Your passphrase is changed. Use the new one from now on, on every computer.</Notice></div>
           <div class="ui-modal__foot"><Button variant="primary" onClick={onClose}>Done</Button></div>
         </>
       ) : (
         <form class="ui-modal__form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <div class="ui-modal__body">
             {recovery
-              ? <Notice>Using your recovery file. <button type="button" class="link-button" onClick={() => setRecovery(null)}>Use the old passphrase instead</button></Notice>
+              ? <Notice>Using your recovery file instead of your current passphrase. <button type="button" class="link-button" onClick={() => setRecovery(null)}>Use my current passphrase</button></Notice>
               : <>
                   <Field label="Current passphrase" type="password" value={old} onValue={setOld} />
-                  <label class="small">Forgot it? Use your recovery file:{' '}
+                  <label class="small privacy__recovery">Forgotten it? Choose your recovery file instead:{' '}
                     <input type="file" accept=".asc,.txt,.key" onChange={(e) => {
                       const f = e.currentTarget.files?.[0];
                       if (f) void f.text().then(setRecovery);
@@ -204,10 +246,10 @@ function ChangePassphrase({ onClose }: { onClose: () => void }) {
                   </label>
                 </>}
             <Field label="New passphrase" type="password" value={first} onValue={setFirst} />
-            <Field label="The same again" type="password" value={second} onValue={setSecond} />
+            <Field label="Type the new one again" type="password" value={second} onValue={setSecond} />
             {error && <Notice tone="error">{error}</Notice>}
           </div>
-          <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy}>Change it</Button><Button onClick={onClose}>Cancel</Button></div>
+          <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy}>Change passphrase</Button><Button onClick={onClose}>Cancel</Button></div>
         </form>
       )}
     </Modal>
