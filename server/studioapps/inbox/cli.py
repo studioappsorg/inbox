@@ -175,8 +175,8 @@ def main(argv: list[str] | None = None) -> int:
         with account(name):
             result: int = args.run(args)
         return result
-    result = args.run(args)
-    return result
+    outcome: int = args.run(args)
+    return outcome
 
 
 if __name__ == "__main__":
