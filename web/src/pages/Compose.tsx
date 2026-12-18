@@ -1,10 +1,10 @@
 /**
- * Writing a message, in a pop-up over the list: new, reply, reply all, forward, or a draft
+ * Writing a message, in a window docked over the list (windows.tsx): new, reply, reply all, forward, or a draft
  * opened again. Bold, italic, lists, links and pictures; attachments; the signature from My settings.
  * Drafts save when you close it, so nothing typed is lost.
  */
 
-import { Button, Modal, Notice } from '@studioapps/ui';
+import { Button, Notice } from '@studioapps/ui';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, upload, sizeText, who, type DraftBody, type MessageDetail, type MyBox, type Prefs, type Uploaded } from '../api';
 import { useSession } from '../session';
@@ -12,6 +12,7 @@ import { RichEditor } from '../editor';
 import { addressesText, describe, parseAddresses } from '../ui';
 import { FilesPicker } from '../files/Picker';
 import { openSealed } from '../crypto/unlock';
+import { MailWindow, type Place } from '../windows';
 
 export interface ComposeStart {
   box: string;
@@ -92,18 +93,22 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
   return { ...blank, to: addressesText(replyTo), cc: addressesText(others), subject: prefix(m.subject, 'Re:'), html: `<p><br></p>${signed}${quoted(m)}` };
 }
 
-/** Gets everything ready first, then opens the pop-up in one go: no empty box filling in. */
-export function Compose({ start, boxes, onClose }: { start: ComposeStart; boxes: MyBox[]; onClose: (sent: boolean) => void }) {
+interface Docked { place: Place; onFront: () => void }
+
+/** Gets everything ready first, then opens the window in one go: no empty box filling in. */
+export function Compose({ start, boxes, onClose, place, onFront }: { start: ComposeStart; boxes: MyBox[]; onClose: (sent: boolean) => void } & Docked) {
   const [ready, setReady] = useState<Ready | null>(null);
   useEffect(() => {
     let current = true;
     void prepare(start, boxes).then((r) => current && setReady(r));
     return () => { current = false; };
   }, []);
-  return ready ? <Composer start={start} boxes={boxes} ready={ready} onClose={onClose} /> : null;
+  return ready ? <Composer start={start} boxes={boxes} ready={ready} onClose={onClose} place={place} onFront={onFront} /> : null;
 }
 
-function Composer({ start, boxes, ready, onClose }: { start: ComposeStart; boxes: MyBox[]; ready: Ready; onClose: (sent: boolean) => void }) {
+function Composer({ start, boxes, ready, onClose, place, onFront }: {
+  start: ComposeStart; boxes: MyBox[]; ready: Ready; onClose: (sent: boolean) => void;
+} & Docked) {
   const { session } = useSession();
   const [from, setFrom] = useState(start.box);
   const [to, setTo] = useState(ready.to);
@@ -196,7 +201,7 @@ function Composer({ start, boxes, ready, onClose }: { start: ComposeStart; boxes
   const title = start.mode === 'forward' ? 'Forward' : start.reply ? 'Reply' : start.draft ? 'Draft' : 'New message';
   const sender = boxes.find((b) => b.id === from);
   return (
-    <Modal title={title} onClose={close}>
+    <MailWindow title={subject.trim() || title} place={place} onFront={onFront} onClose={close}>
       <form class="ui-modal__form compose" onSubmit={(e) => { e.preventDefault(); void send(); }}
             onInput={() => { changed.current = true; }}>
         <div class="ui-modal__body">
@@ -254,6 +259,6 @@ function Composer({ start, boxes, ready, onClose }: { start: ComposeStart; boxes
                          .catch((e) => setPicking(describe(e)));
                      }} />
       )}
-    </Modal>
+    </MailWindow>
   );
 }

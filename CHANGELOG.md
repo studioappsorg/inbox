@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.16.0 (19 Dec 2026)
+
+Mail's windows work like ProtonMail's.
+
+- Reading and writing open in **windows docked to the bottom right** of the mail area, each half
+  its width, instead of a pop-up in the middle. The first takes the right half, the next opens
+  beside it on the left, and more open over the top of those, a little up and to the left.
+- The list stays usable behind them: open another message, change folder or search while a
+  message or a reply is open. Click a window to bring it to the front; opening a message that's
+  already open brings its window forward.
+- **Make it as big as the mail area** (the button by ×) and back again, in each window.
+- Reply, Reply all and Forward open beside the message instead of closing it.
+- The window's title is the message's subject (or what you've typed as the subject).
+- Esc closes the window at the front. On a phone, a window fills the mail area.
+
 ## 0.15.0 (19 Dec 2026)
 
 The mail server is now Stalwart 1.3.1 (it was 0.16.27).

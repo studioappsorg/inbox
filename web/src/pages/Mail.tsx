@@ -1,6 +1,6 @@
 /**
- * Mail: folders on the left, one page of messages in the middle, the message in a pop-up over
- * the list (so you never scroll back to find your place), and writing in a pop-up too.
+ * Mail: folders on the left, one page of messages in the middle, and messages read and written
+ * in windows docked over the list, as in ProtonMail (windows.tsx): the list stays where it was.
  */
 
 import { Badge, Button, EmptyState, Field, Modal, Notice, Select, ServerPages, type PanelContent } from '@studioapps/ui';
@@ -18,6 +18,7 @@ import { SaveToFiles } from '../files/Save';
 import { openSealed } from '../crypto/unlock';
 import type { Opened } from '../crypto/pgp';
 import { Screen, rememberPlace, setUnread } from './Shell';
+import { MailWindow, nextPlace, type Place } from '../windows';
 
 const ROW = 52;
 const TO_SEND = 'ib_email_files';
@@ -39,6 +40,39 @@ function takeFilesToSend(): string[] {
   }
 }
 
+/** An open window: a message being read, or one being written. */
+type Win = { key: number; place: Place } & (
+  | { kind: 'read'; box: string; id: string; order: string[] }
+  | { kind: 'write'; start: ComposeStart }
+);
+
+/** The open windows, newest on top. Opening what's already open brings it to the front. */
+function useWindows() {
+  const [wins, setWins] = useState<Win[]>([]);
+  const counter = useRef(0);
+  const next = () => ++counter.current;
+  const front = (key: number) =>
+    setWins((ws) => {
+      const top = Math.max(0, ...ws.map((w) => w.place.z));
+      return ws.map((w) => (w.key === key && w.place.z !== top ? { ...w, place: { ...w.place, z: next() } } : w));
+    });
+  const read = (box: string, id: string, order: string[]) =>
+    setWins((ws) => {
+      const open = ws.find((w) => w.kind === 'read' && w.box === box && w.id === id);
+      if (open) return ws.map((w) => (w === open ? { ...w, order, place: { ...w.place, z: next() } } : w));
+      return [...ws, { key: next(), kind: 'read', box, id, order, place: nextPlace(ws.map((w) => w.place), counter.current) }];
+    });
+  const write = (start: ComposeStart) =>
+    setWins((ws) => {
+      const open = start.draft ? ws.find((w) => w.kind === 'write' && w.start.draft === start.draft) : undefined;
+      if (open) return ws.map((w) => (w === open ? { ...w, place: { ...w.place, z: next() } } : w));
+      return [...ws, { key: next(), kind: 'write', start, place: nextPlace(ws.map((w) => w.place), counter.current) }];
+    });
+  const show = (key: number, id: string) => setWins((ws) => ws.map((w) => (w.key === key && w.kind === 'read' ? { ...w, id } : w)));
+  const close = (key: number) => setWins((ws) => ws.filter((w) => w.key !== key));
+  return { wins, front, read, write, show, close };
+}
+
 interface Filters { q: string; label: string; unread: boolean; flagged: boolean; attachments: boolean }
 const NO_FILTERS: Filters = { q: '', label: '', unread: false, flagged: false, attachments: false };
 
@@ -47,7 +81,8 @@ export function MailScreen({ box }: { box: string | null }) {
   const { session } = useSession();
   const [boxes, reloadBoxes] = useLoad(() => api<{ data: MyBox[] }>('/mail'), []);
   const [again, setAgain] = useState(0);
-  const [composing, setComposing] = useState<ComposeStart | null>(null);
+  const windows = useWindows();
+  const setComposing = windows.write;
   const [newFolder, setNewFolder] = useState(false);
   const [editFolder, setEditFolder] = useState<Folder | null>(null);
   const [labelBox, setLabelBox] = useState<Label | 'new' | null>(null);
@@ -142,12 +177,21 @@ export function MailScreen({ box }: { box: string | null }) {
       {current && (
         <MessageList key={`${current.id}:${label ? `label:${label.id}` : folder?.id ?? 'all'}`} box={current} folder={folder} label={label}
                      again={again} onChanged={refresh}
-                     onCompose={setComposing} />
+                     onCompose={setComposing} onRead={(id, order) => windows.read(current.id, id, order)} />
       )}
       {boxes.state === 'loading' && <p class="muted">Loading…</p>}
-      {composing && (
-        <Compose start={composing} boxes={all} onClose={(sent) => { setComposing(null); if (sent) refresh(); }} />
-      )}
+      {windows.wins.map((w) => {
+        const docked = { place: w.place, onFront: () => windows.front(w.key) };
+        if (w.kind === 'write') {
+          return <Compose key={w.key} start={w.start} boxes={all} {...docked}
+                          onClose={(sent) => { windows.close(w.key); if (sent) refresh(); }} />;
+        }
+        const b = all.find((x) => x.id === w.box);
+        return b ? (
+          <Reader key={w.key} box={b} id={w.id} order={w.order} {...docked} onOpen={(id) => windows.show(w.key, id)} onChanged={refresh}
+                  onClose={() => { windows.close(w.key); refresh(); }} onCompose={setComposing} />
+        ) : null;
+      })}
       {newFolder && current && <FolderBox box={current} onClose={(made) => { setNewFolder(false); if (made) refresh(); }} />}
       {editFolder && current && (
         <FolderBox box={current} folder={editFolder} onClose={(changed) => {
@@ -199,15 +243,15 @@ function useLive(box: string | null, onChange: () => void) {
   }, [box]);
 }
 
-function MessageList({ box, folder, label, again, onChanged, onCompose }: {
+function MessageList({ box, folder, label, again, onChanged, onCompose, onRead }: {
   box: MyBox; folder: Folder | null; label: Label | null; again: number; onChanged: () => void; onCompose: (start: ComposeStart) => void;
+  onRead: (id: string, order: string[]) => void;
 }) {
   const [typed, setTyped] = useState('');
   const start = { ...NO_FILTERS, label: label?.id ?? '' };
   const [filters, setFilters] = useState<Filters>(start);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [shown, setShown] = useState<Summary[]>([]);
-  const [opened, setOpened] = useState<string | null>(null);
   const [busy, error, run] = useAction();
   const searching = Boolean(filters.q || filters.unread || filters.flagged || filters.attachments || (filters.label && !label));
   const byId = useMemo(() => new Map(box.labels.map((l) => [l.id, l])), [box.labels]);
@@ -339,7 +383,7 @@ function MessageList({ box, folder, label, again, onChanged, onCompose }: {
                 </button>
                 <button type="button" class="message-row__open" onClick={() => {
                   if (m.draft) onCompose({ box: box.id, draft: m.id });
-                  else setOpened(m.id);
+                  else onRead(m.id, shown.map((x) => x.id));
                 }}>
                   <span class="message-row__who">{folder?.role === 'sent' || folder?.role === 'drafts' ? `To: ${who(m.to) || '(nobody yet)'}` : who(m.from) || '(unknown)'}</span>
                   <span class="message-row__text">
@@ -360,17 +404,13 @@ function MessageList({ box, folder, label, again, onChanged, onCompose }: {
           </ul>
         )}
       </ServerPages>
-      {opened && (
-        <Reader box={box} id={opened} order={shown.map((m) => m.id)} onOpen={setOpened} onChanged={onChanged}
-                onClose={() => { setOpened(null); onChanged(); }} onCompose={(start) => { setOpened(null); onCompose(start); }} />
-      )}
     </div>
   );
 }
 
-function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
-  box: MyBox; id: string; order: string[]; onOpen: (id: string) => void; onClose: () => void; onChanged: () => void;
-  onCompose: (start: ComposeStart) => void;
+function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, onCompose }: {
+  box: MyBox; id: string; order: string[]; place: Place; onFront: () => void; onOpen: (id: string) => void; onClose: () => void;
+  onChanged: () => void; onCompose: (start: ComposeStart) => void;
 }) {
   const [remote, setRemote] = useState(false);
   const [saving, setSaving] = useState<Attachment | null>(null);
@@ -383,7 +423,7 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
       await api(`/mail/${box.id}/messages/change`, 'POST', { ids: [id], ...body });
       if (close) onClose();
     });
-  // The message showing stays until the next one has loaded (‹ ›, Show pictures), so the pop-up
+  // The message showing stays until the next one has loaded (‹ ›, Show pictures), so the window
   // never empties and fills again; it only opens once there's a message to show.
   const latest = useRef<MessageDetail | null>(null);
   if (message.state === 'ready') latest.current = message.data;
@@ -413,7 +453,7 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
   if (!m && message.state !== 'error') return null;
   return (
     <>
-    <Modal title={m ? m.subject || '(no subject)' : 'Message'} onClose={onClose}>
+    <MailWindow title={m ? m.subject || '(no subject)' : 'Message'} place={place} onFront={onFront} onClose={onClose}>
       <div class="ui-modal__body reader">
         {message.state === 'error' && <Notice tone="error">{message.error}</Notice>}
         {m && (
@@ -492,7 +532,7 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
           </>
         )}
       </div>
-    </Modal>
+    </MailWindow>
     {saving && <SaveToFiles box={box.id} attachment={saving} onClose={() => setSaving(null)} />}
     </>
   );

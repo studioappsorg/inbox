@@ -1,0 +1,118 @@
+/**
+ * Mail's windows, as in ProtonMail: reading and writing open in windows docked to the bottom right
+ * of the mail area, each half its width. The first takes the right half, the next the left half,
+ * and more open over the top of those, a little up and to the left. The list stays usable behind
+ * them. Each can be made as big as the mail area and back again; clicking one brings it to the
+ * front. On a narrow screen there's room for only one, so each fills the mail area.
+ */
+
+import type { ComponentChildren } from 'preact';
+import { createPortal } from 'preact/compat';
+import { useEffect, useId, useLayoutEffect, useState } from 'preact/hooks';
+
+/** Where a window sits: which half (0 right, 1 left), how many are under it there, and its order. */
+export interface Place {
+  slot: number;
+  layer: number;
+  z: number;
+}
+
+const GAP = 12;
+const STEP = 32; // each window over others sits this much up and to the left
+const NARROW = 760; // below this width of mail area, one window fills it
+
+/** The next window's place, beside or over the open ones. */
+export function nextPlace(open: Place[], z: number): Place {
+  const count = [0, 1].map((slot) => open.filter((p) => p.slot === slot).length);
+  const slot = count[1]! < count[0]! ? 1 : 0;
+  const layer = Math.max(-1, ...open.filter((p) => p.slot === slot).map((p) => p.layer)) + 1;
+  return { slot, layer, z };
+}
+
+interface Area { left: number; top: number; width: number; height: number }
+
+function measure(): Area {
+  const el = document.querySelector<HTMLElement>('.shell--app .content');
+  const r = el?.getBoundingClientRect();
+  return r ? { left: r.left, top: r.top, width: r.width, height: r.height }
+    : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+}
+
+/** The mail area's place on the screen, kept current as the window or the panels change size. */
+function useArea(): Area {
+  const [area, setArea] = useState<Area>(measure);
+  useLayoutEffect(() => {
+    const update = () => setArea((was) => {
+      const now = measure();
+      return now.left === was.left && now.top === was.top && now.width === was.width && now.height === was.height ? was : now;
+    });
+    update();
+    const el = document.querySelector<HTMLElement>('.shell--app .content');
+    const seen = el && 'ResizeObserver' in window ? new ResizeObserver(update) : null;
+    if (el) seen?.observe(el);
+    window.addEventListener('resize', update);
+    return () => { seen?.disconnect(); window.removeEventListener('resize', update); };
+  }, []);
+  return area;
+}
+
+function frame(area: Area, place: Place, big: boolean): Record<string, string | number> {
+  if (big || area.width < NARROW) {
+    const inset = area.width < NARROW ? 0 : 6;
+    return { left: area.left + inset, top: area.top + inset, width: area.width - 2 * inset, height: area.height - 2 * inset };
+  }
+  const width = Math.floor((area.width - 3 * GAP) / 2);
+  const bottom = area.top + area.height - GAP - place.layer * STEP;
+  const top = Math.max(area.top + GAP, bottom - Math.min(area.height - 2 * GAP, 900));
+  const right = area.left + area.width - GAP - place.slot * (width + GAP) - place.layer * STEP;
+  const left = Math.max(area.left + GAP, right - width);
+  return { left, top, width: right - left, height: Math.max(200, bottom - top) };
+}
+
+export function MailWindow({ title, place, onFront, onClose, children }: {
+  title: string;
+  place: Place;
+  onFront: () => void;
+  onClose: () => void;
+  children: ComponentChildren;
+}) {
+  const id = useId();
+  const area = useArea();
+  const [big, setBig] = useState(false);
+  const narrow = area.width < NARROW;
+  // A window opened over others comes to the front with its first click; Esc closes it.
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const top = Math.max(...Array.from(document.querySelectorAll<HTMLElement>('.mail-window'), (w) => Number(w.style.zIndex) || 0));
+      if (top !== 100 + place.z || document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', keys);
+    return () => window.removeEventListener('keydown', keys);
+  }, [place.z, onClose]);
+  // On the page itself, not inside the mail area: the area's layout would otherwise be where
+  // "fixed" is measured from.
+  return createPortal(
+    <section class={`mail-window${big || narrow ? ' is-big' : ''}`} role="dialog" aria-labelledby={id}
+             style={{ ...frame(area, place, big), zIndex: 100 + place.z }}
+             onPointerDownCapture={onFront} onFocusCapture={onFront}>
+      <header class="mail-window__head">
+        <h2 id={id} title={title}>{title}</h2>
+        {!narrow && (
+          <button type="button" class="mail-window__button" onClick={() => setBig(!big)}
+                  aria-label={big ? 'Make smaller again' : 'Make it as big as the mail area'}
+                  title={big ? 'Make smaller again' : 'Make it as big as the mail area'}>
+            {big
+              ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1v5H1M10 15v-5h5M6 6 1 1M10 10l5 5" /></svg>
+              : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 6V1h5M15 10v5h-5M1 1l5 5M15 15l-5-5" /></svg>}
+          </button>
+        )}
+        <button type="button" class="mail-window__button" aria-label="Close" title="Close" onClick={onClose}>×</button>
+      </header>
+      {children}
+    </section>,
+    document.body,
+  );
+}
