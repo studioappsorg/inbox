@@ -1,7 +1,8 @@
 """The Demo module's sample business (StudioHub README, "Demo accounts").
 
 StudioHub's Demo module sends Inbox a document (format 1, studioappsorg/demo docs/formats/inbox.md):
-the email domain, the staff who sign in, a shared mailbox, and two months of mail. `load` sets the
+the email domain, the staff who sign in, a shared mailbox, two months of mail, and (since Inbox
+0.11) a few events and files. `load` sets the
 domain (if none is chosen yet), gives the staff their mailboxes, makes the shared one, and places
 each message straight into its folder on the mail server (JMAP Email/import), read or unread,
 starred or answered, as if it had arrived. Nothing is sent.
@@ -18,7 +19,7 @@ from email.utils import format_datetime, formataddr
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import mail, mailboxes
+from . import calendar, files, mail, mailboxes
 from .db import transaction
 from .errors import ProblemError
 from .repositories import settings as stored
@@ -93,6 +94,27 @@ def clear(server: MailServer, conn: sqlite3.Connection) -> None:
             if not ids:
                 break
             b.jmap.one("Email/set", {"accountId": b.account, "destroy": ids})
+        # Their own events (not Bookings', which Bookings keeps) and files go too.
+        events = (
+            b.jmap.one("CalendarEvent/query", {"accountId": b.account, "limit": 1000}, calendar.USING).get(
+                "ids"
+            )
+            or []
+        )
+        if events:
+            got = b.jmap.one(
+                "CalendarEvent/get",
+                {"accountId": b.account, "ids": events, "properties": ["id", "uid"]},
+                calendar.USING,
+            )["list"]
+            mine = [e["id"] for e in got if not str(e.get("uid") or "").endswith(calendar.BOOKINGS_UID)]
+            if mine:
+                b.jmap.one("CalendarEvent/set", {"accountId": b.account, "destroy": mine}, calendar.USING)
+        top = [n["id"] for n in files.tree(b, b.account) if n["parent"] == f"{b.account}."]
+        loose = [n for n in files.listing(b, f"{b.account}.", 0, 1000)["data"] if not n["folder"]]
+        gone = top + [n["id"] for n in loose]
+        if gone:
+            files.delete(b, gone)
 
 
 def _message(item: dict[str, Any], address: Any) -> bytes:
@@ -226,8 +248,93 @@ def load(server: MailServer, conn: sqlite3.Connection, body: dict[str, Any]) -> 
                 )
             placed += len(answer.get("created") or {})
 
+    events = _events(server, conn, boxes, records.get("events") or [], warnings)
+    files_made = _files(server, conn, boxes, records.get("files") or [], warnings)
     return {
         "ids": {key: mailbox_id for key, (mailbox_id, _u) in boxes.items()},
-        "counts": {"mailboxes": len(boxes), "messages": placed},
+        "counts": {"mailboxes": len(boxes), "messages": placed, "events": events, "files": files_made},
         "warnings": warnings,
     }
+
+
+def _viewer(server: MailServer, conn: sqlite3.Connection, mailbox_id: str, user_id: str) -> calendar.Viewer:
+    b = mail.box(server, conn, user_id, mailbox_id)
+    return calendar.Viewer(box=b, me=frozenset({b.address.lower()}), names={}, teams=frozenset())
+
+
+EVENT_FIELDS = ("title", "start", "end", "all_day", "time_zone", "location", "notes", "repeat", "reminders")
+
+
+def _events(
+    server: MailServer,
+    conn: sqlite3.Connection,
+    boxes: dict[str, tuple[str, str]],
+    items: list[dict[str, Any]],
+    warnings: list[str],
+) -> int:
+    """Events in a mailbox's calendar (its default one): a team meeting, a dentist's appointment."""
+    made = 0
+    for item in items:
+        if item["mailbox"] not in boxes:
+            warnings.append(f"{item.get('key')}: no mailbox {item['mailbox']!r} for it")
+            continue
+        mailbox_id, user_id = boxes[item["mailbox"]]
+        v = _viewer(server, conn, mailbox_id, user_id)
+        default = next(
+            (
+                c
+                for c in calendar.calendars(v)
+                if calendar.split(c["id"])[0] == v.box.account and c["can_write"]
+            ),
+            None,
+        )
+        if default is None:
+            warnings.append(f"{item.get('key')}: {item['mailbox']} has no calendar")
+            continue
+        try:
+            e = calendar.EventIn.model_validate(
+                {
+                    "calendar_id": default["id"],
+                    **{k: item[k] for k in EVENT_FIELDS if k in item},
+                }
+            )
+        except ValueError as exc:
+            raise DemoError(f"{item.get('key')}: {exc}") from exc
+        calendar.create_event(v, e)
+        made += 1
+    return made
+
+
+def _files(
+    server: MailServer,
+    conn: sqlite3.Connection,
+    boxes: dict[str, tuple[str, str]],
+    items: list[dict[str, Any]],
+    warnings: list[str],
+) -> int:
+    """Files in a mailbox's files space, in their folders: a team's timetable and pose sheets."""
+    made = 0
+    for item in items:
+        if item["mailbox"] not in boxes:
+            warnings.append(f"{item.get('key')}: no mailbox {item['mailbox']!r} for it")
+            continue
+        mailbox_id, user_id = boxes[item["mailbox"]]
+        b = mail.box(server, conn, user_id, mailbox_id)
+        parts = [p for p in str(item["path"]).split("/") if p]
+        if not parts:
+            raise DemoError(f"{item.get('key')}: no path")
+        name = parts.pop()
+        try:
+            folder = files.ensure_folders(b, f"{b.account}.", parts) if parts else f"{b.account}."
+            files.upload(
+                b,
+                folder,
+                name,
+                str(item.get("text", "")).encode(),
+                item.get("type") or "text/plain",
+                "replace",
+            )
+        except files.FilesProblem as exc:
+            raise DemoError(f"{item.get('key')}: {exc}") from exc
+        made += 1
+    return made

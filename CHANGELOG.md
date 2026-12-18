@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.11.0 (18 Dec 2026)
+
+Together (design §6).
+
+- **Bookings on your calendar** (behind StudioHub, with Bookings 0.32): each appointment you take
+  and each class you teach is in a calendar called *From Bookings*, kept up to date by Bookings as
+  things are booked, moved and cancelled. It's read-only here: change them in Bookings.
+- **Busy in Inbox, busy in Bookings**: Bookings reads when you're busy in your own calendars
+  (times only, never what or where), so customers can't book over your dentist's appointment.
+  Events marked free, ones you've declined and Bookings' own don't count.
+- **Phones get the calendars too**: the iPhone profile now adds your calendars to Calendar as well
+  as your mail; the set-up page shows the calendar (CalDAV) address for Android (with DAVx⁵) and
+  other phones.
+- **Demo**: Swan River Yoga's team meeting is in hello@'s calendar every Monday, with a few
+  events of Priya's and Jordan's own, and hello@'s files have the timetable, pose sheets,
+  policies and marketing ideas.
+- For StudioHub: Inbox answers `calendar.put`, `calendar.remove` and `calendar.busy` for Bookings.
+
 ## 0.10.0 (18 Dec 2026)
 
 Files everywhere (design §5).

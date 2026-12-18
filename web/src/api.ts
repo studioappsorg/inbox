@@ -288,6 +288,8 @@ export interface Calendar {
   owner: string | null;
   team: boolean;
   read_only_reason: string | null;
+  /** Bookings keeps it (its appointments and classes): read-only here. */
+  from_bookings?: boolean;
 }
 
 export type AttendeeStatus = 'accepted' | 'tentative' | 'declined' | 'needs-action';
@@ -320,6 +322,9 @@ export interface CalendarEvent {
   /** Someone else's invitation, with the person's own answer. */
   invitation: boolean;
   my_status: AttendeeStatus | null;
+  free?: boolean;
+  cancelled?: boolean;
+  from_bookings?: boolean;
 }
 
 export interface Invitation {

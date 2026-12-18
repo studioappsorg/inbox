@@ -4,6 +4,7 @@ forwarded and deleted, against a real Stalwart."""
 from __future__ import annotations
 
 import imaplib
+import plistlib
 import smtplib
 import ssl
 import time
@@ -376,6 +377,11 @@ def test_phones_get_their_own_passwords(owner: Browser, domain: str) -> None:
     assert page.status_code == 200 and device["password"] in page.text
     profile = owner.client.get(path + "/profile.mobileconfig")
     assert profile.headers["content-type"] == "application/x-apple-aspen-config"
+    kinds = {p["PayloadType"]: p for p in plistlib.loads(profile.content)["PayloadContent"]}
+    caldav = kinds["com.apple.caldav.account"]
+    assert caldav["CalDAVUsername"] == f"olive@{domain}" and caldav["CalDAVPassword"] == device["password"]
+    assert caldav["CalDAVPrincipalURL"].endswith(f"/dav/pal/olive%40{domain}/")
+    assert "/dav/cal/" in page.text
     # Removing it stops that password.
     assert owner.delete(f"/me/devices/{device['id']}").status_code == 204
     with pytest.raises(imaplib.IMAP4.error):

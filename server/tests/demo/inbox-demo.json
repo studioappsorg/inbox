@@ -1,6 +1,145 @@
 {
  "format": 1,
  "records": {
+  "events": [
+   {
+    "key": "event-team-meeting",
+    "mailbox": "hello",
+    "title": "Team meeting",
+    "start": "2026-12-07T13:30",
+    "end": "2026-12-07T14:15",
+    "time_zone": "Australia/Perth",
+    "location": "Small studio",
+    "notes": "Timetable changes, cover for next week, anything else.",
+    "repeat": {
+     "frequency": "weekly",
+     "interval": 1,
+     "days": [
+      "mo"
+     ]
+    },
+    "reminders": [
+     15
+    ]
+   },
+   {
+    "key": "event-deep-clean",
+    "mailbox": "hello",
+    "title": "Studio deep clean (closed)",
+    "start": "2026-12-19T13:00",
+    "end": "2026-12-19T16:00",
+    "time_zone": "Australia/Perth",
+    "location": "Main studio"
+   },
+   {
+    "key": "event-physio",
+    "mailbox": "priya",
+    "title": "Physio",
+    "start": "2026-12-10T14:00",
+    "end": "2026-12-10T15:00",
+    "time_zone": "Australia/Perth",
+    "location": "Riverside Physio",
+    "reminders": [
+     60
+    ]
+   },
+   {
+    "key": "event-training",
+    "mailbox": "priya",
+    "title": "Teacher training day",
+    "start": "2026-12-26T00:00",
+    "end": "2026-12-27T00:00",
+    "all_day": true,
+    "time_zone": "Australia/Perth"
+   },
+   {
+    "key": "event-books",
+    "mailbox": "jordan",
+    "title": "Swan River Yoga: month-end books",
+    "start": "2026-12-15T09:00",
+    "end": "2026-12-15T12:00",
+    "time_zone": "Australia/Perth"
+   }
+  ],
+  "files": [
+   {
+    "key": "file-timetable",
+    "mailbox": "hello",
+    "path": "Timetable/Weekly timetable.csv",
+    "type": "text/csv",
+    "text": "Day,Time,Class,Minutes,Instructor\nMon,06:00,Vinyasa,60,Alex Morgan\nMon,09:30,Gentle Hatha,60,Priya Nair\nMon,12:15,Vinyasa,60,Tom Becker\nMon,18:00,Yin,75,Mei Tanaka\nMon,19:15,Restorative,60,Mei Tanaka\nTue,06:00,Power,60,Sam Okafor\nTue,09:30,Hatha,60,Tom Becker\nTue,12:15,Vinyasa,60,Alex Morgan\nTue,18:00,Power,60,Alex Morgan\nWed,06:00,Vinyasa,60,Alex Morgan\nWed,09:30,Gentle Hatha,60,Priya Nair\nWed,12:15,Vinyasa,60,Tom Becker\nWed,18:00,Yin,75,Mei Tanaka\nThu,06:00,Power,60,Sam Okafor\nThu,09:30,Hatha,60,Tom Becker\nThu,12:15,Vinyasa,60,Alex Morgan\nThu,18:00,Power,60,Alex Morgan\nThu,19:15,Restorative,60,Mei Tanaka\nFri,06:00,Vinyasa,60,Alex Morgan\nFri,09:30,Gentle Hatha,60,Priya Nair\nFri,18:00,Restorative,60,Mei Tanaka\nSat,07:30,Vinyasa,60,Tom Becker\nSat,09:30,Pregnancy,60,Lena Fischer\nSun,08:00,Hatha,60,Tom Becker\nSun,16:30,Yin,75,Rafael Costa\n"
+   },
+   {
+    "key": "file-cancellations",
+    "mailbox": "hello",
+    "path": "Policies/Cancellations.md",
+    "type": "text/markdown",
+    "text": "# Cancellations\n\nCancel at least 2 hours before a class and the class goes back in your pack.\nLater than that, or not coming, uses it.\n\nWe're happy to make an exception when life happens: just reply to your booking email.\n"
+   },
+   {
+    "key": "file-first-class",
+    "mailbox": "hello",
+    "path": "Policies/Your first class.md",
+    "type": "text/markdown",
+    "text": "# Your first class\n\nArrive ten minutes early, bring water, and tell your teacher about any injuries. Mats and props are free to use.\n\nSwan River Yoga\n"
+   },
+   {
+    "key": "file-social",
+    "mailbox": "hello",
+    "path": "Marketing/Social media ideas.md",
+    "type": "text/markdown",
+    "text": "# Social media ideas\n\n- Pose of the week (from the pose sheets)\n- Meet the teacher\n- Behind the desk on a Monday morning\n- Members' stories (ask first)\n"
+   },
+   {
+    "key": "file-pose-1",
+    "mailbox": "hello",
+    "path": "Pose sheets/Mountain.md",
+    "type": "text/markdown",
+    "text": "# Mountain (Tadasana)\n\n**How:** Stand with feet hip-width apart, weight even across both feet. Lengthen up through the crown, shoulders soft, arms by your sides with palms facing forward.\n\n**Why:** The foundation for every standing pose. Builds awareness of posture and balance.\n\n**Take care:** None for most people. Stand with feet wider if balance is hard.\n\n**Easier:** Stand with your back against a wall.\n"
+   },
+   {
+    "key": "file-pose-2",
+    "mailbox": "hello",
+    "path": "Pose sheets/Downward-facing dog.md",
+    "type": "text/markdown",
+    "text": "# Downward-facing dog (Adho Mukha Svanasana)\n\n**How:** From hands and knees, tuck your toes and lift your hips up and back into an upside-down V. Press the floor away with your hands and let your head hang.\n\n**Why:** Stretches hamstrings, calves and shoulders; strengthens arms.\n\n**Take care:** Wrist pain, high blood pressure, late pregnancy.\n\n**Easier:** Bend your knees generously, or rest your hands on blocks.\n"
+   },
+   {
+    "key": "file-pose-3",
+    "mailbox": "hello",
+    "path": "Pose sheets/Warrior I.md",
+    "type": "text/markdown",
+    "text": "# Warrior I (Virabhadrasana I)\n\n**How:** Step one foot back and turn it out slightly. Bend the front knee over the ankle, square your hips forward and lift your arms overhead.\n\n**Why:** Strengthens legs, opens hips and chest.\n\n**Take care:** Knee or hip injury; keep the front knee behind the toes.\n\n**Easier:** Shorten your stance, or keep your hands on your hips.\n"
+   },
+   {
+    "key": "file-pose-4",
+    "mailbox": "hello",
+    "path": "Pose sheets/Warrior II.md",
+    "type": "text/markdown",
+    "text": "# Warrior II (Virabhadrasana II)\n\n**How:** From a wide stance, turn the front foot out and bend that knee over the ankle. Stretch your arms out at shoulder height and look past the front hand.\n\n**Why:** Builds strength and stamina in the legs; opens the hips.\n\n**Take care:** Knee injury; neck problems (look straight ahead instead).\n\n**Easier:** Bend the front knee less.\n"
+   },
+   {
+    "key": "file-pose-5",
+    "mailbox": "hello",
+    "path": "Pose sheets/Triangle.md",
+    "type": "text/markdown",
+    "text": "# Triangle (Utthita Trikonasana)\n\n**How:** From a wide stance with the front foot turned out, reach forward over the front leg, then lower the front hand to your shin or a block and lift the other arm up.\n\n**Why:** Stretches hamstrings and side body; strengthens legs.\n\n**Take care:** Low blood pressure; neck problems (look down).\n\n**Easier:** Use a block under the lower hand.\n"
+   },
+   {
+    "key": "file-pose-6",
+    "mailbox": "hello",
+    "path": "Pose sheets/Extended side angle.md",
+    "type": "text/markdown",
+    "text": "# Extended side angle (Utthita Parsvakonasana)\n\n**How:** From Warrior II, rest your front forearm on your thigh and reach the top arm over your ear, making one long line from back foot to fingertips.\n\n**Why:** Strengthens legs; stretches the side body.\n\n**Take care:** Knee or shoulder injury.\n\n**Easier:** Keep the forearm on the thigh and the top hand on your hip.\n"
+   },
+   {
+    "key": "file-class-plan",
+    "mailbox": "priya",
+    "path": "Class plans/Gentle Hatha this week.md",
+    "type": "text/markdown",
+    "text": "# Gentle Hatha this week\n\nTheme: steady breath.\n\n1. Arrive and settle (5 min)\n2. Cat-cow and gentle twists\n3. Mountain, Warrior II with a chair\n4. Long rest\n"
+   }
+  ],
   "domain": "swanriveryoga.example",
   "staff": [
    {
@@ -254,107 +393,6 @@
     "answered": false
    },
    {
-    "key": "mail-01-1",
-    "mailbox": "hello",
-    "folder": "inbox",
-    "from": {
-     "name": "Megan Price",
-     "email": "megan.price@coastline-eng.example"
-    },
-    "to": [
-     {
-      "mailbox": "hello"
-     }
-    ],
-    "subject": "Workplace yoga for our team",
-    "at": "2026-10-11T01:12:00Z",
-    "text": "Hi,\n\nWe're an engineering firm in West Perth with about 14 staff. We'd love a weekly yoga session in our boardroom at lunchtime. Is that something you do, and roughly what would it cost?\n\nThanks,\nMegan Price\nOffice Manager, Coastline Engineering",
-    "message_id": "<mail-01-1.demo@swanriveryoga.example>",
-    "in_reply_to": null,
-    "references": [],
-    "seen": true,
-    "flagged": false,
-    "answered": true
-   },
-   {
-    "key": "mail-01-2",
-    "mailbox": "hello",
-    "folder": "sent",
-    "from": {
-     "mailbox": "hello"
-    },
-    "to": [
-     {
-      "name": "Megan Price",
-      "email": "megan.price@coastline-eng.example"
-     }
-    ],
-    "subject": "Re: Workplace yoga for our team",
-    "at": "2026-10-11T03:40:00Z",
-    "text": "Hi Megan,\n\nYes, we'd love to. Tom runs our workplace sessions: an hour, weekly or fortnightly, for up to fifteen people, with mats provided. It's $180 a session plus GST, invoiced monthly.\n\nWould a trial session help the team decide?\n\nPriya\nSwan River Yoga",
-    "message_id": "<mail-01-2.demo@swanriveryoga.example>",
-    "in_reply_to": "<mail-01-1.demo@swanriveryoga.example>",
-    "references": [
-     "<mail-01-1.demo@swanriveryoga.example>"
-    ],
-    "seen": true,
-    "flagged": false,
-    "answered": false
-   },
-   {
-    "key": "mail-01-3",
-    "mailbox": "hello",
-    "folder": "inbox",
-    "from": {
-     "name": "Megan Price",
-     "email": "megan.price@coastline-eng.example"
-    },
-    "to": [
-     {
-      "mailbox": "hello"
-     }
-    ],
-    "subject": "Re: Workplace yoga for our team",
-    "at": "2026-10-13T06:03:00Z",
-    "text": "A trial would be great. Could Tom do a Thursday at 12:30? The boardroom is free then.",
-    "message_id": "<mail-01-3.demo@swanriveryoga.example>",
-    "in_reply_to": "<mail-01-2.demo@swanriveryoga.example>",
-    "references": [
-     "<mail-01-1.demo@swanriveryoga.example>",
-     "<mail-01-2.demo@swanriveryoga.example>"
-    ],
-    "seen": true,
-    "flagged": false,
-    "answered": true
-   },
-   {
-    "key": "mail-01-4",
-    "mailbox": "hello",
-    "folder": "sent",
-    "from": {
-     "mailbox": "hello"
-    },
-    "to": [
-     {
-      "name": "Megan Price",
-      "email": "megan.price@coastline-eng.example"
-     }
-    ],
-    "subject": "Re: Workplace yoga for our team",
-    "at": "2026-10-14T00:55:00Z",
-    "text": "Thursday 12:30 works. Tom will arrive at 12:15 to set up. See you then!",
-    "message_id": "<mail-01-4.demo@swanriveryoga.example>",
-    "in_reply_to": "<mail-01-3.demo@swanriveryoga.example>",
-    "references": [
-     "<mail-01-1.demo@swanriveryoga.example>",
-     "<mail-01-2.demo@swanriveryoga.example>",
-     "<mail-01-3.demo@swanriveryoga.example>"
-    ],
-    "seen": true,
-    "flagged": false,
-    "answered": false
-   },
-   {
     "key": "mail-12-1",
     "mailbox": "hello",
     "folder": "inbox",
@@ -392,138 +430,12 @@
     ],
     "subject": "Re: My pack has expired — can I still book?",
     "at": "2026-10-18T01:20:00Z",
-    "text": "Hi Grace, yes, your 5-class pack ran out last month. Any new pack opens booking straight away, and your downloads too. We'd love to see you back!",
+    "text": "Hi Grace, yes, your pack has run out. Any new pack opens booking straight away, and your downloads too. We'd love to see you back!",
     "message_id": "<mail-12-2.demo@swanriveryoga.example>",
     "in_reply_to": "<mail-12-1.demo@swanriveryoga.example>",
     "references": [
      "<mail-12-1.demo@swanriveryoga.example>"
     ],
-    "seen": true,
-    "flagged": false,
-    "answered": false
-   },
-   {
-    "key": "mail-01-5",
-    "mailbox": "hello",
-    "folder": "inbox",
-    "from": {
-     "name": "Megan Price",
-     "email": "megan.price@coastline-eng.example"
-    },
-    "to": [
-     {
-      "mailbox": "hello"
-     }
-    ],
-    "subject": "Re: Workplace yoga for our team",
-    "at": "2026-10-21T08:20:00Z",
-    "text": "The team loved it. Can we go weekly from next month? Please send the paperwork through.\n\nMegan",
-    "message_id": "<mail-01-5.demo@swanriveryoga.example>",
-    "in_reply_to": "<mail-01-4.demo@swanriveryoga.example>",
-    "references": [
-     "<mail-01-1.demo@swanriveryoga.example>",
-     "<mail-01-2.demo@swanriveryoga.example>",
-     "<mail-01-3.demo@swanriveryoga.example>",
-     "<mail-01-4.demo@swanriveryoga.example>"
-    ],
-    "seen": true,
-    "flagged": false,
-    "answered": true
-   },
-   {
-    "key": "mail-01-6",
-    "mailbox": "hello",
-    "folder": "sent",
-    "from": {
-     "mailbox": "hello"
-    },
-    "to": [
-     {
-      "name": "Megan Price",
-      "email": "megan.price@coastline-eng.example"
-     }
-    ],
-    "subject": "Re: Workplace yoga for our team",
-    "at": "2026-10-22T02:05:00Z",
-    "text": "Wonderful! I've sent the first invoice through and booked Tom in every Thursday. Thanks Megan.",
-    "message_id": "<mail-01-6.demo@swanriveryoga.example>",
-    "in_reply_to": "<mail-01-5.demo@swanriveryoga.example>",
-    "references": [
-     "<mail-01-1.demo@swanriveryoga.example>",
-     "<mail-01-2.demo@swanriveryoga.example>",
-     "<mail-01-3.demo@swanriveryoga.example>",
-     "<mail-01-4.demo@swanriveryoga.example>",
-     "<mail-01-5.demo@swanriveryoga.example>"
-    ],
-    "seen": true,
-    "flagged": false,
-    "answered": false
-   },
-   {
-    "key": "mail-24-1",
-    "mailbox": "jordan",
-    "folder": "inbox",
-    "from": {
-     "mailbox": "priya"
-    },
-    "to": [
-     {
-      "mailbox": "jordan"
-     }
-    ],
-    "subject": "Coastline Engineering billing",
-    "at": "2026-10-22T02:10:00Z",
-    "text": "Coastline are going weekly: Tom every Thursday, $180 a session plus GST, invoiced monthly. Could you set up the repeating invoice?",
-    "message_id": "<mail-24-1.demo@swanriveryoga.example>",
-    "in_reply_to": null,
-    "references": [],
-    "seen": true,
-    "flagged": false,
-    "answered": true
-   },
-   {
-    "key": "mail-24-2",
-    "mailbox": "jordan",
-    "folder": "sent",
-    "from": {
-     "mailbox": "jordan"
-    },
-    "to": [
-     {
-      "mailbox": "priya"
-     }
-    ],
-    "subject": "Re: Coastline Engineering billing",
-    "at": "2026-10-22T05:45:00Z",
-    "text": "Done. It goes out on the 1st of each month.",
-    "message_id": "<mail-24-2.demo@swanriveryoga.example>",
-    "in_reply_to": "<mail-24-1.demo@swanriveryoga.example>",
-    "references": [
-     "<mail-24-1.demo@swanriveryoga.example>"
-    ],
-    "seen": true,
-    "flagged": false,
-    "answered": false
-   },
-   {
-    "key": "mail-20-1",
-    "mailbox": "priya",
-    "folder": "inbox",
-    "from": {
-     "name": "Tom Becker",
-     "email": "tom@swanriveryoga.example"
-    },
-    "to": [
-     {
-      "mailbox": "priya"
-     }
-    ],
-    "subject": "Thursdays at Coastline",
-    "at": "2026-10-23T06:15:00Z",
-    "text": "Coastline went really well. Thursdays at 12:30 suit me every week. I've moved my Wednesday class so there's no clash.",
-    "message_id": "<mail-20-1.demo@swanriveryoga.example>",
-    "in_reply_to": null,
-    "references": [],
     "seen": true,
     "flagged": false,
     "answered": false
@@ -625,6 +537,29 @@
     "answered": false
    },
    {
+    "key": "mail-01-1",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Megan Price",
+     "email": "megan.price@coastline-eng.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Workplace yoga for our team",
+    "at": "2026-11-02T03:02:00Z",
+    "text": "Hi,\n\nWe're an engineering firm in Fremantle with about a dozen staff. We'd love some yoga in our boardroom at lunchtime. Is that something you do, and roughly what would it cost?\n\nThanks,\nMegan Price\nOffice Manager, Coastline Engineering",
+    "message_id": "<mail-01-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
     "key": "mail-11-1",
     "mailbox": "hello",
     "folder": "inbox",
@@ -673,6 +608,84 @@
     "answered": false
    },
    {
+    "key": "mail-01-2",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Megan Price",
+      "email": "megan.price@coastline-eng.example"
+     }
+    ],
+    "subject": "Re: Workplace yoga for our team",
+    "at": "2026-11-04T02:20:00Z",
+    "text": "Hi Megan,\n\nYes, we'd love to. Tom runs our workplace sessions: on site, up to fifteen people, mats provided. I've sent you a quote for eight weekly sessions at $300 each.\n\nPriya\nSwan River Yoga",
+    "message_id": "<mail-01-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-01-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-01-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-01-3",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Megan Price",
+     "email": "megan.price@coastline-eng.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Re: Workplace yoga for our team",
+    "at": "2026-11-06T06:03:00Z",
+    "text": "Thanks! Could we do Thursdays? The boardroom is free at 12:30.",
+    "message_id": "<mail-01-3.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-01-2.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-01-1.demo@swanriveryoga.example>",
+     "<mail-01-2.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-01-4",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Megan Price",
+      "email": "megan.price@coastline-eng.example"
+     }
+    ],
+    "subject": "Re: Workplace yoga for our team",
+    "at": "2026-11-07T00:55:00Z",
+    "text": "Thursdays at 12:30 suit Tom. I'll give you a call to sort out the details.",
+    "message_id": "<mail-01-4.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-01-3.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-01-1.demo@swanriveryoga.example>",
+     "<mail-01-2.demo@swanriveryoga.example>",
+     "<mail-01-3.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
     "key": "mail-04-1",
     "mailbox": "hello",
     "folder": "inbox",
@@ -715,6 +728,109 @@
     "in_reply_to": "<mail-04-1.demo@swanriveryoga.example>",
     "references": [
      "<mail-04-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-01-5",
+    "mailbox": "hello",
+    "folder": "inbox",
+    "from": {
+     "name": "Megan Price",
+     "email": "megan.price@coastline-eng.example"
+    },
+    "to": [
+     {
+      "mailbox": "hello"
+     }
+    ],
+    "subject": "Re: Workplace yoga for our team",
+    "at": "2026-11-11T08:20:00Z",
+    "text": "Great, we'll go ahead. Please send the invoice through.\n\nMegan",
+    "message_id": "<mail-01-5.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-01-4.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-01-1.demo@swanriveryoga.example>",
+     "<mail-01-2.demo@swanriveryoga.example>",
+     "<mail-01-3.demo@swanriveryoga.example>",
+     "<mail-01-4.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-24-1",
+    "mailbox": "jordan",
+    "folder": "inbox",
+    "from": {
+     "mailbox": "priya"
+    },
+    "to": [
+     {
+      "mailbox": "jordan"
+     }
+    ],
+    "subject": "Coastline Engineering billing",
+    "at": "2026-11-11T08:40:00Z",
+    "text": "Coastline accepted the quote: eight Thursdays at $300. Could you invoice it? They'll pay half now and half after the fourth session.",
+    "message_id": "<mail-24-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
+    "seen": true,
+    "flagged": false,
+    "answered": true
+   },
+   {
+    "key": "mail-24-2",
+    "mailbox": "jordan",
+    "folder": "sent",
+    "from": {
+     "mailbox": "jordan"
+    },
+    "to": [
+     {
+      "mailbox": "priya"
+     }
+    ],
+    "subject": "Re: Coastline Engineering billing",
+    "at": "2026-11-12T01:30:00Z",
+    "text": "Done, the invoice has gone out. I'll keep an eye out for the first half.",
+    "message_id": "<mail-24-2.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-24-1.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-24-1.demo@swanriveryoga.example>"
+    ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-01-6",
+    "mailbox": "hello",
+    "folder": "sent",
+    "from": {
+     "mailbox": "hello"
+    },
+    "to": [
+     {
+      "name": "Megan Price",
+      "email": "megan.price@coastline-eng.example"
+     }
+    ],
+    "subject": "Re: Workplace yoga for our team",
+    "at": "2026-11-12T02:05:00Z",
+    "text": "Wonderful! The invoice is on its way: half now and the rest after the fourth session. Tom will be there from 12:15 on the first Thursday.",
+    "message_id": "<mail-01-6.demo@swanriveryoga.example>",
+    "in_reply_to": "<mail-01-5.demo@swanriveryoga.example>",
+    "references": [
+     "<mail-01-1.demo@swanriveryoga.example>",
+     "<mail-01-2.demo@swanriveryoga.example>",
+     "<mail-01-3.demo@swanriveryoga.example>",
+     "<mail-01-4.demo@swanriveryoga.example>",
+     "<mail-01-5.demo@swanriveryoga.example>"
     ],
     "seen": true,
     "flagged": false,
@@ -838,6 +954,29 @@
      "<mail-06-1.demo@swanriveryoga.example>",
      "<mail-06-2.demo@swanriveryoga.example>"
     ],
+    "seen": true,
+    "flagged": false,
+    "answered": false
+   },
+   {
+    "key": "mail-20-1",
+    "mailbox": "priya",
+    "folder": "inbox",
+    "from": {
+     "name": "Tom Becker",
+     "email": "tom@swanriveryoga.example"
+    },
+    "to": [
+     {
+      "mailbox": "priya"
+     }
+    ],
+    "subject": "First session at Coastline",
+    "at": "2026-11-20T06:15:00Z",
+    "text": "Coastline went really well: 11 came. The room's small, so I'll take 12 mats from now on.",
+    "message_id": "<mail-20-1.demo@swanriveryoga.example>",
+    "in_reply_to": null,
+    "references": [],
     "seen": true,
     "flagged": false,
     "answered": false

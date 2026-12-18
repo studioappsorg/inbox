@@ -42,7 +42,7 @@ from studioapps.hub import get_json as _get_json
 from studioapps.hub import report_started as _report_started
 from studioapps.settings import SettingsStore
 
-from . import __version__, accounts, mailboxes
+from . import __version__, accounts, booked, mailboxes
 from .config import ACCOUNT_NAME, APP_FOLDER, CURRENT_ACCOUNT, Settings, account
 from .db import connect, migrate, now, transaction
 from .errors import ProblemError, problems
@@ -83,6 +83,8 @@ MANIFEST: dict[str, Any] = {
     "search": False,
     "events": [],
     "actions": [],
+    # Bookings putting appointments on people's calendars and reading when they're busy (booked.py).
+    "answers": booked.ANSWERS,
     # What StudioHub needs to publish for this app (see docs/StudioHub-changes.md).
     "mail_ports": {"smtp": 2525, "submission": 5587, "submissions": 4465, "imaps": 9993},
 }
@@ -660,6 +662,21 @@ def studio_router(settings: Settings, keys: HubKeys, server: MailServer) -> APIR
                     raise ProblemError(422, "bad-demo", "The sample data isn't valid", str(exc)) from exc
                 except (JmapError, MailServerDown) as exc:
                     raise mailboxes.problem_from(exc) from None
+        finally:
+            conn.close()
+
+    @router.post("/accounts/{name}/answers/{question}")
+    def answer(
+        name: str,
+        question: str,
+        body: dict[str, Any],
+        claims: dict[str, Any] = Depends(hub_call),  # noqa: B008  (a closure: Annotated can't name it)
+    ) -> dict[str, Any]:
+        """Another app asking, through the hub (booked.py). `from` names it."""
+        conn = _open(settings, name)
+        try:
+            with account(name):
+                return booked.answer(server, conn, question, body, str(claims.get("from") or ""))
         finally:
             conn.close()
 

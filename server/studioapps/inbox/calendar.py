@@ -45,6 +45,10 @@ COLOURS = [
 ]  # fmt: skip
 """The colours a new calendar gets, in turn (the same twelve as StudioHub's Appearance)."""
 
+BOOKINGS_CALENDAR = "From Bookings"
+"""The calendar Bookings keeps for each person (booked.py): read-only here."""
+BOOKINGS_UID = "@bookings"
+"""The end of the uid of every event Bookings put there."""
 WEEKDAYS = ("mo", "tu", "we", "th", "fr", "sa", "su")
 
 READ = {"mayReadFreeBusy": True, "mayReadItems": True}
@@ -156,6 +160,9 @@ def _calendar_out(v: Viewer, account: str, address: str, c: dict[str, Any]) -> d
     if name.startswith("Stalwart Calendar"):  # the mail server's name for an account's first one
         name = "My calendar" if own else (owner_name or "Calendar")
     can_write = bool(rights.get("mayWriteAll") or rights.get("mayWriteOwn"))
+    bookings = own and name == BOOKINGS_CALENDAR
+    if bookings:
+        can_write = False
     return {
         "id": join(account, c["id"]),
         "name": name,
@@ -164,11 +171,14 @@ def _calendar_out(v: Viewer, account: str, address: str, c: dict[str, Any]) -> d
         "visible": c.get("isVisible", True) is not False,
         "can_write": can_write,
         "can_share": bool(rights.get("mayShare")) and own,
-        "can_delete": bool(rights.get("mayDelete")) and own and not c.get("isDefault"),
+        "can_delete": bool(rights.get("mayDelete")) and own and not c.get("isDefault") and not bookings,
+        "from_bookings": bookings,
         "owner": owner_name,
         "team": not own and address in v.teams,
         "read_only_reason": None
         if can_write
+        else "Bookings keeps this calendar: change these in Bookings."
+        if bookings
         else f"{owner_name or 'Its owner'} shares this calendar for you to see, not change.",
     }
 
@@ -435,7 +445,7 @@ def _repeat_out(rule: dict[str, Any] | None) -> dict[str, Any] | None:
 _PROPERTIES = [
     "id", "uid", "calendarIds", "title", "start", "duration", "timeZone", "showWithoutTime",
     "recurrenceId", "recurrenceRule", "locations", "virtualLocations", "description", "alerts",
-    "participants", "organizerCalendarAddress", "replyTo",
+    "participants", "organizerCalendarAddress", "replyTo", "freeBusyStatus", "status",
 ]  # fmt: skip
 
 
@@ -531,6 +541,9 @@ def shape(
         "organiser": organiser or None,
         "invitation": my_status is not None,
         "my_status": my_status,
+        "free": (e.get("freeBusyStatus") or master.get("freeBusyStatus")) == "free",
+        "cancelled": (e.get("status") or master.get("status")) == "cancelled",
+        "from_bookings": str(e.get("uid") or master.get("uid") or "").endswith(BOOKINGS_UID),
     }
 
 
@@ -637,8 +650,19 @@ def _organiser_for(v: Viewer, account: str) -> tuple[str, str]:
     return address, v.names.get(address, v.box.name)
 
 
+def _not_bookings(v: Viewer, account: str, item: str) -> None:
+    """Bookings' events change in Bookings, not here."""
+    if str(_get(v, account, item, ["id", "uid"]).get("uid") or "").endswith(BOOKINGS_UID):
+        raise JmapError("forbidden", "This came from Bookings: change it there.")
+
+
 def create_event(v: Viewer, e: EventIn) -> str:
     account, calendar = split(e.calendar_id)
+    found = v.box.jmap.one(
+        "Calendar/get", {"accountId": account, "ids": [calendar], "properties": ["name"]}, USING
+    )
+    if account == v.box.account and any(c.get("name") == BOOKINGS_CALENDAR for c in found.get("list") or []):
+        raise JmapError("forbidden", "Bookings keeps that calendar: add to another one.")
     event = {k: val for k, val in _jscalendar(e, calendar).items() if val is not None}
     args: dict[str, Any] = {"accountId": account, "create": {"e": event}}
     if e.attendees:
@@ -657,6 +681,7 @@ def update_event(v: Viewer, event_id: str, e: EventIn, scope: Literal["this", "a
     moves the series by the same amount, so "move this weekly meeting an hour later, all of them"
     does what it says."""
     account, item = split(event_id)
+    _not_bookings(v, account, item)
     _, calendar = split(e.calendar_id)
     patch = _jscalendar(e, calendar)
     current = _get(v, account, item)
@@ -695,6 +720,7 @@ def update_event(v: Viewer, event_id: str, e: EventIn, scope: Literal["this", "a
 def move_event(v: Viewer, event_id: str, start: datetime, end: datetime, viewer_zone: str) -> None:
     """Drag-and-drop: one event or occurrence to a new time, given in the viewer's zone."""
     account, item = split(event_id)
+    _not_bookings(v, account, item)
     e = _get(
         v,
         account,
@@ -725,6 +751,7 @@ def delete_event(v: Viewer, event_id: str, scope: Literal["this", "all"]) -> Non
     """Deleting an invitation someone else sent declines it first, so they know; deleting one you
     sent tells everyone it's off."""
     account, item = split(event_id)
+    _not_bookings(v, account, item)
     props = ["id", "uid", "recurrenceId", "participants", "organizerCalendarAddress", "replyTo"]
     found = _get(v, account, item, props)
     target = item

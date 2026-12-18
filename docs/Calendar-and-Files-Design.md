@@ -167,7 +167,9 @@ address.
 - **Bookings**: appointments and classes go onto each team member's calendar in Inbox (read-only,
   in a *From Bookings* calendar), and Bookings reads their busy times from it, so nothing is
   booked over a dentist's appointment someone put in their calendar. Through StudioHub, as the
-  apps already talk: a new action in each app. The mail server's own booking pages aren't used:
+  apps already talk: a new action in each app. *Built (0.11): Inbox answers Bookings'
+  `calendar.put`, `calendar.remove` and `calendar.busy` (booked.py); Bookings sends what changed
+  and reads busy times every few minutes (Bookings 0.32).* The mail server's own booking pages aren't used:
   Bookings already does that.
 - **Contact** (later): a copy of Contact's people in each person's address book, kept up to date,
   so To and People fill in as you type, phones have them, and mail from them is trusted by the
