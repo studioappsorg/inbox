@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.0 (18 Dec 2026)
+
+Calendar, and a toolbar down the right (design: docs/Calendar-and-Files-Design.md §2, §4).
+Includes iteration 0.6.0 (the toolbar), which wasn't released on its own.
+
+- **Mail and Calendar** (and soon Files) are buttons on a toolbar down the right-hand side, the Mail button
+  showing how much new mail there is. Each remembers where you left it. On a phone they're a bar
+  along the bottom. (Files joins them in 0.9.) The How to panel has gone, and Mail is no longer in the bar
+  across the top.
+- **Calendar.** Your calendars on the left, ticked to show or hide, each in its own colour (⋯ to
+  rename, recolour or delete; *+ New calendar*), with a small month to jump to any day. In the
+  middle, **Day**, **Week** (the standard) or **Month**, with *Today* and ‹ › to move.
+  - Week and Day show the hours, with the working day filling the window and the rest of the day
+    a scroll away, shaded; a red line shows the time now. Events side by side when they overlap.
+  - **Click an empty time** for a new event there, or drag down over the times it takes.
+  - **Drag an event** to move it, to another time or day; drag its bottom edge to make it longer or
+    shorter. (One occurrence of a repeating event at a time.)
+  - **Click an event** to see it in a pop-up: when, where, the video link, repeats, reminders and
+    notes, with **Edit** and **Delete**. A repeating event asks: this one, or all of them.
+  - **New and edited events**: title, calendar, all day or start and end, repeats (every day,
+    week on chosen days, month or year, every so many, until a date or so many times), where, a
+    video link, a reminder (by email, so it comes with Inbox closed) and notes.
+  - Month shows as many events in each day as fit, then *+ more*, which opens the day.
+- **My settings › Calendar**: which day weeks start on, the working day's hours, and the reminder
+  new events get. Kept for the browser.
+- The calendars are the mail server's own (JMAP for Calendars), so they're in backups and, with
+  0.11, on phones too.
+- Uses @studioapps/ui 0.8.0 (ToolRail).
+
 ## 0.5.1 (18 Dec 2026)
 
 - **A message and a new message open without flickering.** Each pop-up now gets everything it

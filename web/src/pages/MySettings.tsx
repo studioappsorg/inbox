@@ -6,6 +6,8 @@ import { api, type Device, type MyBox, type NewDevice, type Prefs, type Rule, ty
 import { RichEditor } from '../editor';
 import { useSession } from '../session';
 import { useAction, useLoad } from '../ui';
+import { REMINDERS, reminderText, showHour } from '../calendar/dates';
+import { useCalendarPrefs } from './Calendar';
 
 export function MySettings({ address }: { address: string }) {
   const { session } = useSession();
@@ -22,6 +24,7 @@ export function MySettings({ address }: { address: string }) {
           ['/me/signature', 'Signature', () => <Signature prefs={prefs.data} onSaved={reload} />],
           ['/me/away', 'Out of office', () => <Away prefs={prefs.data} onSaved={reload} />],
           ['/me/rules', 'Rules', () => <Rules prefs={prefs.data} onSaved={reload} />],
+          ['/me/calendar', 'Calendar', () => <CalendarPrefs />],
           ['/me/phones', 'Phones & apps', () => <Phones server={prefs.data.server} />],
         ]} />
       )}
@@ -246,5 +249,28 @@ function AddPhone({ onClose }: { onClose: () => void }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+/** The calendar's settings, for this browser: they shape how the calendar looks here. */
+function CalendarPrefs() {
+  const p = useCalendarPrefs();
+  const hours = Array.from({ length: 25 }, (_, h): [string, string] => [String(h), h === 24 ? 'Midnight' : showHour(h)]);
+  return (
+    <Card title="Calendar">
+      <div class="form">
+        <Select label="Weeks start on" value={p.weekStarts} onValue={(v) => p.setWeekStarts(v === 'su' ? 'su' : 'mo')}
+                options={[['mo', 'Monday'], ['su', 'Sunday']]} />
+        <div class="form-grid">
+          <Select label="Working day starts" value={String(p.workStart)} onValue={(v) => p.setWorkStart(Math.min(Number(v), p.workEnd - 1))} options={hours.slice(0, 24)} />
+          <Select label="and ends" value={String(p.workEnd)} onValue={(v) => p.setWorkEnd(Math.max(Number(v), p.workStart + 1))} options={hours.slice(1)} />
+        </div>
+        <Select label="New events remind me" value={p.reminder === null ? '' : String(p.reminder)}
+                onValue={(v) => p.setReminder(v === '' ? null : Number(v))}
+                options={[['', 'Not at all'], ...REMINDERS.map((m): [string, string] => [String(m), reminderText(m)])]}
+                hint="Reminders come by email, so they arrive even with Inbox closed." />
+        <p class="muted small">Saved straight away, for this browser. The day and week views show the working day without scrolling; the hours outside it are shaded.</p>
+      </div>
+    </Card>
   );
 }
