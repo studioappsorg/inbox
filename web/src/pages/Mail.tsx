@@ -4,7 +4,7 @@
  */
 
 import { Badge, Button, EmptyState, Field, Modal, Notice, Select, ServerPages, type PanelContent } from '@studioapps/ui';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   api, apiUrl, sizeText, when, who, LABEL_COLOURS,
   type Folder, type Label, type LabelColour, type MessageDetail, type MessagePage, type MyBox, type Summary,
@@ -351,7 +351,12 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
       await api(`/mail/${box.id}/messages/change`, 'POST', { ids: [id], ...body });
       if (close) onClose();
     });
-  const m = message.state === 'ready' ? message.data : null;
+  // The message showing stays until the next one has loaded (‹ ›, Show pictures), so the pop-up
+  // never empties and fills again; it only opens once there's a message to show.
+  const latest = useRef<MessageDetail | null>(null);
+  if (message.state === 'ready') latest.current = message.data;
+  const m = latest.current;
+  const stale = message.state !== 'ready';
   const relabel = (body: { add_labels?: string[]; remove_labels?: string[] }) =>
     run(async () => {
       await api(`/mail/${box.id}/messages/change`, 'POST', { ids: [id], ...body });
@@ -359,20 +364,21 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
       onChanged();
     });
   const inJunk = Boolean(m && junkFolder && m.folders.includes(junkFolder.id));
+  if (!m && message.state !== 'error') return null;
   return (
-    <Modal title={m ? m.subject || '(no subject)' : 'Loading…'} onClose={onClose}>
+    <Modal title={m ? m.subject || '(no subject)' : 'Message'} onClose={onClose}>
       <div class="ui-modal__body reader">
         {message.state === 'error' && <Notice tone="error">{message.error}</Notice>}
         {m && (
           <>
             <div class="reader__actions">
-              <Button variant="primary" onClick={() => onCompose({ box: box.id, reply: m, mode: 'reply' })}>↩ Reply</Button>
-              {m.to.length + m.cc.length > 1 && <Button onClick={() => onCompose({ box: box.id, reply: m, mode: 'all' })}>Reply all</Button>}
-              <Button onClick={() => onCompose({ box: box.id, reply: m, mode: 'forward' })}>Forward ➜</Button>
-              <Button busy={busy} onClick={() => void change({ flagged: !m.flagged }, false)}>{m.flagged ? '★ Starred' : '☆ Star'}</Button>
-              <Button busy={busy} onClick={() => void change({ seen: false })}>Mark unread</Button>
-              <Button busy={busy} onClick={() => void change({ junk: !inJunk })}>{inJunk ? 'Not junk' : 'Junk'}</Button>
-              <Button variant="danger" busy={busy} onClick={() => void change({ trash: true })}>Delete</Button>
+              <Button variant="primary" disabled={stale} onClick={() => onCompose({ box: box.id, reply: m, mode: 'reply' })}>↩ Reply</Button>
+              {m.to.length + m.cc.length > 1 && <Button disabled={stale} onClick={() => onCompose({ box: box.id, reply: m, mode: 'all' })}>Reply all</Button>}
+              <Button disabled={stale} onClick={() => onCompose({ box: box.id, reply: m, mode: 'forward' })}>Forward ➜</Button>
+              <Button busy={busy} disabled={stale} onClick={() => void change({ flagged: !m.flagged }, false)}>{m.flagged ? '★ Starred' : '☆ Star'}</Button>
+              <Button busy={busy} disabled={stale} onClick={() => void change({ seen: false })}>Mark unread</Button>
+              <Button busy={busy} disabled={stale} onClick={() => void change({ junk: !inJunk })}>{inJunk ? 'Not junk' : 'Junk'}</Button>
+              <Button variant="danger" busy={busy} disabled={stale} onClick={() => void change({ trash: true })}>Delete</Button>
               <span class="reader__nav">
                 <button type="button" class="btn" disabled={at <= 0} onClick={() => onOpen(order[at - 1]!)} aria-label="Newer">‹</button>
                 <button type="button" class="btn" disabled={at < 0 || at >= order.length - 1} onClick={() => onOpen(order[at + 1]!)} aria-label="Older">›</button>
@@ -409,8 +415,9 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
               </Notice>
             )}
             {inJunk && <Notice tone="warning">This was put in Junk. If it's from someone you know, press Not junk.</Notice>}
+            {/* The frame's own background is the message page's, so nothing flashes while it draws. */}
             <iframe class="reader__body" title="Message" sandbox="allow-popups allow-popups-to-escape-sandbox"
-                    srcdoc={frame(m.html)} />
+                    style={{ background: pageColour() }} srcdoc={frame(m.html)} />
             {m.attachments.filter((a) => !a.inline).length > 0 && (
               <ul class="attachments">
                 {m.attachments.filter((a) => !a.inline).map((a) => (
@@ -426,6 +433,8 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
 }
 
 /** The message's HTML in a page of its own: the frame allows no scripts at all (sandbox). */
+const pageColour = () => (document.documentElement.dataset.theme === 'dark' ? '#151c2c' : '#fff');
+
 function frame(html: string): string {
   const dark = document.documentElement.dataset.theme === 'dark';
   return `<!doctype html><html><head><meta charset="utf-8"><base target="_blank">

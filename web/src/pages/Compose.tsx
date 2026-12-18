@@ -35,58 +35,64 @@ function prefix(subject: string, mark: string): string {
   return subject.toLowerCase().startsWith(mark.toLowerCase()) ? subject : `${mark} ${subject}`;
 }
 
+/** What the pop-up starts with, worked out before it shows, so it opens complete. */
+interface Ready {
+  to: string;
+  cc: string;
+  bcc: string;
+  subject: string;
+  html: string;
+  error: string | null;
+}
+
+async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
+  const blank: Ready = { to: '', cc: '', bcc: '', subject: '', html: '<p><br></p>', error: null };
+  if (start.draft) {
+    try {
+      const d = await api<MessageDetail>(`/mail/${start.box}/messages/${start.draft}?keep_unread=1`);
+      return { to: addressesText(d.to), cc: addressesText(d.cc), bcc: addressesText(d.bcc), subject: d.subject, html: d.html, error: null };
+    } catch (e) {
+      return { ...blank, error: describe(e) };
+    }
+  }
+  const sig = await api<Prefs>('/me/prefs').then((p) => p.signature).catch(() => '');
+  const signed = sig ? `<p><br></p><div class="signature">${sig}</div>` : '';
+  const m = start.reply;
+  if (!m) return { ...blank, html: `<p><br></p>${signed}` };
+  if (start.mode === 'forward') return { ...blank, subject: prefix(m.subject, 'Fwd:'), html: `<p><br></p>${signed}${forwarded(m)}` };
+  const mine = boxes.find((b) => b.id === start.box)?.address.toLowerCase();
+  const replyTo = m.reply_to.length ? m.reply_to : m.from;
+  const others = start.mode === 'all'
+    ? [...m.to, ...m.cc].filter((a) => a.email.toLowerCase() !== mine && !replyTo.some((r) => r.email === a.email))
+    : [];
+  return { ...blank, to: addressesText(replyTo), cc: addressesText(others), subject: prefix(m.subject, 'Re:'), html: `<p><br></p>${signed}${quoted(m)}` };
+}
+
+/** Gets everything ready first, then opens the pop-up in one go: no empty box filling in. */
 export function Compose({ start, boxes, onClose }: { start: ComposeStart; boxes: MyBox[]; onClose: (sent: boolean) => void }) {
+  const [ready, setReady] = useState<Ready | null>(null);
+  useEffect(() => {
+    let current = true;
+    void prepare(start, boxes).then((r) => current && setReady(r));
+    return () => { current = false; };
+  }, []);
+  return ready ? <Composer start={start} boxes={boxes} ready={ready} onClose={onClose} /> : null;
+}
+
+function Composer({ start, boxes, ready, onClose }: { start: ComposeStart; boxes: MyBox[]; ready: Ready; onClose: (sent: boolean) => void }) {
   const { session } = useSession();
   const [from, setFrom] = useState(start.box);
-  const [to, setTo] = useState('');
-  const [cc, setCc] = useState('');
-  const [bcc, setBcc] = useState('');
-  const [showCc, setShowCc] = useState(false);
-  const [subject, setSubject] = useState('');
+  const [to, setTo] = useState(ready.to);
+  const [cc, setCc] = useState(ready.cc);
+  const [bcc, setBcc] = useState(ready.bcc);
+  const [showCc, setShowCc] = useState(Boolean(ready.cc || ready.bcc));
+  const [subject, setSubject] = useState(ready.subject);
   const [files, setFiles] = useState<Uploaded[]>([]);
   const [draftId, setDraftId] = useState<string | null>(start.draft ?? null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(ready.error);
   const [busy, setBusy] = useState<'' | 'send' | 'save' | 'upload'>('');
   const editor = useRef<HTMLDivElement>(null);
   const changed = useRef(false);
-
-  useEffect(() => {
-    const m = start.reply;
-    const setBody = (html: string) => {
-      if (editor.current) editor.current.innerHTML = html;
-    };
-    const signature = api<Prefs>('/me/prefs').then((p) => p.signature).catch(() => '');
-    if (start.draft) {
-      api<MessageDetail>(`/mail/${start.box}/messages/${start.draft}?keep_unread=1`).then((d) => {
-        setTo(addressesText(d.to));
-        setCc(addressesText(d.cc));
-        setBcc(addressesText(d.bcc));
-        setShowCc(d.cc.length + d.bcc.length > 0);
-        setSubject(d.subject);
-        setBody(d.html);
-      }).catch((e: unknown) => setError(describe(e)));
-      return;
-    }
-    void signature.then((sig) => {
-      const signed = sig ? `<p><br></p><div class="signature">${sig}</div>` : '';
-      if (!m) return setBody(`<p><br></p>${signed}`);
-      const mine = boxes.find((b) => b.id === start.box)?.address.toLowerCase();
-      if (start.mode === 'forward') {
-        setSubject(prefix(m.subject, 'Fwd:'));
-        setBody(`<p><br></p>${signed}${forwarded(m)}`);
-        return;
-      }
-      const replyTo = m.reply_to.length ? m.reply_to : m.from;
-      setTo(addressesText(replyTo));
-      if (start.mode === 'all') {
-        const others = [...m.to, ...m.cc].filter((a) => a.email.toLowerCase() !== mine && !replyTo.some((r) => r.email === a.email));
-        setCc(addressesText(others));
-        setShowCc(others.length > 0);
-      }
-      setSubject(prefix(m.subject, 'Re:'));
-      setBody(`<p><br></p>${signed}${quoted(m)}`);
-    });
-  }, []);
 
   const body = (): DraftBody | null => {
     const lists = [parseAddresses(to), parseAddresses(cc), parseAddresses(bcc)];
@@ -186,7 +192,7 @@ export function Compose({ start, boxes, onClose }: { start: ComposeStart; boxes:
             ) : <button type="button" class="link-button compose__cc" onClick={() => setShowCc(true)}>Cc / Bcc</button>}
             <label class="compose__row"><span>Subject</span><input value={subject} onInput={(e) => setSubject(e.currentTarget.value)} /></label>
           </div>
-          <RichEditor editor={editor} label="Message" onChange={() => { changed.current = true; }} onError={setError}
+          <RichEditor editor={editor} label="Message" initial={ready.html} onChange={() => { changed.current = true; }} onError={setError}
                       extra={<label class="btn compose__attach">📎 Attach<input type="file" multiple hidden onChange={(e) => void attach(e.currentTarget.files)} /></label>} />
           {files.length > 0 && (
             <ul class="attachments">
