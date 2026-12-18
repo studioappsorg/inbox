@@ -334,3 +334,52 @@
 .event-form__top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 10px 14px; align-items: end; }
 .event-form__top .event-form__allday { padding-bottom: 9px; }
 @media (max-width: 760px) { .event-form__top { grid-template-columns: 1fr; } }
+
+/* ---- Files ------------------------------------------------------------- */
+
+.files-side { display: flex; flex-direction: column; gap: 6px; min-height: 100%; }
+.files-side__buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+.tree { margin-top: 4px; }
+.tree__top, .tree__list li { display: flex; align-items: center; min-width: 0; }
+.tree__list { list-style: none; margin: 0; padding: 0; }
+.tree__arrow { flex: none; width: 22px; border: 0; background: none; color: var(--ui-muted); cursor: pointer; font-size: 12px; padding: 4px 0; }
+.tree__arrow:disabled { cursor: default; }
+.tree .folder { flex: 1; min-width: 0; }
+.tree .folder__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.storage { margin-top: auto; padding-top: 14px; display: grid; gap: 4px; }
+.storage__bar { height: 6px; border-radius: 999px; background: var(--ui-surface-hover); overflow: hidden; }
+.storage__bar i { display: block; height: 100%; background: var(--ui-accent); border-radius: 999px; }
+.storage.is-full .storage__bar i { background: var(--ui-danger); }
+
+.files { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
+.files__head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.files__path { font-size: 19px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files__path a { color: var(--ui-text); text-decoration: none; }
+.files__path a:hover { text-decoration: underline; }
+.files__search input { width: 240px; padding: 7px 12px; border: 1px solid var(--ui-input-border); border-radius: 8px; background: var(--ui-surface); color: var(--ui-text); }
+.files__table { width: 100%; }
+.files__table th, .files__table td { padding-top: 6px; padding-bottom: 6px; }
+.files__table tr.is-selected td { background: var(--ui-accent-soft); }
+.files__tick { width: 34px; }
+.files__size { width: 90px; text-align: right; color: var(--ui-muted); white-space: nowrap; }
+.files__when { width: 130px; color: var(--ui-muted); white-space: nowrap; }
+.files__name { border: 0; background: none; padding: 0; font: inherit; color: var(--ui-text); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.files__name:hover { text-decoration: underline; color: var(--ui-link); }
+.files__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.files.is-dropping { outline: 3px dashed var(--ui-accent); outline-offset: 4px; border-radius: 10px; }
+.files__drop {
+  position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; border-radius: 10px; pointer-events: none;
+  background: color-mix(in srgb, var(--ui-accent) 12%, transparent); color: var(--ui-accent-text); font-size: 20px; font-weight: 700;
+}
+.files-found__head { display: flex; justify-content: space-between; align-items: center; }
+.uploads { list-style: none; margin: 0; padding: 8px 12px; display: grid; gap: 6px; border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface); font-size: 13px; }
+.uploads li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 2fr) auto; gap: 10px; align-items: center; }
+.uploads__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uploads__bar { height: 6px; border-radius: 999px; background: var(--ui-surface-hover); overflow: hidden; }
+.uploads__bar i { display: block; height: 100%; background: var(--ui-accent); transition: width .2s; }
+.uploads__error { color: var(--ui-danger); }
+.file-box { align-items: center; }
+.file-box__picture { max-width: 100%; max-height: calc(60 * var(--ui-vh, 1vh)); object-fit: contain; border-radius: 6px; }
+.file-box__frame { width: 100%; height: calc(60 * var(--ui-vh, 1vh)); border: 1px solid var(--ui-border); border-radius: 6px; background: #fff; }
+.file-box__none { margin: 24px 0; color: var(--ui-muted); }
+.ui-modal:has(.file-box) { width: min(980px, calc(96 * var(--ui-vw, 1vw))); }
