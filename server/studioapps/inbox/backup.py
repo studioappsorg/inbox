@@ -66,9 +66,9 @@ def make(settings: Settings, server: MailServer, target: Path | None = None) -> 
             with server.process.paused():
                 shutil.copytree(stalwart / "data", staging / "stalwart" / "data", dirs_exist_ok=True)
                 stopped = time.monotonic() - started
-            config = stalwart / "config.json"
-            if config.exists():
-                shutil.copy2(config, staging / "stalwart" / "config.json")
+            for name in ("config.json", ".store-version"):  # which Stalwart layout the data is in
+                if (stalwart / name).exists():
+                    shutil.copy2(stalwart / name, staging / "stalwart" / name)
         secrets_dir = settings.secrets_dir
         if secrets_dir.exists():
             # Without the key, the mailbox credentials in the databases can't be read.
@@ -121,5 +121,12 @@ def _restore(settings: Settings, archive: Path) -> None:
         if (staging / "stalwart" / "data").exists():
             shutil.rmtree(settings.stalwart_dir / "data", ignore_errors=True)
             shutil.copytree(staging / "stalwart" / "data", settings.stalwart_dir / "data")
+            # A backup from before Inbox 0.15 holds Stalwart 0.16's data, which is moved to the
+            # new layout on the next start (stalwart/upgrade.py); a newer one says it's already 1.x.
+            marker = settings.stalwart_dir / ".store-version"
+            if (staging / "stalwart" / ".store-version").exists():
+                shutil.copy2(staging / "stalwart" / ".store-version", marker)
+            else:
+                marker.unlink(missing_ok=True)
         if (staging / "secrets").exists():
             shutil.copytree(staging / "secrets", settings.secrets_dir, dirs_exist_ok=True)

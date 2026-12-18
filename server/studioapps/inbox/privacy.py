@@ -31,7 +31,7 @@ from pysequoia import Cert, Tsk, encrypt
 from .db import now, transaction
 from .errors import ProblemError
 from .mail import Box
-from .stalwart.client import JmapError, set_result
+from .stalwart.client import ADMIN_USING, Jmap, JmapError, set_result
 
 STALWART = ("urn:ietf:params:jmap:core", "urn:stalwart:jmap")
 MAIL = ("urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail")
@@ -119,6 +119,36 @@ def status(conn: sqlite3.Connection, b: Box) -> dict[str, Any]:
     }
 
 
+def enabled(key_id: str) -> dict[str, Any]:
+    """The mail server's setting for a mailbox that encrypts what arrives, with its public key.
+    No header protection (RFC 9788): the message is encrypted just as Inbox's own reseal does it,
+    which the browser opens."""
+    return {
+        "@type": "Enabled",
+        "publicKey": key_id,
+        "encryptOnAppend": True,
+        "allowSpamTraining": False,
+        "headerProtection": "none",
+    }
+
+
+def reapply(conn: sqlite3.Connection, admin: Jmap) -> int:
+    """After the mail server's data was moved to a new version: every mailbox that encrypts its
+    mail gets the setting back exactly as Inbox sets it. Returns how many."""
+    rows = conn.execute(
+        "SELECT k.server_key_id, m.server_id FROM mail_keys k JOIN mailboxes m ON m.id = k.mailbox_id"
+        " WHERE k.encrypting = 1 AND k.server_key_id != '' AND m.server_id IS NOT NULL AND m.server_id != ''"
+    ).fetchall()
+    for key_id, server_id in rows:
+        answer = admin.one(
+            "x:Account/set",
+            {"update": {str(server_id): {"encryptionAtRest": enabled(str(key_id))}}},
+            ADMIN_USING,
+        )
+        set_result(answer, str(server_id), action="updated")
+    return len(rows)
+
+
 def _settings(b: Box, value: dict[str, Any]) -> None:
     answer = b.jmap.one(
         "x:AccountSettings/set",
@@ -148,9 +178,7 @@ def turn_on(conn: sqlite3.Connection, b: Box, public_key: str, locked_private_ke
         STALWART,
     )
     key_id = str(set_result(made, "k")["id"])
-    _settings(
-        b, {"@type": "Aes256", "publicKey": key_id, "encryptOnAppend": True, "allowSpamTraining": False}
-    )
+    _settings(b, enabled(key_id))
     with transaction(conn):
         if existing is None:
             conn.execute(

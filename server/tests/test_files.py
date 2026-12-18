@@ -85,3 +85,21 @@ def test_team_files(owner: Browser, domain: str) -> None:
     # Olive isn't in the team: not hers to open.
     olive = sign_in(owner.client, "olive@owners.example", "correct horse battery")
     assert olive.get(f"/files/list/{team['id']}.").status_code == 404
+
+
+def test_search_finds_words_inside_files(owner: Browser) -> None:
+    import time
+
+    mine = owner.get("/files/spaces").json()["data"][0]
+    top = f"{mine['id']}."
+    assert (
+        _up(owner, top, "plan.txt", b"Saturday kombucha workshop for the beginners class").status_code == 201
+    )
+    _up(owner, top, "other.txt", b"nothing to see")
+    found: list = []
+    for _ in range(60):  # the server reads files in the background, a moment after they arrive
+        found = owner.get(f"/files/search/{mine['id']}?q=kombucha").json()["data"]
+        if found:
+            break
+        time.sleep(0.5)
+    assert [f["name"] for f in found] == ["plan.txt"]
