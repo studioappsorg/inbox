@@ -172,6 +172,8 @@ export interface MessageDetail extends Omit<Summary, 'attachments'> {
   html: string;
   text: string;
   remote_held: boolean;
+  /** It carries a calendar invitation (or an answer to one). */
+  invitation: boolean;
   attachments: Attachment[];
 }
 
@@ -279,11 +281,16 @@ export interface Calendar {
   can_write: boolean;
   can_share: boolean;
   can_delete: boolean;
-  shared_with: string[];
-  /** Where it comes from, for calendars that aren't the person's own (0.8 on). */
-  owner?: string | null;
-  read_only_reason?: string | null;
+  /** Whose it is, for calendars that aren't the person's own: a team or a person. */
+  owner: string | null;
+  team: boolean;
+  read_only_reason: string | null;
 }
+
+export type AttendeeStatus = 'accepted' | 'tentative' | 'declined' | 'needs-action';
+export interface Attendee { email: string; name: string; status: AttendeeStatus; organiser: boolean; me: boolean }
+export interface Person { email: string; name: string; team?: boolean }
+export interface Busy { start: string; end: string; tentative: boolean }
 
 export type Frequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
 export interface Repeat { frequency: Frequency; interval: number; days: string[]; until: string | null; count: number | null }
@@ -305,6 +312,18 @@ export interface CalendarEvent {
   notes: string;
   repeat: Repeat | null;
   reminders: number[];
+  attendees: Attendee[];
+  organiser: string | null;
+  /** Someone else's invitation, with the person's own answer. */
+  invitation: boolean;
+  my_status: AttendeeStatus | null;
+}
+
+export interface Invitation {
+  method: 'request' | 'reply' | 'cancel' | string;
+  event: CalendarEvent;
+  event_id: string | null;
+  my_status: AttendeeStatus | null;
 }
 
 export interface EventBody {
@@ -319,6 +338,7 @@ export interface EventBody {
   notes: string;
   repeat: Repeat | null;
   reminders: number[];
+  attendees: Array<{ email: string; name: string }>;
 }
 
 /** The browser's time zone, which events are shown in. */

@@ -5,7 +5,8 @@
 
 import { Button, Modal, Notice } from '@studioapps/ui';
 import { useState } from 'preact/hooks';
-import { api, TZ, type Calendar, type CalendarEvent, type EventBody, type Frequency, type Repeat } from '../api';
+import { api, TZ, type AttendeeStatus, type Calendar, type CalendarEvent, type EventBody, type Frequency, type Person, type Repeat } from '../api';
+import { PeopleField, STATUS_MARK, STATUS_WORD } from './People';
 import { useAction } from '../ui';
 import {
   addDays, addMinutes, dayOf, momentOf, parseDay, parseMoment, REMINDERS, reminderText, showWhen, WEEKDAYS, weekdayIndex,
@@ -23,7 +24,14 @@ export function EventView({ event, calendar, onEdit, onClose, onChanged }: {
 }) {
   const [busy, error, run] = useAction();
   const [asking, setAsking] = useState(false);
-  const writable = calendar?.can_write ?? false;
+  const writable = (calendar?.can_write ?? false);
+  const theirs = event.invitation;
+  const answer = (status: Exclude<AttendeeStatus, 'needs-action'>) =>
+    run(async () => {
+      await api(`/calendar/events/${encodeURIComponent(event.series_id)}/reply`, 'POST', { status });
+      onChanged();
+      onClose();
+    });
   const remove = (scope: 'this' | 'all') =>
     run(async () => {
       await api(`/calendar/events/${encodeURIComponent(scope === 'all' ? event.series_id : event.id)}?scope=${scope}`, 'DELETE');
@@ -41,7 +49,29 @@ export function EventView({ event, calendar, onEdit, onClose, onChanged }: {
           {event.video && <div><dt>Video</dt><dd><a href={event.video} target="_blank" rel="noopener noreferrer">{event.video}</a></dd></div>}
           {event.reminders.length > 0 && <div><dt>Reminders</dt><dd>{event.reminders.map(reminderText).join(', ')}</dd></div>}
           {!event.all_day && event.time_zone && event.time_zone !== TZ && <div><dt>Time zone</dt><dd>{event.time_zone}</dd></div>}
+          {event.attendees.length > 0 && (
+            <div><dt>People</dt><dd>
+              <ul class="attendees">
+                {event.attendees.map((a) => (
+                  <li key={a.email} title={a.email}>
+                    <span class={`people__status people__status--${a.status}`} title={STATUS_WORD[a.status]}>{STATUS_MARK[a.status]}</span>
+                    {a.name || a.email}{a.me ? ' (you)' : ''}
+                    <span class="muted small">{a.organiser ? ' · sent the invitation' : ` · ${STATUS_WORD[a.status]}`}</span>
+                  </li>
+                ))}
+              </ul>
+            </dd></div>
+          )}
         </dl>
+        {theirs && (
+          <div class="answer">
+            <span>Going?</span>
+            {(['accepted', 'tentative', 'declined'] as const).map((st) => (
+              <button key={st} type="button" class={`chip${event.my_status === st ? ' is-on' : ''}`} aria-pressed={event.my_status === st}
+                      disabled={busy} onClick={() => void answer(st)}>{({ accepted: 'Yes', tentative: 'Maybe', declined: 'No' } as const)[st]}</button>
+            ))}
+          </div>
+        )}
         {event.notes && <p class="event-view__notes">{event.notes}</p>}
         {!writable && calendar?.read_only_reason && <p class="muted small">{calendar.read_only_reason}</p>}
       </div>
@@ -55,8 +85,10 @@ export function EventView({ event, calendar, onEdit, onClose, onChanged }: {
             </>
           ) : (
             <>
-              <Button variant="primary" onClick={onEdit}>Edit</Button>
-              <Button variant="danger" busy={busy} onClick={() => (event.repeating ? setAsking(true) : void remove('all'))}>Delete</Button>
+              {!theirs && <Button variant="primary" onClick={onEdit}>Edit</Button>}
+              <Button variant="danger" busy={busy} onClick={() => (event.repeating ? setAsking(true) : void remove('all'))}>
+                {theirs ? 'Delete (says no)' : event.attendees.length ? 'Cancel the event' : 'Delete'}
+              </Button>
             </>
           )}
         </div>
@@ -85,11 +117,13 @@ export interface Draft {
 type Ends = 'never' | 'until' | 'count';
 
 /** Making an event, or changing one. */
-export function EventEditor({ event, draft, calendars, defaultReminder, onClose, onSaved }: {
+export function EventEditor({ event, draft, calendars, defaultReminder, workStart = 8, workEnd = 18, onClose, onSaved }: {
   event?: CalendarEvent;
   draft?: Draft;
   calendars: Calendar[];
   defaultReminder: number | null;
+  workStart?: number;
+  workEnd?: number;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -118,6 +152,9 @@ export function EventEditor({ event, draft, calendars, defaultReminder, onClose,
   const [count, setCount] = useState(String(event?.repeat?.count ?? 10));
   const [reminder, setReminder] = useState(
     event ? (event.reminders[0] === undefined ? '' : String(event.reminders[0])) : defaultReminder === null ? '' : String(defaultReminder),
+  );
+  const [people, setPeople] = useState<Person[]>(
+    (event?.attendees ?? []).filter((a) => !a.organiser).map((a) => ({ email: a.email, name: a.name })),
   );
   const [busy, error, run, setError] = useAction();
 
@@ -157,6 +194,7 @@ export function EventEditor({ event, draft, calendars, defaultReminder, onClose,
       calendar_id: calendarId, title: title.trim(), start, end, all_day: allDay,
       time_zone: event?.time_zone ?? TZ, location, video, notes, repeat,
       reminders: reminder === '' ? [] : [Number(reminder)],
+      attendees: people.map((p) => ({ email: p.email, name: p.name })),
     };
   };
 
@@ -177,13 +215,13 @@ export function EventEditor({ event, draft, calendars, defaultReminder, onClose,
       <form class="ui-modal__form" onSubmit={(e) => { e.preventDefault(); void save('all'); }}>
         <div class="ui-modal__body event-form">
           {error && <Notice tone="error">{error}</Notice>}
-          <label class="field"><span>Title</span>
-            <input value={title} onInput={(e) => setTitle(e.currentTarget.value)} autoFocus placeholder="What's happening" maxLength={500} />
-          </label>
-          <div class="event-form__row">
+          <div class="event-form__top">
+            <label class="field"><span>Title</span>
+              <input value={title} onInput={(e) => setTitle(e.currentTarget.value)} autoFocus placeholder="What's happening" maxLength={500} />
+            </label>
             <label class="field"><span>Calendar</span>
               <select value={calendarId} onChange={(e) => setCalendarId(e.currentTarget.value)} disabled={repeating}>
-                {writable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {writable.map((c) => <option key={c.id} value={c.id}>{c.owner && c.owner !== c.name ? `${c.name} (${c.owner})` : c.name}</option>)}
               </select>
             </label>
             <label class="check event-form__allday"><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.currentTarget.checked)} /> <span>All day</span></label>
@@ -216,6 +254,14 @@ export function EventEditor({ event, draft, calendars, defaultReminder, onClose,
                 <option value="yearly">Every year</option>
               </select>
             </label>
+            {!frequency && (
+              <label class="field"><span>Reminder</span>
+                <select value={reminder} onChange={(e) => setReminder(e.currentTarget.value)}>
+                  <option value="">None</option>
+                  {REMINDERS.map((m) => <option key={m} value={String(m)}>{reminderText(m)}</option>)}
+                </select>
+              </label>
+            )}
             {frequency && (
               <label class="field event-form__interval"><span>Every</span>
                 <span class="event-form__pair">
@@ -248,14 +294,20 @@ export function EventEditor({ event, draft, calendars, defaultReminder, onClose,
           <div class="event-form__row">
             <label class="field"><span>Where</span><input value={location} onInput={(e) => setLocation(e.currentTarget.value)} placeholder="A place or address" maxLength={500} /></label>
             <label class="field"><span>Video link</span><input type="url" value={video} onInput={(e) => setVideo(e.currentTarget.value)} placeholder="https://…" maxLength={2000} /></label>
-            <label class="field"><span>Reminder</span>
-              <select value={reminder} onChange={(e) => setReminder(e.currentTarget.value)}>
-                <option value="">None</option>
-                {REMINDERS.map((m) => <option key={m} value={String(m)}>{reminderText(m)}</option>)}
-              </select>
-            </label>
+            {frequency && (
+              <label class="field"><span>Reminder</span>
+                <select value={reminder} onChange={(e) => setReminder(e.currentTarget.value)}>
+                  <option value="">None</option>
+                  {REMINDERS.map((m) => <option key={m} value={String(m)}>{reminderText(m)}</option>)}
+                </select>
+              </label>
+            )}
           </div>
-          <label class="field"><span>Notes</span><textarea rows={3} value={notes} onInput={(e) => setNotes(e.currentTarget.value)} maxLength={20000} /></label>
+          <PeopleField value={people} onValue={setPeople} existing={event?.attendees}
+                       start={allDay ? `${startDay}T00:00` : `${startDay}T${startTime}`} end={allDay ? `${endDay}T23:59` : `${endDay}T${endTime}`}
+                       allDay={allDay} workStart={workStart} workEnd={workEnd}
+                       onFindTime={(s, e) => { setStartDay(s.slice(0, 10)); setStartTime(s.slice(11)); setEndDay(e.slice(0, 10)); setEndTime(e.slice(11)); }} />
+          <label class="field"><span>Notes</span><textarea rows={2} value={notes} onInput={(e) => setNotes(e.currentTarget.value)} maxLength={20000} /></label>
         </div>
         <div class="ui-modal__foot">
           {repeating ? (

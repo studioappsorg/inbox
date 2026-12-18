@@ -10,6 +10,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, TZ, type Calendar, type CalendarEvent } from '../api';
 import { EventEditor, EventView, type Draft } from '../calendar/Editor';
+import { usePeople } from '../calendar/People';
 import {
   addDays, addMinutes, dayOf, isValidDay, minutesInto, momentOf, monthGridStart, parseDay, parseMoment, showDay, showHour,
   showLong, showMonth, showShort, showTime, today, weekStart,
@@ -110,11 +111,19 @@ export function CalendarScreen() {
           ))}
         </ul>
         <button type="button" class="link-button" onClick={() => setCalBox('new')}>+ New calendar</button>
-        {calendars.some((c) => c.owner) && (
+        {calendars.some((c) => c.team) && (
+          <>
+            <h3 class="side-title">Teams</h3>
+            <ul class="cal-list">
+              {calendars.filter((c) => c.team).map((c) => <CalendarRow key={c.id} c={c} onToggle={() => void toggle(c)} />)}
+            </ul>
+          </>
+        )}
+        {calendars.some((c) => c.owner && !c.team) && (
           <>
             <h3 class="side-title">Shared with me</h3>
             <ul class="cal-list">
-              {calendars.filter((c) => c.owner).map((c) => <CalendarRow key={c.id} c={c} onToggle={() => void toggle(c)} />)}
+              {calendars.filter((c) => c.owner && !c.team).map((c) => <CalendarRow key={c.id} c={c} onToggle={() => void toggle(c)} />)}
             </ul>
           </>
         )}
@@ -154,6 +163,7 @@ export function CalendarScreen() {
       )}
       {editing && (
         <EventEditor event={editing.event} draft={editing.draft} calendars={calendars} defaultReminder={prefs.reminder}
+                     workStart={prefs.workStart} workEnd={prefs.workEnd}
                      onClose={() => setEditing(null)} onSaved={reload} />
       )}
       {calBox && (
@@ -176,7 +186,7 @@ function CalendarRow({ c, onToggle, onEdit }: { c: Calendar; onToggle: () => voi
       <label class="cal-list__name" title={c.owner ? `${c.name} (${c.owner})` : c.name}>
         <input type="checkbox" checked={c.visible} onChange={onToggle} style={{ accentColor: c.colour }} />
         <span class="cal-dot" style={{ background: c.colour }} aria-hidden="true" />
-        <span class="cal-list__text">{c.name}{c.owner && <span class="muted small"> · {c.owner}</span>}</span>
+        <span class="cal-list__text">{c.name}{c.owner && !c.team && c.owner !== c.name && <span class="muted small"> · {c.owner}</span>}</span>
       </label>
       {onEdit && <button type="button" class="folder__edit" aria-label={`Change ${c.name}`} onClick={onEdit}>⋯</button>}
     </li>
@@ -531,6 +541,7 @@ function CalendarBox({ calendar, colours, onClose }: { calendar?: Calendar; colo
           {error && <Notice tone="error">{error}</Notice>}
           <label class="field"><span>Name</span><input value={name} required maxLength={100} autoFocus onInput={(e) => setName(e.currentTarget.value)} /></label>
           <ColourPick colours={colours} value={colour} onValue={setColour} />
+          {calendar?.can_share && <ShareWith calendarId={calendar.id} />}
           {asking && <Notice tone="warning">Delete {calendar?.name} and every event in it? This can't be undone.</Notice>}
         </div>
         <div class="ui-modal__foot">
@@ -541,6 +552,41 @@ function CalendarBox({ calendar, colours, onClose }: { calendar?: Calendar; colo
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** Who else sees a calendar, or may change it too. Saved as you choose. */
+function ShareWith({ calendarId }: { calendarId: string }) {
+  const people = usePeople().filter((p) => !p.team);
+  const [shared, reload] = useLoad(() => api<{ people: Record<string, 'see' | 'change'> }>(`/calendar/calendars/${encodeURIComponent(calendarId)}/sharing`), [calendarId]);
+  const [busy, error, run] = useAction();
+  if (!people.length) return null;
+  const now = shared.state === 'ready' ? shared.data.people : {};
+  const set = (email: string, level: '' | 'see' | 'change') =>
+    run(async () => {
+      const next = { ...now };
+      if (level) next[email] = level; else delete next[email];
+      await api(`/calendar/calendars/${encodeURIComponent(calendarId)}/sharing`, 'PUT', { people: next });
+      reload();
+    });
+  return (
+    <fieldset class="share-with">
+      <legend>Shared with</legend>
+      {error && <Notice tone="error">{error}</Notice>}
+      <ul>
+        {people.map((p) => (
+          <li key={p.email}>
+            <span>{p.name}</span>
+            <select value={now[p.email] ?? ''} disabled={busy || shared.state !== 'ready'} aria-label={`${p.name} can`}
+                    onChange={(e) => void set(p.email, e.currentTarget.value as '' | 'see' | 'change')}>
+              <option value="">Not shared</option>
+              <option value="see">Can see it</option>
+              <option value="change">Can change it</option>
+            </select>
+          </li>
+        ))}
+      </ul>
+    </fieldset>
   );
 }
 

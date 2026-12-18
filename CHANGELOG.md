@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.0 (18 Dec 2026)
+
+Calendars with people (design §4).
+
+- **Invite people.** *People* on an event: names come up as you type for everyone with a mailbox
+  here; anyone else by their email address (up to 20 in all). Saving sends the invitations:
+  people here find it in their calendar at once, waiting for an answer; others get an
+  invitation by email, through your provider, that any calendar app understands. Changing or
+  deleting it later tells them too (*Cancel the event*).
+- **Who's free.** Beside the people here, that day's busy times across the working day (only
+  the times, never what), and **Find a time**: the next slot as long as this one, on a weekday in
+  working hours, that suits everyone here.
+- **Answering.** An invitation shows who sent it and who's going (✓ going, ? maybe, ✕ not
+  going), with *Going? Yes / Maybe / No*. The organiser hears at once; someone outside gets the
+  answer by email. Deleting someone else's invitation says no first. Only the organiser can
+  change or move an event with people in it.
+- **Invitations in mail.** A message with an invitation (or an answer to one, or a cancellation)
+  shows it as a card at the top: what, when and where, and *Yes / Maybe / No*. An invitation
+  from outside goes into your calendar when you answer it.
+- **Team calendars.** Each shared mailbox (info@, classes@ …) has a calendar of its own, which
+  its members see under *Teams* and can add to; invitations from it come from the team's address.
+  People added to or taken off a shared mailbox gain or lose its calendar with it.
+- **Sharing.** ⋯ on one of your calendars: share it with anyone here, to see it or to change it
+  too. Calendars shared with you are under *Shared with me*, marked read-only when they are.
+- Calendar and event ids now say whose calendar they're in (`<account>.<id>`).
+
 ## 0.7.0 (18 Dec 2026)
 
 Calendar, and a toolbar down the right (design: docs/Calendar-and-Files-Design.md §2, §4).

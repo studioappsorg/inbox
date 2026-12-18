@@ -398,6 +398,9 @@ def read(
         "html": body,
         "text": "\n".join(text_parts) if text_parts else sanitize.html_to_text("".join(html_parts)),
         "remote_held": held,
+        "invitation": any(
+            str(a.get("type") or "").lower() in ("text/calendar", "application/ics") for a in attachments
+        ),
         "attachments": [
             {
                 "name": a.get("name") or "attachment",

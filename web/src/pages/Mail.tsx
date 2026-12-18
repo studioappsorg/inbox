@@ -13,6 +13,7 @@ import { navigate, usePath } from '../router';
 import { useSession } from '../session';
 import { describe, useAction, useLoad } from '../ui';
 import { Compose, type ComposeStart } from './Compose';
+import { InvitationCard } from '../calendar/InvitationCard';
 import { Screen, rememberPlace, setUnread } from './Shell';
 
 const ROW = 52;
@@ -388,6 +389,7 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
               </span>
             </div>
             {error && <Notice tone="error">{error}</Notice>}
+            {m.invitation && <InvitationCard key={m.id} box={box.id} messageId={m.id} />}
             <dl class="reader__head">
               <div><dt>From</dt><dd>{m.from.map((a) => <span key={a.email} class="address">{a.name ? <>{a.name} <span class="muted">&lt;{a.email}&gt;</span></> : a.email}</span>)}</dd></div>
               <div><dt>To</dt><dd>{who(m.to)}</dd></div>
