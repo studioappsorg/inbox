@@ -296,6 +296,10 @@ after this, not as part of it.
 3. **Team calendars and file spaces** are made automatically for each StudioHub team, with its
    members added and taken off as the team changes.
 4. Bookings' appointments are **read-only** in Inbox; they're changed in Bookings.
+   *Built (0.8): a "team" is one of Inbox's shared mailboxes (info@, classes@), whose members the
+   mail server already knows, so its calendar and files space come with it in standalone Inbox
+   and behind StudioHub alike. Linking StudioHub's own teams to them is left for when the hub
+   tells apps about its teams.*
 5. **No How to panel** in Inbox; the manual covers it.
 6. **Encryption at rest for everything, by default** (§8.1), done for the whole server in
    studio-edge and StudioHub.
