@@ -5,4 +5,4 @@ beside the Inbox server, in the same container. Inbox looks after everything a b
 sees: who has a mailbox, the address it has, the DNS records, phones and the web client.
 """
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
