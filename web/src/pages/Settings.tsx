@@ -28,6 +28,7 @@ export function SettingsScreen({ path, address }: { path: string; address: strin
             ['/settings/mailboxes', 'Mailboxes', () => <Mailboxes s={settings.data} />],
             ...(HUB ? [] : [['/settings/people', 'People', () => <People s={settings.data} />] as [string, string, () => preact.ComponentChildren]]),
             ['/settings/dns', 'DNS', () => <Dns s={settings.data} onSaved={reload} />],
+            ['/settings/files', 'Files', () => <FilesLimit />],
             ['/settings/server', 'Server', () => <Server s={settings.data} />],
             ...(HUB ? [] : [['/settings/backups', 'Backups', () => <Backups />] as [string, string, () => preact.ComponentChildren]]),
             ['/settings/activity', 'Activity', () => <Activity />],
@@ -482,6 +483,52 @@ function Server({ s }: { s: AllSettings }) {
       {error && <Notice tone="error">{error}</Notice>}
       {note && !error && <Notice tone="success">{note}</Notice>}
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------- Files
+
+interface FileLimitView { max_file_mb: number; can_change: boolean; why_not: string | null; min_mb: number; max_mb: number }
+
+/** The biggest file anyone can upload: in Files, Save to Files, and from Finder or Explorer. */
+function FilesLimit() {
+  const [view, reload] = useLoad(() => api<FileLimitView>('/settings/files'), []);
+  const [value, setValue] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, error, run, setError] = useAction();
+  if (view.state === 'error') return <Notice tone="error">{view.error}</Notice>;
+  if (view.state !== 'ready') return null;
+  const v = view.data;
+  const shown = value ?? String(v.max_file_mb);
+  const save = () => run(async () => {
+    const mb = Number(shown);
+    if (!Number.isInteger(mb) || mb < v.min_mb || mb > v.max_mb) {
+      setError(`Choose a whole number of MB, from ${v.min_mb} to ${v.max_mb.toLocaleString()}.`);
+      return;
+    }
+    await api('/settings/files', 'PUT', { max_file_mb: mb });
+    setValue(null);
+    setSaved(true);
+    reload();
+  });
+  return (
+    <Card title="The biggest file">
+      <p class="muted">The largest single file anyone can upload: in Files, with Save to Files, and from Finder or
+        File Explorer. Each person's storage allowance still applies, so a file can't be bigger than that either.</p>
+      {v.can_change ? (
+        <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <Field label="Largest file (MB)" type="number" value={shown} onValue={(x) => { setValue(x); setSaved(false); }}
+                 hint={`From ${v.min_mb} to ${v.max_mb.toLocaleString()} MB. 1,000 MB is 1 GB.`} />
+          {error && <Notice tone="error">{error}</Notice>}
+          {saved && <Notice tone="success">Saved: files up to {v.max_file_mb.toLocaleString()} MB can be uploaded now.</Notice>}
+          <div class="actions"><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
+        </form>
+      ) : (
+        <p>Files can be up to <strong>{v.max_file_mb.toLocaleString()} MB</strong>. {v.why_not}</p>
+      )}
+      <p class="small muted">Attachments on emails are separate: most mail providers take up to about 25 MB, so that
+        stays the limit for sending.</p>
+    </Card>
   );
 }
 

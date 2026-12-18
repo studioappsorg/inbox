@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import mimetypes
+from collections.abc import Iterator
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import Field
 
 from .. import files, mail, mailboxes
@@ -62,7 +63,7 @@ def spaces(request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     return {
         "data": _guard(lambda: files.spaces(v.box, v.names, v.teams)),
         "storage": _guard(lambda: files.storage(v.box)),
-        "max_upload": _guard(lambda: files.max_upload(v.box)),
+        "max_upload": _limit(request),
     }
 
 
@@ -128,11 +129,13 @@ async def upload(
     folders are made inside `folder` as needed."""
     v = _box(request, conn, person.id)
     _check_space(v, folder)
-    limit = files.max_upload(v.box)
-    data = await file.read(limit + 1)
-    if len(data) > limit:
+    limit = _limit(request)
+    # The file waits on disk (not in memory), and goes to the mail server a piece at a time.
+    size = file.size if file.size is not None else file.file.seek(0, 2)
+    file.file.seek(0)
+    if size > limit:
         raise ProblemError(
-            413, "too-big", f"{file.filename} is too big", f"One file can be up to {limit // 1_000_000} MB."
+            413, "too-big", f"{file.filename} is too big", f"One file can be up to {files.size_text(limit)}."
         )
     parts = [p for p in path.replace("\\", "/").split("/") if p and p not in (".", "..")]
     name = parts.pop() if parts else (file.filename or "file")
@@ -140,7 +143,7 @@ async def upload(
 
     def work() -> dict[str, Any]:
         target = files.ensure_folders(v.box, folder, parts) if parts else folder
-        return files.upload(v.box, target, name, data, content_type, on_clash)
+        return files.upload(v.box, target, name, file.file, content_type, on_clash, size=size, limit=limit)
 
     found: dict[str, Any] = _guard(work)
     return found
@@ -186,18 +189,34 @@ def _disposition(kind: str, name: str) -> str:
     return f"{kind}; filename=\"{plain}\"; filename*=UTF-8''{quote(name)}"
 
 
+def _limit(request: Request) -> int:
+    """The biggest file, as the owner last set it (people's own sessions can lag a few minutes)."""
+    from ..stalwart import admin as server_admin
+
+    return int(_guard(lambda: server_admin.upload_limit(request.app.state.mail.admin())))
+
+
 @router.get("/download/{node_id}", summary="A file's contents")
 def download(node_id: str, request: Request, conn: Db, person: UserPrincipal, show: bool = False) -> Response:
     """`show=1` opens pictures, PDFs and plain text in the browser (for the preview); anything
     else, and anything that could run in a browser, always downloads."""
     v = _box(request, conn, person.id)
     _check_space(v, node_id)
-    name, content_type, data = _guard(lambda: files.download(v.box, node_id))
+    name, content_type, size, stream = _guard(lambda: files.open_file(v.box, node_id))
     inline = show and content_type.split(";")[0].strip().lower() in SAFE_TO_SHOW
-    return Response(
-        data,
+
+    def pieces() -> Iterator[bytes]:
+        try:
+            while chunk := stream.read(256 * 1024):
+                yield chunk
+        finally:
+            stream.close()
+
+    return StreamingResponse(
+        pieces(),
         media_type=content_type if inline else "application/octet-stream",
         headers={
+            **({"Content-Length": str(size)} if size else {}),
             "Content-Disposition": _disposition("inline" if inline else "attachment", name),
             # Nothing in it may run; a PDF is shown by the browser's own viewer, which the sandbox would stop.
             "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"

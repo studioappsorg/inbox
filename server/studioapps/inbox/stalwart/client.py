@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, BinaryIO
 
 CORE = "urn:ietf:params:jmap:core"
 MAIL = "urn:ietf:params:jmap:mail"
@@ -170,14 +170,64 @@ class Jmap:
 
     # ------------------------------------------------------------------ blobs
 
-    def upload(self, account_id: str, data: bytes, content_type: str) -> dict[str, Any]:
-        status, body, _ = self._request(
-            "POST", f"/jmap/upload/{_quote(account_id)}/", data, content_type or "application/octet-stream"
-        )
+    def upload(
+        self, account_id: str, data: bytes | BinaryIO, content_type: str, size: int | None = None
+    ) -> dict[str, Any]:
+        """A blob, from bytes or (for big files) streamed from an open file of `size` bytes."""
+        if isinstance(data, bytes):
+            status, body, _ = self._request(
+                "POST",
+                f"/jmap/upload/{_quote(account_id)}/",
+                data,
+                content_type or "application/octet-stream",
+            )
+        else:
+            status, body = self._stream_up(
+                f"/jmap/upload/{_quote(account_id)}/", data, size or 0, content_type
+            )
         if status not in (200, 201):
             raise JmapError("upload", body.decode(errors="replace")[:300], status)
         result: dict[str, Any] = json.loads(body)
         return result
+
+    def _stream_up(self, path: str, data: BinaryIO, size: int, content_type: str) -> tuple[int, bytes]:
+        request = urllib.request.Request(
+            self.base_url + path,
+            data=data,
+            method="POST",
+            headers={
+                "Authorization": self.login.header,
+                "Content-Type": content_type or "application/octet-stream",
+                "Content-Length": str(size),
+                "Accept": "*/*",
+            },
+        )
+        try:
+            # Big files take a while, even to our own server.
+            with urllib.request.urlopen(request, timeout=max(self.timeout, 900)) as response:
+                return int(response.status), response.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401:
+                raise BadLogin(
+                    "unauthorized", "The mail server refused this mailbox's sign-in", 401
+                ) from None
+            return int(exc.code), exc.read()
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as exc:
+            raise MailServerDown(f"The mail server isn't answering ({exc})") from None
+
+    def open_download(self, account_id: str, blob_id: str, name: str = "file") -> Any:
+        """A blob as a response to read a piece at a time (the caller closes it): big files
+        aren't held in memory."""
+        request = urllib.request.Request(
+            f"{self.base_url}/jmap/download/{_quote(account_id)}/{_quote(blob_id)}/{_quote(name or 'file')}",
+            headers={"Authorization": self.login.header, "Accept": "*/*"},
+        )
+        try:
+            return urllib.request.urlopen(request, timeout=max(self.timeout, 900))
+        except urllib.error.HTTPError as exc:
+            raise JmapError("download", f"Couldn't fetch that file ({exc.code})", exc.code) from None
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as exc:
+            raise MailServerDown(f"The mail server isn't answering ({exc})") from None
 
     def download(self, account_id: str, blob_id: str, name: str = "file", accept: str = "") -> bytes:
         query = f"?accept={_quote(accept)}" if accept else ""

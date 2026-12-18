@@ -139,6 +139,43 @@ def smtp_port_rules(settings: Settings, jmap: Jmap) -> bool:
     return changed
 
 
+# ---------------------------------------------------------------------------- the biggest file
+
+UPLOAD_DEFAULT = 50_000_000
+UPLOAD_MIN = 1_000_000
+UPLOAD_MAX = 5_000_000_000
+
+
+def upload_limit(jmap: Jmap) -> int:
+    """The biggest file one can upload (Files, Save to Files, WebDAV), in bytes."""
+    found = _one(jmap, "x:Jmap/get", {"ids": ["singleton"], "properties": ["maxUploadSize"]})["list"]
+    return int((found[0] if found else {}).get("maxUploadSize") or UPLOAD_DEFAULT)
+
+
+def set_upload_limit(jmap: Jmap, size: int) -> None:
+    """One limit, everywhere a file comes in: JMAP uploads (the web app), the file store itself,
+    and WebDAV (Finder, Explorer). Pending uploads may hold a few files that size at once."""
+    size = max(UPLOAD_MIN, min(UPLOAD_MAX, int(size)))
+    _one(jmap, "x:Jmap/set", {"update": {"singleton": {
+        "maxUploadSize": size, "uploadQuota": max(4 * size, 200_000_000),
+    }}})  # fmt: skip
+    _one(jmap, "x:FileStorage/set", {"update": {"singleton": {"maxSize": size}}})
+    _one(jmap, "x:WebDav/set", {"update": {"singleton": {"requestMaxSize": size + 1_000_000}}})
+    reload(jmap)
+
+
+def _align_upload_limit(jmap: Jmap) -> None:
+    """The file store's own limit starts lower (25 MiB) than uploads' (50 MB): make them one, at
+    whatever uploads are set to."""
+    size = upload_limit(jmap)
+    store = _one(jmap, "x:FileStorage/get", {"ids": ["singleton"], "properties": ["maxSize"]})["list"]
+    dav = _one(jmap, "x:WebDav/get", {"ids": ["singleton"], "properties": ["requestMaxSize"]})["list"]
+    if (store and store[0].get("maxSize") != size) or (
+        dav and dav[0].get("requestMaxSize") != size + 1_000_000
+    ):
+        set_upload_limit(jmap, size)
+
+
 def configure_server(settings: Settings, jmap: Jmap) -> bool:
     """Bring the server's own settings to what Inbox needs. Safe to run on every start.
     Returns True when something changed that takes a restart to apply."""
@@ -149,6 +186,7 @@ def configure_server(settings: Settings, jmap: Jmap) -> bool:
     host = settings.mail_hostname
     if system.get("defaultHostname") != host:
         _one(jmap, "x:SystemSettings/set", {"update": {"singleton": {"defaultHostname": host}}})
+    _align_upload_limit(jmap)
     reload(jmap)
     return restart
 

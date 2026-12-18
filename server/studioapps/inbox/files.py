@@ -17,7 +17,7 @@ import posixpath
 import re
 import zipfile
 from collections.abc import Iterator
-from typing import Any, Literal
+from typing import Any, BinaryIO, Literal
 
 from .mail import Box
 from .stalwart.client import CORE, QUOTA, JmapError, set_result
@@ -113,8 +113,13 @@ def storage(b: Box) -> dict[str, int] | None:
 
 
 def max_upload(b: Box) -> int:
+    """The biggest file the mail server takes: the owner sets it (Settings > Files)."""
     core = b.jmap.session().get("capabilities", {}).get(CORE, {})
     return int(core.get("maxSizeUpload") or 50_000_000)
+
+
+def size_text(n: int) -> str:
+    return f"{n / 1_000_000_000:g} GB" if n >= 1_000_000_000 else f"{n // 1_000_000} MB"
 
 
 # ---------------------------------------------------------------------------- reading
@@ -319,19 +324,23 @@ def upload(
     b: Box,
     folder_id: str,
     name: str,
-    data: bytes,
+    data: bytes | BinaryIO,
     content_type: str,
     on_clash: Literal["ask", "replace", "keep"] = "ask",
+    size: int | None = None,
+    limit: int | None = None,
 ) -> dict[str, Any]:
-    """A file into a folder. A name already there: `ask` (Clash), `replace` its contents, or
+    """A file into a folder: its bytes, or an open file of `size` bytes, streamed (big files
+    aren't held in memory). A name already there: `ask` (Clash), `replace` its contents, or
     `keep` both (this one gets a number)."""
     space, parent = split(folder_id)
     name = clean_name(name)
-    limit = max_upload(b)
-    if len(data) > limit:
-        raise FilesProblem(f"{name} is bigger than {limit // 1_000_000} MB, the most one file can be")
+    limit = limit or max_upload(b)
+    length = len(data) if isinstance(data, bytes) else int(size or 0)
+    if length > limit:
+        raise FilesProblem(f"{name} is bigger than {size_text(limit)}, the most one file can be")
     try:
-        blob = b.jmap.upload(space, data, content_type or "application/octet-stream")["blobId"]
+        blob = b.jmap.upload(space, data, content_type or "application/octet-stream", length)["blobId"]
     except JmapError as exc:
         raise FilesProblem(exc.description or "The mail server didn't take that file") from None
     node = {
@@ -342,7 +351,7 @@ def upload(
     }
     try:
         made = _set(b, space, {"create": {"f": node}}, "f")
-        return public(space, {**node, "id": made["id"], "nodeType": "file", "size": len(data)})
+        return public(space, {**node, "id": made["id"], "nodeType": "file", "size": length})
     except Clash as clash:
         if on_clash == "ask":
             raise
@@ -357,10 +366,10 @@ def upload(
                 str(existing),
                 "updated",
             )
-            return public(space, {**node, "id": existing, "nodeType": "file", "size": len(data)})
+            return public(space, {**node, "id": existing, "nodeType": "file", "size": length})
         node["name"] = _free_name(set(_children_named(b, space, parent)), name)
         made = _set(b, space, {"create": {"f": node}}, "f")
-        return public(space, {**node, "id": made["id"], "nodeType": "file", "size": len(data)})
+        return public(space, {**node, "id": made["id"], "nodeType": "file", "size": length})
 
 
 def rename(b: Box, node_id: str, name: str) -> None:
@@ -434,6 +443,19 @@ def download(b: Box, node_id: str) -> tuple[str, str, bytes]:
         str(n.get("type") or "application/octet-stream"),
         b.jmap.download(space, str(n["blobId"]), name),
     )
+
+
+def open_file(b: Box, node_id: str) -> tuple[str, str, int, Any]:
+    """A file's name, type, size, and its contents to read a piece at a time (close it after)."""
+    space, item = split(node_id)
+    if not item:
+        raise FilesProblem("That's a whole space: download it as a zip")
+    n = _node(b, space, item)
+    if n.get("nodeType") == "directory" or not n.get("blobId"):
+        raise FilesProblem("That's a folder: download it as a zip")
+    name = str(n.get("name") or "file")
+    stream = b.jmap.open_download(space, str(n["blobId"]), name)
+    return name, str(n.get("type") or "application/octet-stream"), int(n.get("size") or 0), stream
 
 
 def _walk(

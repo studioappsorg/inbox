@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0 (19 Dec 2026)
+
+- **Settings > Files: the biggest file.** The owner chooses the largest single file anyone can
+  upload, from 1 MB to 5,000 MB (it was fixed at 50 MB). It applies everywhere a file comes in:
+  Files, Save to Files, and Finder or File Explorer. Each person's storage allowance still applies.
+  On hosting where several businesses share one mail server, it's shown but not changed there.
+- Files are now 50 MB as the page said: the mail server's own file store stopped at 25 MiB.
+- Big files go through without being held in memory: uploads wait on disk and stream to the mail
+  server, and downloads stream back.
+- Email attachments are separate and stay at 25 MB, what most mail providers take.
+
 ## 0.13.0 (18 Dec 2026)
 
 Only I can read my mail (design §8.2).
