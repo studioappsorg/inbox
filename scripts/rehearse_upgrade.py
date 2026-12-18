@@ -34,11 +34,17 @@ PORTS = {
     "INBOX_IMAPS_PORT": "49993",
     "INBOX_STALWART_HTTP_PORT": "48085",
 }
-OWNER = {"name": "Olive Owner", "email": "olive@owners.example", "password": "correct horse battery"}
+OWNER = {
+    "name": "Olive Owner",
+    "email": "olive@owners.example",
+    "password": "correct horse battery",
+}
 DOMAIN = "rehearsal-upgrade.test"
 
 
-def start(src: Path, work: Path, stalwart: str, log: Path, **extra: str) -> subprocess.Popen[bytes]:
+def start(
+    src: Path, work: Path, stalwart: str, log: Path, **extra: str
+) -> subprocess.Popen[bytes]:
     web = work / "web"
     web.mkdir(exist_ok=True)
     (web / "index.html").write_text("<!doctype html><title>Inbox</title>")
@@ -93,7 +99,9 @@ def wait_for(check, what: str, timeout: float = 240):  # type: ignore[no-untyped
 
 def signed_in() -> tuple[httpx.Client, dict[str, str]]:
     c = client()
-    r = c.post("/auth/login", json={"email": OWNER["email"], "password": OWNER["password"]})
+    r = c.post(
+        "/auth/login", json={"email": OWNER["email"], "password": OWNER["password"]}
+    )
     r.raise_for_status()
     return c, {"X-CSRF-Token": r.json()["csrf_token"]}
 
@@ -105,20 +113,38 @@ def mailbox(c: httpx.Client) -> dict:  # type: ignore[type-arg]
 def make_old_install(args: argparse.Namespace, work: Path) -> None:
     proc = start(Path(args.old_src), work, args.old_stalwart, work / "old.log")
     try:
-        wait_for(lambda: client().get("/health").status_code == 200, "the old Inbox answering", 60)
+        wait_for(
+            lambda: client().get("/health").status_code == 200,
+            "the old Inbox answering",
+            60,
+        )
         c = client()
         r = c.post("/auth/setup", json=OWNER)
         r.raise_for_status()
         h = {"X-CSRF-Token": r.json()["csrf_token"]}
-        wait_for(lambda: c.put("/settings/domain", json={"domain": DOMAIN}, headers=h).status_code == 200,
-                 "choosing the domain on the old Inbox")  # fmt: skip
+
+        def choose() -> bool:
+            r = c.put("/settings/domain", json={"domain": DOMAIN}, headers=h)
+            if r.status_code != 200:
+                raise RuntimeError(f"{r.status_code} {r.text[:300]}")
+            return True
+
+        wait_for(choose, "choosing the domain on the old Inbox")
         box = wait_for(lambda: mailbox(c), "the owner's mailbox on the old Inbox")
         msg = EmailMessage()
-        msg["From"], msg["To"], msg["Subject"] = "friend@outside.test", box["address"], "Before the upgrade"
+        msg["From"], msg["To"], msg["Subject"] = (
+            "friend@outside.test",
+            box["address"],
+            "Before the upgrade",
+        )
         msg.set_content("Written while the mail server was 0.16.")
 
-        def deliver() -> bool:  # once the mail server has its rules for port 25 (just after it starts)
-            with smtplib.SMTP("127.0.0.1", int(PORTS["INBOX_SMTP_PORT"]), timeout=30) as smtp:
+        def deliver() -> (
+            bool
+        ):  # once the mail server has its rules for port 25 (just after it starts)
+            with smtplib.SMTP(
+                "127.0.0.1", int(PORTS["INBOX_SMTP_PORT"]), timeout=30
+            ) as smtp:
                 smtp.send_message(msg)
             return True
 
@@ -135,18 +161,36 @@ def make_old_install(args: argparse.Namespace, work: Path) -> None:
         r = c.post("/calendar/events", json=event, headers=h)
         assert r.status_code == 201, r.text
         print("Old install made: a message, a file and an event, on Stalwart 0.16")
+    except BaseException:
+        print((work / "old.log").read_text(errors="replace")[-4000:])
+        mail_log = work / "data" / "stalwart" / "logs" / "console.log"
+        if mail_log.exists():
+            print(mail_log.read_text(errors="replace")[-3000:])
+        raise
     finally:
         stop(proc)
 
 
 def upgrade_and_check(args: argparse.Namespace, work: Path) -> None:
-    proc = start(HERE, work, args.new_stalwart, work / "new.log", INBOX_STALWART_MIGRATE_BIN=args.migrate)
+    proc = start(
+        HERE,
+        work,
+        args.new_stalwart,
+        work / "new.log",
+        INBOX_STALWART_MIGRATE_BIN=args.migrate,
+    )
     try:
-        wait_for(lambda: client().get("/health").status_code == 200, "the new Inbox answering", 60)
+        wait_for(
+            lambda: client().get("/health").status_code == 200,
+            "the new Inbox answering",
+            60,
+        )
         c, _ = wait_for(signed_in, "signing in on the new Inbox")
         box = wait_for(lambda: mailbox(c), "the mailbox after the upgrade")
         found = wait_for(
-            lambda: c.get(f"/mail/{box['id']}/messages", params={"q": "upgrade"}).json()["data"],
+            lambda: c.get(
+                f"/mail/{box['id']}/messages", params={"q": "upgrade"}
+            ).json()["data"],
             "the message from before the upgrade",
         )
         assert found[0]["subject"] == "Before the upgrade", found
@@ -158,8 +202,12 @@ def upgrade_and_check(args: argparse.Namespace, work: Path) -> None:
         assert [e["title"] for e in events] == ["Studio open day"], events
         stalwart = work / "data" / "stalwart"
         assert (stalwart / ".store-version").read_text().strip() == "1"
-        assert (stalwart / "data-0.16" / "CURRENT").exists(), "the old store wasn't kept"
-        print("Upgraded: the message, the file and the event are all there on Stalwart 1.x")
+        assert (stalwart / "data-0.16" / "CURRENT").exists(), (
+            "the old store wasn't kept"
+        )
+        print(
+            "Upgraded: the message, the file and the event are all there on Stalwart 1.x"
+        )
     finally:
         stop(proc)
         print((work / "new.log").read_text(errors="replace")[-3000:])
