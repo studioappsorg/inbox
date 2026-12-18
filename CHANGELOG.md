@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1 (18 Dec 2026)
+
+- **A message and a new message open without flickering.** Each pop-up now gets everything it
+  needs first (the message; or the To, subject, signature and quoted text) and opens complete,
+  instead of opening empty and filling in.
+- Going to the next or previous message keeps the one showing until the next has loaded, and
+  Show pictures no longer empties the pop-up; the buttons wait until it's there.
+- The message's frame starts in the message's own background colour, so it doesn't flash white
+  (or dark) while it draws.
+
 ## 0.5.0 (18 Dec 2026)
 
 - **Fits the screen it's on**, as AstrologyStudio does: Inbox scales itself to the window, a
