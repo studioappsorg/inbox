@@ -23,6 +23,7 @@ from .mail import Box
 from .stalwart.client import CORE, QUOTA, JmapError, set_result
 
 FILENODE = "urn:ietf:params:jmap:filenode"
+PRINCIPALS = "urn:ietf:params:jmap:principals"
 BLOB = "urn:ietf:params:jmap:blob"
 USING = (CORE, FILENODE, BLOB)
 FORBIDDEN = re.compile(r'[/<>:"\\|?*\x00-\x1f]')
@@ -477,3 +478,73 @@ def zip_of(b: Box, node_ids: list[str]) -> bytes:
                         raise FilesProblem("That's more than 1 GB: download fewer at a time")
                     z.writestr(path, b.jmap.download(space, str(n["blobId"]), str(n.get("name") or "file")))
     return out.getvalue()
+
+
+# ---------------------------------------------------------------------------- sharing
+
+READ = {"mayRead": True}
+WRITE = {
+    "mayRead": True,
+    "mayAddChildren": True,
+    "mayRename": True,
+    "mayDelete": True,
+    "mayModifyContent": True,
+}
+
+
+def sharing(b: Box, node_id: str) -> dict[str, str]:
+    """Address → "see" or "change", for the people a folder is shared with."""
+    space, item = split(node_id)
+    if not item:
+        raise FilesProblem("Share a folder in it, not the whole space")
+    got = b.jmap.call(
+        [
+            ("FileNode/get", {"accountId": space, "ids": [item], "properties": ["shareWith"]}, "n"),
+            ("Principal/get", {"accountId": space}, "p"),
+        ],
+        (*USING, PRINCIPALS),
+    )
+    shared = ((got[0][1].get("list") or [{}])[0] or {}).get("shareWith") or {}
+    emails = {p["id"]: str(p.get("email") or "").lower() for p in got[1][1].get("list") or []}
+    return {
+        emails[p]: "change" if (rights or {}).get("mayAddChildren") else "see"
+        for p, rights in shared.items()
+        if p in emails
+    }
+
+
+def share(b: Box, node_id: str, people: dict[str, Literal["see", "change"]]) -> None:
+    """Who else may see the folder (and everything in it), or change it too. Anyone left out no
+    longer sees it. Only its owner shares it."""
+    space, item = split(node_id)
+    if not item:
+        raise FilesProblem("Share a folder in it, not the whole space")
+    if space != b.account:
+        raise FilesProblem("Only the folder's owner can share it")
+    found = b.jmap.one("Principal/get", {"accountId": space}, (*USING, PRINCIPALS))["list"]
+    by_address = {str(p.get("email") or "").lower(): p["id"] for p in found}
+    share_with: dict[str, Any] = {}
+    for address, level in people.items():
+        principal = by_address.get(address.lower())
+        if principal is None:
+            raise FilesProblem(f"{address} doesn't have a mailbox here")
+        if principal != space:
+            share_with[principal] = WRITE if level == "change" else READ
+    _set(b, space, {"update": {item: {"shareWith": share_with}}}, item, "updated")
+
+
+# ---------------------------------------------------------------------------- with mail
+
+
+def save_from_mail(
+    files_box: Box,
+    mail_box: Box,
+    blob_id: str,
+    name: str,
+    content_type: str,
+    folder_id: str,
+    on_clash: Literal["ask", "replace", "keep"] = "ask",
+) -> dict[str, Any]:
+    """An email's attachment into a folder (a copy: the email keeps it)."""
+    data = mail_box.jmap.download(mail_box.account, blob_id, name)
+    return upload(files_box, folder_id, name, data, content_type, on_clash)

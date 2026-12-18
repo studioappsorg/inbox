@@ -140,10 +140,16 @@ inside the business through the server, to outsiders by email.
   details. **Download**, **Rename**, **Move**, **Delete**, and **Email it** (a new message with it
   attached).
 - **Search** above the list finds files by name and by the words inside them (PDF, Word, Excel,
-  OpenDocument, EPUB, RTF), in this folder and below.
+  OpenDocument, EPUB, RTF), in this folder and below. *Built (0.10): by name only, anywhere in the
+  space; Stalwart 0.16 has no full-text search for files, so the words inside wait for the 1.x
+  upgrade (§9).*
 - A folder's ⋯ (left panel or row): rename, move, share, delete.
 
 ### Desktops and phones
+
+*Built (0.10): the mail server's WebDAV isn't on the internet by itself, so Inbox passes
+`https://mail.<domain>/dav/…` (and `/.well-known/caldav`, `/.well-known/carddav`) through to it
+(`dav.py`); behind StudioHub the hub's gateway lets `/dav/*` through on the app's host names.*
 
 The same app password opens the files in Finder (Go › Connect to Server) or Windows Explorer (Map
 network drive), and in phone file apps that speak WebDAV. My settings › Phones and apps shows the

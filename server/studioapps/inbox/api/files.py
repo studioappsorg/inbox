@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import Field
 
-from .. import files, mailboxes
+from .. import files, mail, mailboxes
 from ..deps import Db, UserPrincipal
 from ..errors import ProblemError
 from ..schemas import Strict
@@ -228,3 +228,49 @@ def download_zip(
             "Cache-Control": "private, no-store",
         },
     )
+
+
+class Sharing(Strict):
+    people: dict[str, Literal["see", "change"]] = Field(max_length=200)
+
+
+@router.get("/nodes/{node_id}/sharing", summary="Who a folder is shared with")
+def get_sharing(node_id: str, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    v = _box(request, conn, person.id)
+    _check_space(v, node_id)
+    return {"people": _guard(lambda: files.sharing(v.box, node_id))}
+
+
+@router.put("/nodes/{node_id}/sharing", summary="Share a folder: see, or change too")
+def put_sharing(
+    node_id: str, body: Sharing, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
+    v = _box(request, conn, person.id)
+    _check_space(v, node_id)
+    _guard(lambda: files.share(v.box, node_id, body.people))
+    return {"people": _guard(lambda: files.sharing(v.box, node_id))}
+
+
+class FromMail(Strict):
+    box: str = Field(min_length=1, max_length=100)
+    blob_id: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=255)
+    type: str = Field(default="application/octet-stream", max_length=200)
+    folder: str = Field(min_length=1, max_length=200)
+    on_clash: Literal["ask", "replace", "keep"] = "ask"
+
+
+@router.post("/from-mail", status_code=201, summary="Save an email's attachment to Files")
+def from_mail(body: FromMail, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    v = _box(request, conn, person.id)
+    _check_space(v, body.folder)
+    try:
+        source = mail.box(request.app.state.mail, conn, person.id, body.box)
+    except (JmapError, MailServerDown, NotReady) as exc:
+        raise mailboxes.problem_from(exc) from None
+    saved: dict[str, Any] = _guard(
+        lambda: files.save_from_mail(
+            v.box, source, body.blob_id, body.name, body.type, body.folder, body.on_clash
+        )
+    )
+    return saved

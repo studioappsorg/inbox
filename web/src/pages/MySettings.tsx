@@ -189,6 +189,13 @@ function Phones({ server }: { server: ServerSettings }) {
       <Card title="Settings, if your app asks">
         <ServerTable server={server} />
       </Card>
+      <Card title="Your files on a computer">
+        <p class="muted">Files opens in Finder or File Explorer like any other drive. Add a password for the computer first (Add a phone, then <em>Something else</em>), and sign in with your email address and that password.</p>
+        <ul class="plain-list">
+          <li><strong>Mac:</strong> in Finder, choose Go, then Connect to Server, and type <CopyText text={server.files} /></li>
+          <li><strong>Windows:</strong> in File Explorer, right-click This PC, choose Map network drive, then <em>Connect to a Web site</em>, and type the same address.</li>
+        </ul>
+      </Card>
       {adding && <AddPhone onClose={() => { setAdding(false); reload(); }} />}
     </>
   );
@@ -200,6 +207,8 @@ function ServerTable({ server, password }: { server: ServerSettings; password?: 
     ...(password ? [['Password', password, ''] as [string, string, string]] : []),
     ['Incoming server (IMAP)', server.incoming.host, `port ${server.incoming.port}, ${server.incoming.security}`],
     ['Outgoing server (SMTP)', server.outgoing.host, `port ${server.outgoing.port}, ${server.outgoing.security}`],
+    ['Calendars (CalDAV)', server.calendars, ''],
+    ['Files (WebDAV)', server.files, ''],
   ];
   return (
     <dl class="server-settings">

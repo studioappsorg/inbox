@@ -85,6 +85,11 @@ def server_settings(settings: Settings, address: str) -> dict[str, Any]:
             "port": p.public_submissions,
             "security": "SSL/TLS",
         },
+        # Through Inbox to the mail server (dav.py): files for Finder and Explorer, calendars and
+        # address books for phones' own apps.
+        "files": f"https://{host}/dav/file/{address}/",
+        "calendars": f"https://{host}/dav/cal/{address}/",
+        "contacts": f"https://{host}/dav/card/{address}/",
     }
 
 

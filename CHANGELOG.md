@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.10.0 (18 Dec 2026)
+
+Files everywhere (design §5).
+
+- **Save to Files**: under a message, each attachment has *Save to Files*; choose the folder (yours,
+  a team's, or one shared with you that you may change). A name already there asks *Replace it* or
+  *Keep both*.
+- **Attach from Files**: *🗂 From Files* beside 📎 Attach when writing; tick the files to attach.
+- **Email it**: in a file's pop-up, or *Email* with several files ticked, opens a new message with
+  them attached.
+- **Share a folder**: in your own files, open a folder and press *Share…*. Each person can *see*
+  it, or *change* it too; it shows under their Files with your name. Team files (each shared
+  mailbox's) are shared with its members already.
+- **On a computer**: Files opens in Finder (Go, then Connect to Server) or File Explorer (Map
+  network drive) at `https://mail.<your domain>/dav/file/<your address>/`, signed in with your
+  address and a password made with *Add a phone*. My settings › Phones and apps shows the address,
+  and the calendar address (CalDAV) for phones' own calendar apps. Inbox passes these through to
+  the mail server; it keeps nothing.
+- **Sort** a folder by name, size or when it changed (click the heading).
+- **Drop onto a folder** in the list to upload straight into it.
+- Search still finds files **by name**: the mail server (0.16) doesn't yet look inside files. It
+  comes with the mail server upgrade.
+
 ## 0.9.0 (18 Dec 2026)
 
 Files (design §5).

@@ -7,16 +7,35 @@ import { Badge, Button, EmptyState, Field, Modal, Notice, Select, ServerPages, t
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   api, apiUrl, sizeText, when, who, LABEL_COLOURS,
-  type Folder, type Label, type LabelColour, type MessageDetail, type MessagePage, type MyBox, type Summary,
+  type Attachment, type Folder, type Label, type LabelColour, type MessageDetail, type MessagePage, type MyBox, type Summary,
 } from '../api';
 import { navigate, usePath } from '../router';
 import { useSession } from '../session';
 import { describe, useAction, useLoad } from '../ui';
 import { Compose, type ComposeStart } from './Compose';
 import { InvitationCard } from '../calendar/InvitationCard';
+import { SaveToFiles } from '../files/Save';
 import { Screen, rememberPlace, setUnread } from './Shell';
 
 const ROW = 52;
+const TO_SEND = 'ib_email_files';
+
+/** Files → Email it: the ids wait in this tab's storage while Mail opens. */
+export function emailFiles(ids: string[]): void {
+  try { sessionStorage.setItem(TO_SEND, JSON.stringify(ids)); } catch { /* private mode: nothing to keep */ }
+  navigate('/mail');
+}
+
+function takeFilesToSend(): string[] {
+  try {
+    const raw = sessionStorage.getItem(TO_SEND);
+    sessionStorage.removeItem(TO_SEND);
+    const ids: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 interface Filters { q: string; label: string; unread: boolean; flagged: boolean; attachments: boolean }
 const NO_FILTERS: Filters = { q: '', label: '', unread: false, flagged: false, attachments: false };
@@ -37,6 +56,12 @@ export function MailScreen({ box }: { box: string | null }) {
 
   const all = boxes.state === 'ready' ? boxes.data.data : [];
   const current = all.find((b) => b.id === box) ?? all[0] ?? null;
+  // Email it, from Files: the files wait here until the mail screen is ready to write.
+  useEffect(() => {
+    if (!current) return;
+    const waiting = takeFilesToSend();
+    if (waiting.length) setComposing({ box: current.id, files: waiting });
+  }, [current?.id]);
   const params = new URLSearchParams(location.search);
   const folderParam = params.get('folder');
   const label = current?.labels.find((l) => l.id === params.get('label')) ?? null;
@@ -346,6 +371,7 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
   onCompose: (start: ComposeStart) => void;
 }) {
   const [remote, setRemote] = useState(false);
+  const [saving, setSaving] = useState<Attachment | null>(null);
   const [message, reloadMessage] = useLoad(() => api<MessageDetail>(`/mail/${box.id}/messages/${id}${remote ? '?remote=1' : ''}`), [id, remote]);
   const [busy, error, run] = useAction();
   const at = order.indexOf(id);
@@ -370,6 +396,7 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
   const inJunk = Boolean(m && junkFolder && m.folders.includes(junkFolder.id));
   if (!m && message.state !== 'error') return null;
   return (
+    <>
     <Modal title={m ? m.subject || '(no subject)' : 'Message'} onClose={onClose}>
       <div class="ui-modal__body reader">
         {message.state === 'error' && <Notice tone="error">{message.error}</Notice>}
@@ -426,7 +453,8 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
             {m.attachments.filter((a) => !a.inline).length > 0 && (
               <ul class="attachments">
                 {m.attachments.filter((a) => !a.inline).map((a) => (
-                  <li key={a.url}><a href={a.url} download={a.name}>📎 {a.name}</a> <span class="muted">{sizeText(a.size)}</span></li>
+                  <li key={a.url}><a href={a.url} download={a.name}>📎 {a.name}</a> <span class="muted">{sizeText(a.size)}</span>{' '}
+                    <button type="button" class="link-button" onClick={() => setSaving(a)}>Save to Files</button></li>
                 ))}
               </ul>
             )}
@@ -434,6 +462,8 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
         )}
       </div>
     </Modal>
+    {saving && <SaveToFiles box={box.id} attachment={saving} onClose={() => setSaving(null)} />}
+    </>
   );
 }
 
