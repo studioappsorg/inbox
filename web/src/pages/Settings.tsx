@@ -6,7 +6,7 @@ import {
   StatusDot, Tabs, formatDate,
 } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
-import { api, sizeText, type AllSettings, type DnsRecord, type Export, type Mailbox, type User } from '../api';
+import { api, apiUrl, sizeText, type AllSettings, type DnsRecord, type Export, type Mailbox, type User } from '../api';
 import { HUB, navigate } from '../router';
 import { useSession } from '../session';
 import { describe, useAction, useLoad } from '../ui';
@@ -29,6 +29,7 @@ export function SettingsScreen({ path, address }: { path: string; address: strin
             ...(HUB ? [] : [['/settings/people', 'People', () => <People s={settings.data} />] as [string, string, () => preact.ComponentChildren]]),
             ['/settings/dns', 'DNS', () => <Dns s={settings.data} onSaved={reload} />],
             ['/settings/server', 'Server', () => <Server s={settings.data} />],
+            ...(HUB ? [] : [['/settings/backups', 'Backups', () => <Backups />] as [string, string, () => preact.ComponentChildren]]),
             ['/settings/activity', 'Activity', () => <Activity />],
           ]} />
         )}
@@ -481,6 +482,49 @@ function Server({ s }: { s: AllSettings }) {
       {error && <Notice tone="error">{error}</Notice>}
       {note && !error && <Notice tone="success">{note}</Notice>}
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------- Backups
+
+/** Backups are encrypted; the recovery key opens them on another server (design §8.1). Behind
+ * StudioHub, backups are the hub's, with its own recovery key. */
+function Backups() {
+  const [view, reload] = useLoad(() => api<{ recovery: { waiting: boolean; public: string } }>('/settings/backups'), []);
+  const [downloaded, setDownloaded] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [busy, error, run] = useAction();
+  if (view.state !== 'ready') return view.state === 'error' ? <Notice tone="error">{view.error}</Notice> : null;
+  const r = view.data.recovery;
+  const post = (path: string) => run(async () => { await api(path, 'POST'); setAsking(false); setDownloaded(false); reload(); });
+  return (
+    <Card title="Recovery key">
+      <p class="muted">Inbox backs everything up every day, encrypted, so a backup copied anywhere shows nothing.
+        This server opens its own; the recovery key opens them on another server, if this one is ever lost.</p>
+      {error && <Notice tone="error">{error}</Notice>}
+      {r.waiting ? (
+        <>
+          <Notice tone="warning">Download the recovery key and keep it somewhere safe, away from this server (a password
+            manager is ideal). Without it, backups can't be opened anywhere else.</Notice>
+          <div class="actions">
+            <a class="btn btn--primary" href={apiUrl('/settings/recovery-key')} download onClick={() => setDownloaded(true)}>Download the recovery key</a>
+            <Button disabled={!downloaded} busy={busy} onClick={() => void post('/settings/recovery-key/kept')}>I've kept it safe</Button>
+          </div>
+          <p class="small muted">Once you say it's kept, Inbox forgets it.</p>
+        </>
+      ) : (
+        <>
+          <p>Kept. Its public half: <code class="small">{r.public}</code></p>
+          {asking ? (
+            <Notice tone="warning" action={<>
+              <Button variant="primary" busy={busy} onClick={() => void post('/settings/recovery-key/new')}>Make a new one</Button>
+              <Button onClick={() => setAsking(false)}>Keep this one</Button>
+            </>}>Backups from now on will need the new key. Older ones still need the old key, so keep that too.</Notice>
+          ) : <Button onClick={() => setAsking(true)}>Lost it? Make a new one…</Button>}
+        </>
+      )}
+      <p class="small muted">On another server: <code>inbox restore FILE --key recovery-key.txt</code></p>
+    </Card>
   );
 }
 

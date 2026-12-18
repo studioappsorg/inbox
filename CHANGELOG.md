@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.0 (18 Dec 2026)
+
+Encrypted at rest (design §8.1).
+
+- **Backups are encrypted**: each daily backup is one file, `inbox-<time>.tar.gz.age`, that shows
+  nothing without a key. This server opens its own; the **recovery key** opens them anywhere.
+  Settings > Backups: download it once, keep it somewhere safe (a password manager is ideal), and
+  say so; Inbox then forgets it. Lost it? Make a new one there.
+- **Restoring on a new server**: `inbox restore FILE --key recovery-key.txt`. Older, unencrypted
+  backups still restore.
+- **Every app's data on an encrypted volume**: a new server is set up encrypted by the installer
+  (studio-edge 0.2.1, LUKS2, opened at boot before Docker; `--no-encrypt` to skip). On a server
+  that already has data, `inbox encrypt` moves it across (the apps stop for a few minutes), and
+  `inbox encrypt finish` deletes the old copy once all's well (`inbox encrypt undo` puts it back).
+- Behind StudioHub, backups and their recovery key are StudioHub's (0.22).
+
 ## 0.11.0 (18 Dec 2026)
 
 Together (design §6).

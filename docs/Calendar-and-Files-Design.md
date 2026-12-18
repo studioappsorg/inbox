@@ -226,6 +226,11 @@ layer, and the reason for §8.2.
   to need it; the others get it the same way.
 - **Hosted:** the same, with each account's folder and backups encrypted.
 
+*Built (0.12): studio-edge 0.2.1 `studioapps encrypt` (LUKS2 file volume for /opt/studioapps,
+`studioapps-data.service` before Docker, tested with real LUKS2 in its CI); new installs are
+encrypted by the installers; backups are age-encrypted to the install's key and a recovery key
+(Inbox `sealed.py`, StudioHub `sealed.py` for off-site copies).*
+
 ### 8.2 Per person, for mail: only I can read my mail
 
 The ProtonMail promise, for those who want it. The mail server encrypts every message as it's

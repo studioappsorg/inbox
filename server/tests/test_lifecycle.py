@@ -500,15 +500,46 @@ def test_mailbox_fullness_warnings(owner: Browser, settings, server: MailServer,
     assert any(s.startswith("Your mailbox is") and s.endswith("% full") for s in subjects), subjects
 
 
-def test_backup_stops_the_mail_server_briefly(mail_server: MailServer) -> None:
-    path, stopped = backup.make(mail_server.settings, mail_server)
-    assert stopped < 30 and mail_server.process.running()
+def test_backup_stops_the_mail_server_briefly(mail_server: MailServer, tmp_path: Path) -> None:
     import tarfile
 
-    with tarfile.open(path) as archive:
-        names = archive.getnames()
-    assert "stalwart" in names and any(n.startswith("stalwart/data") for n in names) and "secrets" in names
+    from studioapps.inbox import sealed
+
+    settings = mail_server.settings
+    path, stopped = backup.make(settings, mail_server)
+    assert stopped < 30 and mail_server.process.running()
+    # It's encrypted: nothing in it can be read without a key.
+    assert path.name.endswith(".tar.gz.age") and oct(path.stat().st_mode)[-3:] == "600"
+    with pytest.raises(tarfile.ReadError):
+        tarfile.open(path).close()
+    # This server opens it with its own backup key; the recovery key opens it anywhere.
+    for key in (None, tmp_path / "recovery-key.txt"):
+        if key is not None:
+            key.write_text(sealed.recovery_text(settings) or "")
+        plain = sealed.open_file(settings, path, key)
+        with tarfile.open(plain) as archive:
+            names = archive.getnames()
+        plain.unlink()
+        assert (
+            "stalwart" in names and any(n.startswith("stalwart/data") for n in names) and "secrets" in names
+        )
+        assert not any(n.startswith("backup-keys") for n in names)
+    other = tmp_path / "other.txt"
+    other.write_text("AGE-SECRET-KEY-1WSVXC7ZTF2R0LS2ZRSEZU59LPGMGR66ZYPX5JVR55TL0MSRWUCFSY6LDG2\n")
+    with pytest.raises(sealed.SealedError):
+        sealed.open_file(settings, path, other)
     assert mail_server.status()["answering"]
+
+
+def test_the_backups_recovery_key(owner: Browser) -> None:
+    shown = owner.get("/settings/backups").json()["recovery"]
+    assert shown["waiting"] and shown["public"].startswith("age1")
+    got = owner.client.get("/api/v1/settings/recovery-key")
+    assert got.status_code == 200 and shown["public"] in got.text and "AGE-SECRET-KEY-" in got.text
+    assert owner.post("/settings/recovery-key/kept").json()["recovery"]["waiting"] is False
+    assert owner.client.get("/api/v1/settings/recovery-key").status_code == 410
+    fresh = owner.post("/settings/recovery-key/new").json()["recovery"]
+    assert fresh["waiting"] and fresh["public"] != shown["public"]
 
 
 # A 1-pixel PNG, as the editor sends a picture pasted or added: in the text, as data:.
