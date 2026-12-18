@@ -50,7 +50,7 @@ def _listener(
         "bind": as_set([f"{host}:{port}"]),
         "protocol": protocol,
         "useTls": True,
-        "tlsImplicit": implicit,
+        "implicitTls": implicit,
     }
 
 
@@ -160,7 +160,7 @@ def set_upload_limit(jmap: Jmap, size: int) -> None:
         "maxUploadSize": size, "uploadQuota": max(4 * size, 200_000_000),
     }}})  # fmt: skip
     _one(jmap, "x:FileStorage/set", {"update": {"singleton": {"maxSize": size}}})
-    _one(jmap, "x:WebDav/set", {"update": {"singleton": {"requestMaxSize": size + 1_000_000}}})
+    _one(jmap, "x:WebDav/set", {"update": {"singleton": {"maxRequestSize": size + 1_000_000}}})
     reload(jmap)
 
 
@@ -169,9 +169,9 @@ def _align_upload_limit(jmap: Jmap) -> None:
     whatever uploads are set to."""
     size = upload_limit(jmap)
     store = _one(jmap, "x:FileStorage/get", {"ids": ["singleton"], "properties": ["maxSize"]})["list"]
-    dav = _one(jmap, "x:WebDav/get", {"ids": ["singleton"], "properties": ["requestMaxSize"]})["list"]
+    dav = _one(jmap, "x:WebDav/get", {"ids": ["singleton"], "properties": ["maxRequestSize"]})["list"]
     if (store and store[0].get("maxSize") != size) or (
-        dav and dav[0].get("requestMaxSize") != size + 1_000_000
+        dav and dav[0].get("maxRequestSize") != size + 1_000_000
     ):
         set_upload_limit(jmap, size)
 
@@ -187,8 +187,17 @@ def configure_server(settings: Settings, jmap: Jmap) -> bool:
     if system.get("defaultHostname") != host:
         _one(jmap, "x:SystemSettings/set", {"update": {"singleton": {"defaultHostname": host}}})
     _align_upload_limit(jmap)
+    _allow_sharing(jmap)
     reload(jmap)
     return restart
+
+
+def _allow_sharing(jmap: Jmap) -> None:
+    """People pick who to share a folder or calendar with from the server's list of mailboxes,
+    which Stalwart 1.x keeps to itself unless told otherwise (0.16 always showed it)."""
+    found = _one(jmap, "x:Sharing/get", {"ids": ["singleton"]})["list"]
+    if found and not found[0].get("allowDirectoryQueries"):
+        _one(jmap, "x:Sharing/set", {"update": {"singleton": {"allowDirectoryQueries": True}}})
 
 
 # ---------------------------------------------------------------------------- certificates
@@ -326,7 +335,7 @@ def set_quota(jmap: Jmap, account_id: str, quota: Quota) -> None:
 
 
 def set_aliases(jmap: Jmap, account_id: str, domain_id: str, locals_: Iterable[str]) -> None:
-    aliases = [{"name": name, "domainId": domain_id, "enabled": True} for name in locals_]
+    aliases = [{"name": name, "domainId": domain_id, "enable": True} for name in locals_]
     update_account(jmap, account_id, {"aliases": as_list(aliases)})
 
 
@@ -372,6 +381,13 @@ def route_name(key: str) -> str:
     return "relay-" + re.sub(r"[^a-z0-9-]", "-", key.lower())[:40]
 
 
+def _relay_auth(relay: Relay) -> dict[str, Any]:
+    if not (relay.username and relay.password):
+        return {"@type": "None"}
+    secret = {"@type": "Value", "secret": relay.password}
+    return {"@type": "Basic", "username": relay.username, "secret": secret}
+
+
 def set_relay(jmap: Jmap, key: str, relay: Relay | None) -> None:
     """The route for one account's (or the install's) outgoing mail, made, changed or removed."""
     name = route_name(key)
@@ -382,13 +398,12 @@ def set_relay(jmap: Jmap, key: str, relay: Relay | None) -> None:
             _one(jmap, "x:MtaRoute/set", {"destroy": [have["id"]]})
         return
     body: dict[str, Any] = {
-        "address": relay.host,
+        "host": relay.host,
         "port": relay.port,
         "protocol": "smtp",
         "implicitTls": relay.security == "tls",
         "allowInvalidCerts": False,
-        "authUsername": relay.username or None,
-        "authSecret": {"@type": "Value", "secret": relay.password} if relay.password else {"@type": "None"},
+        "auth": _relay_auth(relay),
     }
     if have:
         answer = _one(jmap, "x:MtaRoute/set", {"update": {have["id"]: body}})

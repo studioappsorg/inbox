@@ -80,13 +80,13 @@ def web() -> None:
 
 
 # The mail server Inbox runs beside it, as in the Docker image: the same version, checked.
-STALWART_VERSION = "0.16.27"
+STALWART_VERSION = "1.3.1"
 STALWART_BUILDS = {
-    ("darwin", "arm64"): ("aarch64-apple-darwin.tar.gz", "08d47f26619b7a251b1d364bb639eff705bff24f916531a1ebdb1ba23d2e475a"),
-    ("darwin", "x86_64"): ("x86_64-apple-darwin.tar.gz", "5b55fceea663ab5a3d08bf580bd5328a8c7ea8cf83623d7b4758d3f43c5b45a2"),
-    ("linux", "x86_64"): ("x86_64-unknown-linux-gnu.tar.gz", "3d4548053e7130cdc6288134e28aecc5004f22549cc52a1dbda0ca48ff0b301a"),
-    ("linux", "aarch64"): ("aarch64-unknown-linux-gnu.tar.gz", "215301c8449e3bf8efd4c39cd557dc65dc37ec5bedab47f15c22ef24631100d7"),
-    ("win32", "amd64"): ("x86_64-pc-windows-msvc.zip", "481cb39ca977c3f61bb11d1f1cfee936f8b690454327df5cd2dfe2503a384625"),
+    ("darwin", "arm64"): ("aarch64-apple-darwin.tar.gz", "0550e67927f26954cb44934c402a73ed2de0ebaac8b1cfce80bd64ef19ced249"),
+    ("darwin", "x86_64"): ("x86_64-apple-darwin.tar.gz", "44293b4fcbf82c45be8dbd0364332e28b1c15152f6e910d677ae65b6bdc7ced0"),
+    ("linux", "x86_64"): ("x86_64-unknown-linux-gnu.tar.gz", "9a6cfd249d047ba7e0a13c9b12590beac29a44d1ae286aaf9e08ac8d4df69bb7"),
+    ("linux", "aarch64"): ("aarch64-unknown-linux-gnu.tar.gz", "8a99f0144a381580b3e613147dbf935d6f094aed515b4a6eff66c49d5c22f677"),
+    ("win32", "amd64"): ("x86_64-pc-windows-msvc.zip", "f924b2039e4c6af133bf50d50a2a14a7eb9f49517ba2375c0e187b12b4efd6fa"),
 }
 STALWART = ROOT / "stalwart-bin" / ("stalwart.exe" if WINDOWS else "stalwart")
 

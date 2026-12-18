@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import subprocess
 import threading
 from typing import Any
 
@@ -18,6 +19,7 @@ from .config import Settings, account
 from .db import connect, transaction
 from .repositories import settings as stored
 from .stalwart import admin as server_admin
+from .stalwart import upgrade
 from .stalwart.client import Jmap, JmapError, Login, MailServerDown
 from .stalwart.process import StalwartProcess, wait_until_ready
 
@@ -37,12 +39,26 @@ class MailServer:
         self._lock = threading.Lock()
         self.configured = False
         self.last_error = ""
+        self.upgrading = False
 
     # ------------------------------------------------------------------ start
 
     def start(self, *, wait: bool = True) -> None:
         """Start (when managed) and configure the server. Problems are logged and kept in
         `last_error` for the Owner's status page rather than stopping Inbox from starting."""
+        if self.process.managed:
+            upgrade.mark_new(self.settings)
+            if upgrade.needed(self.settings):
+                self.upgrading = True
+                try:
+                    upgrade.run(self.settings)
+                except (upgrade.UpgradeProblem, OSError, subprocess.SubprocessError) as exc:
+                    # Never start the new mail server on data it can't read: stay stopped, say why.
+                    self.last_error = f"Upgrading the mail server's data failed: {exc}"
+                    log.error(self.last_error)
+                    return
+                finally:
+                    self.upgrading = False
         try:
             self.process.first_run(lambda: server_admin.start_settings(self.settings, self.admin()))
         except (RuntimeError, JmapError, MailServerDown) as exc:
@@ -62,6 +78,7 @@ class MailServer:
                 log.info("Mail server listeners changed; restarting it")
                 self.process.restart()
             self.apply_routing()
+            self._after_upgrade()
             self.configured = True
             self.last_error = ""
         except (JmapError, MailServerDown) as exc:
@@ -69,6 +86,33 @@ class MailServer:
             log.error(self.last_error)
             return False
         return True
+
+    def _after_upgrade(self) -> None:
+        """The first start after the data moved to a new Stalwart: encryption settings put back
+        as Inbox sets them, for every account."""
+        flag = upgrade.paths(self.settings).reapply
+        if not flag.exists():
+            return
+        from . import privacy  # privacy needs mail, which needs this module
+
+        done = 0
+        for conn in self._databases():
+            try:
+                done += privacy.reapply(conn, self.admin())
+            finally:
+                conn.close()
+        flag.unlink(missing_ok=True)
+        log.info("Encryption settings put back for %d mailbox(es) after the upgrade", done)
+
+    def _databases(self) -> list[sqlite3.Connection]:
+        if self.settings.hub:
+            out = []
+            for name in self.settings.hub_accounts():
+                with account(name):
+                    if self.settings.database_path.exists():
+                        out.append(connect(self.settings.database_path))
+            return out
+        return [connect(self.settings.database_path)] if self.settings.database_path.exists() else []
 
     def stop(self) -> None:
         self.process.stop()
@@ -166,6 +210,7 @@ class MailServer:
             "running": self.process.running() if self.process.managed else None,
             "restarts": self.process.restarts,
             "configured": self.configured,
+            "upgrading": self.upgrading,
             "problem": self.last_error,
             "hostname": self.settings.mail_hostname,
             "queue": None,

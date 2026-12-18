@@ -1,4 +1,5 @@
-"""Command line: `inbox serve | migrate | backup | restore | reset-password | mail-log`."""
+"""Command line: `inbox serve | migrate | backup | restore | reset-password | mail-log |
+upgrade-mail-server`."""
 
 from __future__ import annotations
 
@@ -141,6 +142,38 @@ def _mail_log(args: argparse.Namespace) -> int:
     return 0
 
 
+def _upgrade_mail_server(args: argparse.Namespace) -> int:
+    """Inbox does this itself when it starts; this is for doing it by hand (Inbox stopped), seeing
+    where it stands, or deleting the old copy once the new one works."""
+    from .stalwart import upgrade
+
+    settings = Settings.from_env()
+    p = upgrade.paths(settings)
+    if args.remove_old:
+        print("Old copy deleted." if upgrade.remove_old(settings) else "There's no old copy to delete.")
+        return 0
+    if not upgrade.needed(settings):
+        kept = sorted(p.folder.glob(p.old.name + "*"))
+        print("The mail server's data is in the new layout (Stalwart 1.x); nothing to do.")
+        if kept:
+            print(f"The copy from before the upgrade is kept in {kept[-1]}.")
+            print("Once mail works, delete it: inbox upgrade-mail-server --remove-old")
+        return 0
+    need, free = upgrade.room(settings)
+    print(
+        "The mail server's data needs moving to Stalwart 1.x "
+        f"({need // 1_000_000} MB needed, {free // 1_000_000} MB free)."
+    )
+    if args.check:
+        return 0
+    try:
+        upgrade.run(settings, say=print)
+    except upgrade.UpgradeProblem as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="inbox", description="Inbox server")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -174,6 +207,14 @@ def main(argv: list[str] | None = None) -> int:
     mail_log = commands.add_parser("mail-log", help="The end of the mail server's log")
     mail_log.add_argument("--lines", type=int, default=200)
     mail_log.set_defaults(run=_mail_log)
+
+    up = commands.add_parser(
+        "upgrade-mail-server",
+        help="Move the mail server's data to Stalwart 1.x (Inbox does this when it starts)",
+    )
+    up.add_argument("--check", action="store_true", help="Only say whether it's needed")
+    up.add_argument("--remove-old", action="store_true", help="Delete the copy kept from before the upgrade")
+    up.set_defaults(run=_upgrade_mail_server)
 
     args = parser.parse_args(argv)
     name = getattr(args, "account", "")

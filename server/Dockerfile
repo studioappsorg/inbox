@@ -14,13 +14,13 @@ RUN npm run build
 
 # 2. Stalwart, unmodified, from its own release (AGPL-3.0; licence and source address kept below)
 FROM debian:bookworm-slim AS stalwart
-ARG STALWART_VERSION=0.16.27
+ARG STALWART_VERSION=1.3.1
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
     case "${TARGETARCH:-amd64}" in \
-      amd64) arch=x86_64; sum=3d4548053e7130cdc6288134e28aecc5004f22549cc52a1dbda0ca48ff0b301a ;; \
-      arm64) arch=aarch64; sum=215301c8449e3bf8efd4c39cd557dc65dc37ec5bedab47f15c22ef24631100d7 ;; \
+      amd64) arch=x86_64; sum=9a6cfd249d047ba7e0a13c9b12590beac29a44d1ae286aaf9e08ac8d4df69bb7 ;; \
+      arm64) arch=aarch64; sum=8a99f0144a381580b3e613147dbf935d6f094aed515b4a6eff66c49d5c22f677 ;; \
       *) echo "No Stalwart build for ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     curl -fsSL -o /tmp/stalwart.tgz "https://github.com/stalwartlabs/stalwart/releases/download/v${STALWART_VERSION}/stalwart-${arch}-unknown-linux-gnu.tar.gz"; \
@@ -32,6 +32,27 @@ RUN set -eu; \
       || curl -fsSL -o /licence/LICENSE "https://raw.githubusercontent.com/stalwartlabs/stalwart/v${STALWART_VERSION}/LICENSE"; \
     printf 'Stalwart %s, unmodified.\nSource: https://github.com/stalwartlabs/stalwart/tree/v%s\n' \
       "${STALWART_VERSION}" "${STALWART_VERSION}" > /licence/SOURCE
+
+# 2b. stalwart-migrate, unmodified (AGPL-3.0): moves a Stalwart 0.16 store to 1.x, once, when an
+#     install from before Inbox 0.15 first starts (studioapps/inbox/stalwart/upgrade.py)
+FROM debian:bookworm-slim AS migrate
+ARG MIGRATE_VERSION=1.1.0
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) arch=x86_64; sum=27418dfa23e293d63f6f96adb1ee933fef09e6331e46f47545aa696f12b8f622 ;; \
+      arm64) arch=aarch64; sum=136b99fd2b0ccc38ebda8a88e7827d5ac14ba54f38eceb76f5846020dc0b9288 ;; \
+      *) echo "No stalwart-migrate build for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    name="stalwart-migrate-${arch}-unknown-linux-gnu"; \
+    curl -fsSL -o /tmp/m.tar.xz "https://github.com/stalwartlabs/stalwart-migrate/releases/download/v${MIGRATE_VERSION}/${name}.tar.xz"; \
+    echo "${sum}  /tmp/m.tar.xz" | sha256sum -c -; \
+    tar -xJf /tmp/m.tar.xz -C /tmp; \
+    install -m 0755 "/tmp/${name}/stalwart-migrate" /usr/local/bin/stalwart-migrate; \
+    mkdir -p /licence; cp "/tmp/${name}/LICENSES/AGPL-3.0-only.txt" /licence/LICENSE; \
+    printf 'stalwart-migrate %s, unmodified.\nSource: https://github.com/stalwartlabs/stalwart-migrate/tree/v%s\n' \
+      "${MIGRATE_VERSION}" "${MIGRATE_VERSION}" > /licence/SOURCE
 
 # 3. The Inbox server, serving the API and the web app, and running Stalwart
 FROM python:3.12-slim
@@ -52,6 +73,8 @@ RUN pip install --no-cache-dir ./server && mkdir -p /data && chown inbox /data
 COPY --from=web /web/dist ./web
 COPY --from=stalwart /usr/local/bin/stalwart /usr/local/bin/stalwart
 COPY --from=stalwart /licence /usr/share/doc/stalwart
+COPY --from=migrate /usr/local/bin/stalwart-migrate /usr/local/bin/stalwart-migrate
+COPY --from=migrate /licence /usr/share/doc/stalwart-migrate
 
 USER inbox
 VOLUME ["/data"]

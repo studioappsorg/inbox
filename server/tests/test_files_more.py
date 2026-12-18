@@ -132,7 +132,7 @@ def test_the_owner_sets_the_biggest_file(owner: Browser, domain: str) -> None:
     assert changed.status_code == 200 and changed.json()["max_file_mb"] == 2
     assert owner.get("/files/spaces").json()["max_upload"] == 2_000_000
     dav = jmap.one("x:WebDav/get", {"ids": ["singleton"]}, ADMIN_USING)["list"][0]
-    assert dav["requestMaxSize"] == 3_000_000
+    assert dav["maxRequestSize"] == 3_000_000
 
     def up_sized(n: int, name: str):
         return owner.client.post(

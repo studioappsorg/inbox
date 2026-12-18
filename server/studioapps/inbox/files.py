@@ -37,7 +37,7 @@ RESERVED = {
     *(f"COM{i}" for i in range(10)),
     *(f"LPT{i}" for i in range(10)),
 }
-PROPERTIES = ["id", "parentId", "nodeType", "name", "size", "type", "modified", "blobId", "myRights"]
+PROPERTIES = ["id", "parentId", "@type", "name", "size", "mediaType", "modified", "blobId", "myRights"]
 MAX_ZIP_BYTES = 1_000_000_000
 
 
@@ -105,7 +105,7 @@ def spaces(b: Box, names: dict[str, str], teams: frozenset[str]) -> list[dict[st
 
 def storage(b: Box) -> dict[str, int] | None:
     """How much of the mailbox's allowance mail and files take together."""
-    got = b.jmap.one("Quota/get", {"accountId": b.account}, (CORE, QUOTA))
+    got = b.jmap.one("Quota/get", {"accountId": b.account}, (CORE, QUOTA, FILENODE))
     for q in got.get("list") or []:
         if q.get("scope") == "account" and q.get("resourceType") == "octets":
             return {"used": int(q.get("used") or 0), "limit": int(q.get("hardLimit") or 0)}
@@ -164,14 +164,14 @@ def _node(b: Box, space: str, item: str, properties: list[str] | None = None) ->
 
 def public(space: str, n: dict[str, Any]) -> dict[str, Any]:
     rights = n.get("myRights") or {}
-    folder = n.get("nodeType") == "directory"
+    folder = n.get("@type") == "Directory"
     return {
         "id": join(space, n["id"]),
         "parent": join(space, n.get("parentId")),
         "name": n.get("name") or "",
         "folder": folder,
         "size": None if folder else int(n.get("size") or 0),
-        "type": None if folder else (n.get("type") or "application/octet-stream"),
+        "type": None if folder else (n.get("mediaType") or "application/octet-stream"),
         "modified": n.get("modified"),
         "can_change": bool(rights.get("mayRename", True)) and bool(rights.get("mayDelete", True)),
     }
@@ -179,8 +179,8 @@ def public(space: str, n: dict[str, Any]) -> dict[str, Any]:
 
 def tree(b: Box, space: str) -> list[dict[str, Any]]:
     """Every folder in a space, for the tree on the left."""
-    found = _all(b, space, properties=["id", "parentId", "nodeType", "name"])
-    folders = [n for n in found if n.get("nodeType") == "directory"]
+    found = _all(b, space, properties=["id", "parentId", "@type", "name"])
+    folders = [n for n in found if n.get("@type") == "Directory"]
     return sorted(
         (
             {
@@ -200,8 +200,8 @@ def path_of(b: Box, space: str, item: str | None) -> list[dict[str, str]]:
     seen = set()
     while item and item not in seen:
         seen.add(item)
-        n = _node(b, space, item, ["id", "parentId", "name", "nodeType"])
-        if n.get("nodeType") != "directory":
+        n = _node(b, space, item, ["id", "parentId", "name", "@type"])
+        if n.get("@type") != "Directory":
             raise FilesProblem("That's a file, not a folder")
         out.append({"id": join(space, n["id"]), "name": n.get("name") or ""})
         item = n.get("parentId")
@@ -209,7 +209,7 @@ def path_of(b: Box, space: str, item: str | None) -> list[dict[str, str]]:
 
 
 def _order(n: dict[str, Any], sort: str) -> tuple[Any, ...]:
-    folder = n.get("nodeType") == "directory"
+    folder = n.get("@type") == "Directory"
     name = str(n.get("name") or "").lower()
     if sort == "size":
         return (not folder, -(n.get("size") or 0), name)
@@ -230,9 +230,9 @@ def listing(
         children = [n for n in _all(b, space) if not n.get("parentId")]
     children.sort(key=lambda n: _order(n, sort))
     if sort == "modified":
-        folders = [n for n in children if n.get("nodeType") == "directory"]
+        folders = [n for n in children if n.get("@type") == "Directory"]
         files = sorted(
-            (n for n in children if n.get("nodeType") != "directory"),
+            (n for n in children if n.get("@type") != "Directory"),
             key=lambda n: str(n.get("modified") or ""),
             reverse=True,
         )
@@ -246,14 +246,17 @@ def listing(
 
 
 def search(b: Box, space: str, words: str, limit: int = 200) -> list[dict[str, Any]]:
-    """Files and folders whose name has all these words, anywhere in the space, with where they are."""
+    """Files and folders whose name has all these words, and files with the words inside them
+    (PDF, Office, text: the mail server reads them as they arrive), anywhere in the space, with
+    where they are."""
     wanted = [w for w in words.lower().split() if w]
     nodes = _all(b, space)
     by_id = {n["id"]: n for n in nodes}
+    inside = _inside(b, space, words) if wanted else set()
     out = []
     for n in nodes:
         name = str(n.get("name") or "").lower()
-        if wanted and all(w in name for w in wanted):
+        if wanted and (all(w in name for w in wanted) or n["id"] in inside):
             where, parent, hops = [], n.get("parentId"), 0
             while parent and parent in by_id and hops < 50:
                 where.append(by_id[parent].get("name") or "")
@@ -263,6 +266,17 @@ def search(b: Box, space: str, words: str, limit: int = 200) -> list[dict[str, A
             out.append(item)
     out.sort(key=lambda n: (not n["folder"], n["name"].lower()))
     return out[:limit]
+
+
+def _inside(b: Box, space: str, words: str) -> set[str]:
+    """Ids of the files with these words in them; none if the server doesn't search inside files."""
+    try:
+        got = b.jmap.one(
+            "FileNode/query", {"accountId": space, "filter": {"body": words}, "limit": 1000}, USING
+        )
+    except JmapError:
+        return set()
+    return {str(i) for i in got.get("ids") or []}
 
 
 # ---------------------------------------------------------------------------- changing
@@ -294,7 +308,8 @@ def _set(b: Box, space: str, args: dict[str, Any], key: str, action: str = "crea
 
 def create_folder(b: Box, parent_id: str, name: str) -> str:
     space, parent = split(parent_id)
-    made = _set(b, space, {"create": {"d": {"name": clean_name(name), "parentId": parent}}}, "d")
+    folder = {"@type": "Directory", "name": clean_name(name), "parentId": parent}
+    made = _set(b, space, {"create": {"d": folder}}, "d")
     return join(space, made["id"])
 
 
@@ -308,7 +323,8 @@ def ensure_folders(b: Box, parent_id: str, parts: list[str]) -> str:
         if existing:
             parent = existing
             continue
-        parent = _set(b, space, {"create": {"d": {"name": name, "parentId": parent}}}, "d")["id"]
+        folder = {"@type": "Directory", "name": name, "parentId": parent}
+        parent = _set(b, space, {"create": {"d": folder}}, "d")["id"]
     return join(space, parent)
 
 
@@ -344,32 +360,33 @@ def upload(
     except JmapError as exc:
         raise FilesProblem(exc.description or "The mail server didn't take that file") from None
     node = {
+        "@type": "File",
         "name": name,
         "parentId": parent,
         "blobId": blob,
-        "type": content_type or "application/octet-stream",
+        "mediaType": content_type or "application/octet-stream",
     }
     try:
         made = _set(b, space, {"create": {"f": node}}, "f")
-        return public(space, {**node, "id": made["id"], "nodeType": "file", "size": length})
+        return public(space, {**node, "id": made["id"], "@type": "File", "size": length})
     except Clash as clash:
         if on_clash == "ask":
             raise
         existing = split(clash.existing)[1]
         if on_clash == "replace":
-            if _node(b, space, str(existing), ["nodeType"]).get("nodeType") == "directory":
+            if _node(b, space, str(existing), ["@type"]).get("@type") == "Directory":
                 raise FilesProblem(f"There's a folder called {name} there already") from None
             _set(
                 b,
                 space,
-                {"update": {existing: {"blobId": blob, "type": node["type"]}}},
+                {"update": {existing: {"blobId": blob, "mediaType": node["mediaType"]}}},
                 str(existing),
                 "updated",
             )
-            return public(space, {**node, "id": existing, "nodeType": "file", "size": length})
+            return public(space, {**node, "id": existing, "@type": "File", "size": length})
         node["name"] = _free_name(set(_children_named(b, space, parent)), name)
         made = _set(b, space, {"create": {"f": node}}, "f")
-        return public(space, {**node, "id": made["id"], "nodeType": "file", "size": length})
+        return public(space, {**node, "id": made["id"], "@type": "File", "size": length})
 
 
 def rename(b: Box, node_id: str, name: str) -> None:
@@ -435,12 +452,12 @@ def download(b: Box, node_id: str) -> tuple[str, str, bytes]:
     if not item:
         raise FilesProblem("That's a whole space: download it as a zip")
     n = _node(b, space, item)
-    if n.get("nodeType") == "directory" or not n.get("blobId"):
+    if n.get("@type") == "Directory" or not n.get("blobId"):
         raise FilesProblem("That's a folder: download it as a zip")
     name = str(n.get("name") or "file")
     return (
         name,
-        str(n.get("type") or "application/octet-stream"),
+        str(n.get("mediaType") or "application/octet-stream"),
         b.jmap.download(space, str(n["blobId"]), name),
     )
 
@@ -451,11 +468,11 @@ def open_file(b: Box, node_id: str) -> tuple[str, str, int, Any]:
     if not item:
         raise FilesProblem("That's a whole space: download it as a zip")
     n = _node(b, space, item)
-    if n.get("nodeType") == "directory" or not n.get("blobId"):
+    if n.get("@type") == "Directory" or not n.get("blobId"):
         raise FilesProblem("That's a folder: download it as a zip")
     name = str(n.get("name") or "file")
     stream = b.jmap.open_download(space, str(n["blobId"]), name)
-    return name, str(n.get("type") or "application/octet-stream"), int(n.get("size") or 0), stream
+    return name, str(n.get("mediaType") or "application/octet-stream"), int(n.get("size") or 0), stream
 
 
 def _walk(
@@ -463,7 +480,7 @@ def _walk(
 ) -> Iterator[tuple[str, dict[str, Any]]]:
     n = nodes[item]
     path = f"{prefix}{n.get('name') or 'file'}"
-    if n.get("nodeType") == "directory":
+    if n.get("@type") == "Directory":
         yield path + "/", n
         for child in children.get(item, []):
             yield from _walk(nodes, children, child, path + "/")

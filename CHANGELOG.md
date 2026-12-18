@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.15.0 (19 Dec 2026)
+
+The mail server is now Stalwart 1.3.1 (it was 0.16.27).
+
+- **Search inside files.** Searching Files finds the words inside documents too (PDF, Word and
+  other Office files, OpenDocument, EPUB, RTF and text), not just in names. The mail server reads
+  each file a moment after it arrives.
+- **Upgrading moves the mail server's data by itself.** Stalwart 1.x keeps its data in a new
+  layout, so the first time Inbox 0.15 starts on an install from before, it uses Stalwart's own
+  tool (stalwart-migrate 1.1.0, bundled) to copy everything (mail, calendars, contacts, files,
+  settings) into the new layout and check the copy, with the mail server stopped for that time
+  (half a minute on a small install; mail sent meanwhile is retried by the sending server). It
+  needs free disk space for a second copy of the mail, and says so if there isn't any.
+- The old data is kept, untouched, beside the new (`data-0.16`). To go back, put it back as `data`
+  and run Inbox 0.14. Once mail works, `inbox upgrade-mail-server --remove-old` frees the space;
+  `inbox upgrade-mail-server` alone says where things stand.
+- Mailboxes where *only I can read my mail* is on stay encrypted; Inbox puts their settings back
+  exactly as before on the first start.
+- Phones' calendar, contacts and Files apps fetch everything once more after the upgrade.
+- A backup made before 0.15 still restores: its data is moved to the new layout on the next start.
+- Sharing and inviting still list everyone with a mailbox here: Stalwart 1.x hides that list
+  unless asked, so Inbox asks.
+
 ## 0.14.0 (19 Dec 2026)
 
 - **Settings > Files: the biggest file.** The owner chooses the largest single file anyone can
@@ -88,7 +111,7 @@ Files everywhere (design §5).
 - **Sort** a folder by name, size or when it changed (click the heading).
 - **Drop onto a folder** in the list to upload straight into it.
 - Search still finds files **by name**: the mail server (0.16) doesn't yet look inside files. It
-  comes with the mail server upgrade.
+  comes with the mail server upgrade (0.15).
 
 ## 0.9.0 (18 Dec 2026)
 
