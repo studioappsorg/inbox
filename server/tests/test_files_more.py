@@ -6,7 +6,7 @@ import base64
 
 import pytest
 
-from .conftest import Browser, my_box, sign_in
+from .conftest import OWNER, Browser, my_box, sign_in
 from .test_lifecycle import add_person
 
 pytestmark = pytest.mark.stalwart
@@ -103,3 +103,49 @@ def test_webdav_with_an_app_password(owner: Browser, domain: str) -> None:
         owner.client.request("PROPFIND", f"/dav/file/{address}/", headers={"Depth": "1"}).status_code == 401
     )
     assert owner.client.get("/.well-known/caldav", follow_redirects=False).headers["location"] == "/dav/cal/"
+
+
+def test_the_owner_sets_the_biggest_file(owner: Browser, domain: str) -> None:
+    from studioapps.inbox.stalwart.client import ADMIN_USING
+
+    shown = owner.get("/settings/files").json()
+    assert shown["max_file_mb"] == 50 and shown["can_change"] is True
+    # The mail server's own limits are one: uploads, the file store (25 MiB to start) and WebDAV.
+    jmap = owner.client.app.state.mail.admin()
+    store = jmap.one("x:FileStorage/get", {"ids": ["singleton"]}, ADMIN_USING)["list"][0]
+    assert store["maxSize"] == 50_000_000
+    top = owner.get("/files/spaces").json()["data"][0]["id"] + "."
+
+    # 30 MB went over the file store's old 25 MiB; it streams through now.
+    big = bytes(range(256)) * (30_000_000 // 256)
+    up = owner.client.post(
+        "/api/v1/files/upload", data={"folder": top},
+        files={"file": ("video.bin", big, "application/octet-stream")}, headers={"X-CSRF-Token": owner.csrf},
+    )  # fmt: skip
+    assert up.status_code == 201, up.text
+    down = owner.client.get(f"/api/v1/files/download/{up.json()['id']}")
+    assert down.status_code == 200 and down.content == big and down.headers["content-length"] == str(len(big))
+
+    # Down to 2 MB: 3 MB is refused, with the limit said plainly; 1.5 MB is fine.
+    assert owner.put("/settings/files", {"max_file_mb": 0}).status_code == 422
+    changed = owner.put("/settings/files", {"max_file_mb": 2})
+    assert changed.status_code == 200 and changed.json()["max_file_mb"] == 2
+    assert owner.get("/files/spaces").json()["max_upload"] == 2_000_000
+    dav = jmap.one("x:WebDav/get", {"ids": ["singleton"]}, ADMIN_USING)["list"][0]
+    assert dav["requestMaxSize"] == 3_000_000
+
+    def up_sized(n: int, name: str):
+        return owner.client.post(
+            "/api/v1/files/upload", data={"folder": top},
+            files={"file": (name, b"x" * n, "application/octet-stream")}, headers={"X-CSRF-Token": owner.csrf},
+        )  # fmt: skip
+
+    too_big = up_sized(3_000_000, "three.bin")
+    assert too_big.status_code == 413 and "2 MB" in too_big.text
+    assert up_sized(1_500_000, "small.bin").status_code == 201
+    # Only the owner.
+    add_person(owner, "Sam Smith")
+    sam = sign_in(owner.client, f"sam@{domain}", PW)
+    assert sam.put("/settings/files", {"max_file_mb": 900}).status_code == 403
+    owner = sign_in(owner.client, OWNER["email"], OWNER["password"])
+    assert owner.put("/settings/files", {"max_file_mb": 50}).json()["max_file_mb"] == 50

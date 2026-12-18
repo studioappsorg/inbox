@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from .. import dns, mailboxes
 from ..db import transaction
@@ -266,3 +267,54 @@ def recovery_new(conn: Db, settings: AppSettings, _: OwnerPrincipal) -> dict[str
     with transaction(conn):
         stored.event(conn, "backups.recovery_key", "A new recovery key was made")
     return {"recovery": sealed.recovery(settings)}
+
+
+# ---------------------------------------------------------------------------- the biggest file
+
+
+class FileLimit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_file_mb: Annotated[int, Field(ge=1, le=5000)]
+
+
+def _file_limit_view(request: Request, settings: AppSettings) -> dict[str, Any]:
+    jmap = request.app.state.mail.admin()
+    try:
+        size = server_admin.upload_limit(jmap)
+    except (JmapError, MailServerDown) as exc:
+        raise mailboxes.problem_from(exc) from None
+    hosted = "{account}" in settings.base_url
+    return {
+        "max_file_mb": size // 1_000_000,
+        "can_change": not hosted,
+        "why_not": "The mail server is shared by every business here, so its limit is set for all of them."
+        if hosted
+        else None,
+        "min_mb": server_admin.UPLOAD_MIN // 1_000_000,
+        "max_mb": server_admin.UPLOAD_MAX // 1_000_000,
+    }
+
+
+@router.get("/files", summary="The biggest file that can be uploaded")
+def file_limit(request: Request, settings: AppSettings, _: OwnerPrincipal) -> dict[str, Any]:
+    return _file_limit_view(request, settings)
+
+
+@router.put("/files", summary="Change the biggest file that can be uploaded")
+def set_file_limit(
+    body: FileLimit, request: Request, conn: Db, settings: AppSettings, _: OwnerPrincipal
+) -> dict[str, Any]:
+    """One limit for the whole server: Files, Save to Files, and Finder or Explorer (WebDAV)."""
+    if "{account}" in settings.base_url:
+        raise ProblemError(403, "shared-server", "This is set for everyone on this hosting", None)
+    jmap = request.app.state.mail.admin()
+    try:
+        server_admin.set_upload_limit(jmap, body.max_file_mb * 1_000_000)
+    except (JmapError, MailServerDown) as exc:
+        raise mailboxes.problem_from(exc) from None
+    with transaction(conn):
+        stored.event(
+            conn, "settings.files", f"The biggest file that can be uploaded is now {body.max_file_mb} MB"
+        )
+    return _file_limit_view(request, settings)
