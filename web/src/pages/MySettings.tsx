@@ -8,6 +8,7 @@ import { useSession } from '../session';
 import { useAction, useLoad } from '../ui';
 import { REMINDERS, reminderText, showHour } from '../calendar/dates';
 import { useCalendarPrefs } from './Calendar';
+import { Privacy } from './Privacy';
 
 export function MySettings({ address }: { address: string }) {
   const { session } = useSession();
@@ -26,6 +27,7 @@ export function MySettings({ address }: { address: string }) {
           ['/me/rules', 'Rules', () => <Rules prefs={prefs.data} onSaved={reload} />],
           ['/me/calendar', 'Calendar', () => <CalendarPrefs />],
           ['/me/phones', 'Phones & apps', () => <Phones server={prefs.data.server} />],
+          ['/me/privacy', 'Privacy', () => <Privacy />],
         ]} />
       )}
     </>

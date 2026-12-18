@@ -257,7 +257,10 @@ def _summary(e: dict[str, Any]) -> dict[str, Any]:
         "to": e.get("to") or [],
         "cc": e.get("cc") or [],
         "subject": e.get("subject") or "",
-        "preview": e.get("preview") or "",
+        # An encrypted message's preview is only the server's note about it (privacy.py).
+        "preview": ""
+        if str(e.get("preview") or "").startswith("OpenPGP/MIME message")
+        else e.get("preview") or "",
         "received_at": e.get("receivedAt"),
         "size": e.get("size", 0),
         "attachments": bool(e.get("hasAttachment")),
@@ -351,7 +354,7 @@ def read(
             "ids": [message_id],
             "properties": [
                 *SUMMARY, "replyTo", "bcc", "sentAt", "messageId", "inReplyTo", "references",
-                "htmlBody", "textBody", "attachments", "bodyValues",
+                "htmlBody", "textBody", "attachments", "bodyValues", "bodyStructure",
             ],
             "fetchHTMLBodyValues": True,
             "fetchTextBodyValues": True,
@@ -381,6 +384,30 @@ def read(
         )
 
     held = False
+    sealed = _encrypted_part(e)
+    if sealed is not None:
+        # Only I can read my mail (privacy.py): the person's browser decrypts it, not Inbox.
+        if mark_seen and not (e.get("keywords") or {}).get("$seen"):
+            b.jmap.one(
+                "Email/set", {"accountId": b.account, "update": {message_id: {"keywords/$seen": True}}}
+            )
+            e.setdefault("keywords", {})["$seen"] = True
+        return {
+            **_summary(e),
+            "reply_to": e.get("replyTo") or [],
+            "bcc": e.get("bcc") or [],
+            "sent_at": e.get("sentAt"),
+            "message_id": (e.get("messageId") or [None])[0],
+            "references": [*(e.get("references") or [])],
+            "html": "",
+            "text": "",
+            "remote_held": False,
+            "invitation": False,
+            "attachments": [],
+            "encrypted": {
+                "url": _attachment_url(base, b, message_id, sealed["blobId"], "encrypted.asc"),
+            },
+        }
     if html_parts:
         body, held = sanitize.clean("".join(html_parts), show_remote=show_remote, inline=inline)
     else:
@@ -413,6 +440,16 @@ def read(
             for a in attachments
         ],
     }
+
+
+def _encrypted_part(e: dict[str, Any]) -> dict[str, Any] | None:
+    """The OpenPGP part of an encrypted message (RFC 3156), or None for an ordinary one."""
+    structure = e.get("bodyStructure") or {}
+    if structure.get("type") != "multipart/encrypted":
+        return None
+    parts = structure.get("subParts") or []
+    found = next((p for p in parts if p.get("type") != "application/pgp-encrypted" and p.get("blobId")), None)
+    return found
 
 
 def blob(b: Box, blob_id: str, name: str) -> bytes:

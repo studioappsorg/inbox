@@ -11,6 +11,7 @@ import { useSession } from '../session';
 import { RichEditor } from '../editor';
 import { addressesText, describe, parseAddresses } from '../ui';
 import { FilesPicker } from '../files/Picker';
+import { openSealed } from '../crypto/unlock';
 
 export interface ComposeStart {
   box: string;
@@ -54,7 +55,17 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
   if (start.draft) {
     try {
       const d = await api<MessageDetail>(`/mail/${start.box}/messages/${start.draft}?keep_unread=1`);
-      return { ...blank, to: addressesText(d.to), cc: addressesText(d.cc), bcc: addressesText(d.bcc), subject: d.subject, html: d.html };
+      const base = { ...blank, to: addressesText(d.to), cc: addressesText(d.cc), bcc: addressesText(d.bcc), subject: d.subject };
+      if (!d.encrypted) return { ...base, html: d.html };
+      // Only I can read my mail: the draft is opened here, and its attachments put back.
+      const opened = await openSealed(d.encrypted.url);
+      if (!opened) return { ...base, error: 'Unlock your mail with your passphrase to open this draft.' };
+      const attachments: Uploaded[] = [];
+      for (const a of opened.attachments) {
+        const file = new File([await (await fetch(a.url)).blob()], a.name, { type: a.type });
+        attachments.push(await upload<Uploaded>(`/mail/${start.box}/attachments`, file));
+      }
+      return { ...base, html: opened.html, attachments };
     } catch (e) {
       return { ...blank, error: describe(e) };
     }

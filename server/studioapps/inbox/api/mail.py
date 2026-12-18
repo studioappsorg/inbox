@@ -3,6 +3,7 @@ belong to. `{box}` is a mailbox id (mbx_…) from GET /mail."""
 
 from __future__ import annotations
 
+import contextlib
 import urllib.request
 from collections.abc import Iterator
 from typing import Annotated, Any
@@ -286,13 +287,23 @@ def save_draft(
     box: str, body: compose.Draft, request: Request, conn: Db, person: UserPrincipal
 ) -> dict[str, Any]:
     b = _box(request, conn, person.id, box)
-    return {"id": _guard(lambda: compose.save_draft(b, body, _sender_name(conn, b, person.name)))}
+    from .. import privacy
+
+    saved = _guard(lambda: compose.save_draft(b, body, _sender_name(conn, b, person.name)))
+    # Only I can read my mail: drafts are stored encrypted too (their id changes).
+    return {"id": _guard(lambda: privacy.reseal_if_on(conn, b, saved))}
 
 
 @router.post("/{box}/send", summary="Send a message")
 def send(box: str, body: compose.Draft, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     b = _box(request, conn, person.id, box)
+    from .. import privacy
+
     result: dict[str, Any] = _guard(lambda: compose.send(b, body, _sender_name(conn, b, person.name)))
+    # Only I can read my mail: the copy in Sent is stored encrypted. It's been queued already, so
+    # what goes out is unchanged; a failure here leaves the copy readable rather than lose it.
+    with contextlib.suppress(JmapError, MailServerDown):
+        result["id"] = privacy.reseal_if_on(conn, b, result.get("id"))
     return result
 
 

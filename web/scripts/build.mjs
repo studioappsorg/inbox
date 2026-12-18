@@ -13,7 +13,11 @@ const options = {
   bundle: true,
   format: 'esm',
   target: 'es2022',
-  outfile: 'dist/app.js',
+  // The OpenPGP code (only I can read my mail) is its own file, fetched only when it's needed.
+  outdir: 'dist',
+  entryNames: 'app',
+  chunkNames: 'chunks/[name]-[hash]',
+  splitting: true,
   jsx: 'automatic',
   jsxImportSource: 'preact',
   sourcemap: true,

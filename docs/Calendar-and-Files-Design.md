@@ -280,6 +280,13 @@ browser.
 > with encryption on are switched to *Disabled* until their key is chosen again, so the
 > Stalwart 1.x upgrade (§9) must turn it back on for each of them before any mail arrives.
 
+*Built (0.13): Stalwart 0.16.27 takes the key as `x:PublicKey` and turns it on with
+`x:AccountSettings.encryptionAtRest` = `{"@type": "Aes256", "publicKey": …}`, both callable by the
+person's own login. It encrypts mail delivered by SMTP, but not messages created or imported over
+JMAP or appended over IMAP (whatever `encryptOnAppend` says), so Inbox encrypts those itself with
+the public key (`privacy.py`, OpenPGP/MIME made the same way, with Sequoia) and re-imports them:
+sent copies, drafts and the existing mail. The browser decrypts with OpenPGP.js.*
+
 ## 9. Stalwart version
 
 Everything above is in 0.16 (§8.2 to be checked first). Later Stalwart releases (the 1.x line) add meeting polls (1.3),
