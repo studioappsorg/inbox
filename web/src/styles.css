@@ -418,3 +418,16 @@
 .ui-modal:has(.picker) { width: min(720px, calc(96 * var(--ui-vw, 1vw))); }
 @media (max-width: 760px) { .picker__grid { grid-template-columns: 1fr; } }
 .files__tools { display: flex; gap: 10px; align-items: center; }
+
+/* My settings > Privacy */
+.privacy { display: grid; gap: 10px; max-width: 760px; }
+.privacy p { margin: 0; line-height: 1.55; }
+.privacy h3 { margin: 12px 0 0; padding-top: 14px; border-top: 1px solid var(--ui-border); font-size: 15px; }
+.privacy .actions { margin: 4px 0 0; }
+.privacy > .actions:last-child { margin-top: 10px; }
+.privacy__lead { font-size: 15.5px; }
+.privacy__status { display: flex; align-items: center; gap: 10px; }
+.privacy__on { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--ui-success-soft); color: var(--ui-success); font-weight: 700; font-size: 13px; }
+.privacy__list { margin: 0; padding-left: 22px; display: grid; gap: 8px; line-height: 1.55; }
+.privacy__list li { padding-left: 4px; }
+.privacy__recovery { display: grid; gap: 4px; margin: 4px 0 8px; }

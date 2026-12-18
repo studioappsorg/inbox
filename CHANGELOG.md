@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.0 (19 Dec 2026)
+
+- **My settings > Privacy** reads better. The points under *Only I can read my mail* were
+  scattered across the line (each bold word pulled into its own column); they're now a plain
+  numbered "How it works" and a "Good to know" list, in simpler words.
+- When it's on, the page shows **On** and since when, then three parts: *Older mail*, *Your key
+  and passphrase*, and *Turn it off*, each saying what happens.
+- The turn-on steps say "Step 1 of 2" and "Step 2 of 2", and the change-passphrase box says
+  plainly how to use the recovery file instead.
+
 ## 0.16.0 (19 Dec 2026)
 
 Mail's windows work like ProtonMail's.

@@ -1,6 +1,6 @@
 [project]
 name = "studioapps-inbox"
-version = "0.16.0"
+version = "0.17.0"
 description = "Mailboxes and webmail for small businesses, on your own server"
 readme = "README.md"
 license = "MIT"
