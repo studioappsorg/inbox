@@ -45,6 +45,7 @@ class Worker:
                 self.forwarding(conn)
                 + self.fullness(conn)
                 + export.run_due(self.server, conn, self.settings.exports_dir)
+                + self.encrypting(conn)
             )
         finally:
             conn.close()
@@ -98,6 +99,27 @@ class Worker:
             if level != row["warned_level"]:
                 with transaction(conn):
                     conn.execute("UPDATE mailboxes SET warned_level = ? WHERE id = ?", (level, row["id"]))
+        return done
+
+    def encrypting(self, conn: sqlite3.Connection, budget: int = 200) -> int:
+        """Only I can read my mail: encrypt the mail already there for whoever asked (privacy.py),
+        a few hundred messages a minute, so the server stays quick."""
+        from . import mail, privacy
+
+        done = 0
+        rows = conn.execute(
+            "SELECT k.mailbox_id, m.user_id FROM mail_keys k JOIN mailboxes m ON m.id = k.mailbox_id"
+            " WHERE k.existing = 'running' AND k.encrypting = 1 AND m.status = 'active'"
+        ).fetchall()
+        for r in rows:
+            try:
+                b = mail.box(self.server, conn, r["user_id"], r["mailbox_id"])
+                for _ in range(budget // 40):
+                    done += 1
+                    if privacy.existing_step(conn, b):
+                        break
+            except Exception:
+                log.exception("Encrypting the mail already in %s failed; trying again later", r["mailbox_id"])
         return done
 
     def close(self) -> None:

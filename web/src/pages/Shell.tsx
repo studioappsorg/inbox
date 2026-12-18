@@ -2,6 +2,7 @@
  * next (or the folders, calendars or files of the tool you're in) on the left, and Mail, Calendar
  * and Files on the toolbar down the right. */
 
+import { UnlockHost } from '../crypto/unlock';
 import { Brand, PanelButtons, ToolRail, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -75,6 +76,7 @@ export function Screen({ path, left, children }: { path: string; left?: PanelCon
       <Workspace left={left ?? { title: 'What to do next', body: <NextSteps /> }} rail={<Rail path={path} />}>
         <main class="content" ref={main}><div class="content__page">{children}</div></main>
       </Workspace>
+      <UnlockHost />
     </div>
   );
 }

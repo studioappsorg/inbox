@@ -1,6 +1,6 @@
 {
   "name": "inbox-web",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -12,6 +12,9 @@
   },
   "dependencies": {
     "@studioapps/ui": "https://github.com/studioappsorg/studioapps-common/releases/download/v0.8.0/studioapps-ui-0.8.0.tgz",
+    "dompurify": "^3.5.1",
+    "openpgp": "^6.3.3",
+    "postal-mime": "^4.2.1",
     "preact": "^11.2.0"
   },
   "devDependencies": {

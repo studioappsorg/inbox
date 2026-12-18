@@ -15,6 +15,8 @@ import { describe, useAction, useLoad } from '../ui';
 import { Compose, type ComposeStart } from './Compose';
 import { InvitationCard } from '../calendar/InvitationCard';
 import { SaveToFiles } from '../files/Save';
+import { openSealed } from '../crypto/unlock';
+import type { Opened } from '../crypto/pgp';
 import { Screen, rememberPlace, setUnread } from './Shell';
 
 const ROW = 52;
@@ -394,6 +396,20 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
       onChanged();
     });
   const inJunk = Boolean(m && junkFolder && m.folders.includes(junkFolder.id));
+  // Only I can read my mail: an encrypted message is decrypted here, in the browser.
+  const [opened, setOpened] = useState<{ id: string; data: Opened | null; error: string | null } | null>(null);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!m?.encrypted) return;
+    let current = true;
+    openSealed(m.encrypted.url, remote)
+      .then((data) => current && setOpened({ id: m.id, data, error: null }))
+      .catch((e: unknown) => current && setOpened({ id: m.id, data: null, error: e instanceof Error ? e.message : String(e) }));
+    return () => { current = false; };
+  }, [m?.id, m?.encrypted?.url, remote, tries]);
+  const plain = m?.encrypted ? (opened?.id === m.id ? opened.data : null) : null;
+  const sealedError = m?.encrypted && opened?.id === m.id ? opened.error : null;
+  const readable = m && (!m.encrypted || plain) ? (plain ? { ...m, html: plain.html, text: plain.text } : m) : null;
   if (!m && message.state !== 'error') return null;
   return (
     <>
@@ -403,9 +419,9 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
         {m && (
           <>
             <div class="reader__actions">
-              <Button variant="primary" disabled={stale} onClick={() => onCompose({ box: box.id, reply: m, mode: 'reply' })}>↩ Reply</Button>
-              {m.to.length + m.cc.length > 1 && <Button disabled={stale} onClick={() => onCompose({ box: box.id, reply: m, mode: 'all' })}>Reply all</Button>}
-              <Button disabled={stale} onClick={() => onCompose({ box: box.id, reply: m, mode: 'forward' })}>Forward ➜</Button>
+              <Button variant="primary" disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'reply' })}>↩ Reply</Button>
+              {m.to.length + m.cc.length > 1 && <Button disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'all' })}>Reply all</Button>}
+              <Button disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'forward' })}>Forward ➜</Button>
               <Button busy={busy} disabled={stale} onClick={() => void change({ flagged: !m.flagged }, false)}>{m.flagged ? '★ Starred' : '☆ Star'}</Button>
               <Button busy={busy} disabled={stale} onClick={() => void change({ seen: false })}>Mark unread</Button>
               <Button busy={busy} disabled={stale} onClick={() => void change({ junk: !inJunk })}>{inJunk ? 'Not junk' : 'Junk'}</Button>
@@ -441,15 +457,30 @@ function Reader({ box, id, order, onOpen, onClose, onChanged, onCompose }: {
                 </dd></div>
               )}
             </dl>
-            {m.remote_held && (
+            {(m.remote_held || (plain?.remoteHeld && !remote)) && (
               <Notice action={<Button onClick={() => setRemote(true)}>Show pictures</Button>}>
                 Pictures from other websites are hidden. They can tell the sender you opened this.
               </Notice>
             )}
             {inJunk && <Notice tone="warning">This was put in Junk. If it's from someone you know, press Not junk.</Notice>}
-            {/* The frame's own background is the message page's, so nothing flashes while it draws. */}
-            <iframe class="reader__body" title="Message" sandbox="allow-popups allow-popups-to-escape-sandbox"
-                    style={{ background: pageColour() }} srcdoc={frame(m.html)} />
+            {m.encrypted && !plain ? (
+              <div class="reader__sealed">
+                <p>🔒 Encrypted, so only you can read it.</p>
+                {sealedError && <Notice tone="error">{sealedError === 'locked' ? 'Unlock it with your mail passphrase to read it.' : sealedError}</Notice>}
+                {(sealedError || opened?.id === m.id) && <Button variant="primary" onClick={() => setTries((n) => n + 1)}>Unlock to read</Button>}
+              </div>
+            ) : (
+              /* The frame's own background is the message page's, so nothing flashes while it draws. */
+              <iframe class="reader__body" title="Message" sandbox="allow-popups allow-popups-to-escape-sandbox"
+                      style={{ background: pageColour() }} srcdoc={frame(plain ? plain.html : m.html)} />
+            )}
+            {plain && plain.attachments.length > 0 && (
+              <ul class="attachments">
+                {plain.attachments.map((a) => (
+                  <li key={a.url}><a href={a.url} download={a.name}>📎 {a.name}</a> <span class="muted">{sizeText(a.size)}</span></li>
+                ))}
+              </ul>
+            )}
             {m.attachments.filter((a) => !a.inline).length > 0 && (
               <ul class="attachments">
                 {m.attachments.filter((a) => !a.inline).map((a) => (

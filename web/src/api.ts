@@ -175,6 +175,8 @@ export interface MessageDetail extends Omit<Summary, 'attachments'> {
   /** It carries a calendar invitation (or an answer to one). */
   invitation: boolean;
   attachments: Attachment[];
+  /** Only I can read my mail: the browser decrypts this part (crypto/). */
+  encrypted?: { url: string };
 }
 
 export interface Uploaded { blob_id: string; name: string; type: string; size: number }

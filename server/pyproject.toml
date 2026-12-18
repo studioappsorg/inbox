@@ -1,6 +1,6 @@
 [project]
 name = "studioapps-inbox"
-version = "0.12.0"
+version = "0.13.0"
 description = "Mailboxes and webmail for small businesses, on your own server"
 readme = "README.md"
 license = "MIT"
@@ -24,6 +24,8 @@ dependencies = [
   # What every Studio app shares. From the tag's archive, so no git is needed.
   # Encrypts backups (age, X25519: sealed.py).
   "pyrage>=1.2",
+  # OpenPGP for "only I can read my mail" (privacy.py): encrypting with the person's public key.
+  "pysequoia>=0.1.37",
   "studioapps-common @ https://github.com/studioappsorg/studioapps-common/archive/refs/tags/v0.4.1.tar.gz#subdirectory=python",
 ]
 

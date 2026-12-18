@@ -177,3 +177,98 @@ def remove_device(device_id: str, request: Request, conn: Db, person: UserPrinci
     row = _mine(conn, person.id)
     devices.revoke(request.app.state.mail, conn, row, device_id)
     return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------- only I can read my mail
+
+
+def _own_box(request: Request, conn: sqlite3.Connection, user_id: str) -> Any:
+    from .. import mail
+
+    try:
+        return mail.boxes(request.app.state.mail, conn, user_id)[0]
+    except (JmapError, MailServerDown) as exc:
+        raise mailboxes.problem_from(exc) from None
+
+
+class TurnOn(Strict):
+    public_key: Annotated[str, Field(min_length=100, max_length=100_000)]
+    locked_private_key: Annotated[str, Field(min_length=100, max_length=200_000)]
+
+
+class NewPassphrase(Strict):
+    locked_private_key: Annotated[str, Field(min_length=100, max_length=200_000)]
+
+
+@router.get("/privacy", summary="Only I can read my mail: on or off, and the mail already there")
+def privacy_status(request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    from .. import privacy
+
+    return privacy.status(conn, _own_box(request, conn, person.id))
+
+
+@router.post("/privacy", summary="Turn it on, with the key made in the browser")
+def privacy_on(body: TurnOn, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    from .. import privacy
+
+    b = _own_box(request, conn, person.id)
+    try:
+        found = privacy.turn_on(conn, b, body.public_key, body.locked_private_key)
+    except (JmapError, MailServerDown) as exc:
+        raise mailboxes.problem_from(exc) from None
+    with transaction(conn):
+        stored.event(conn, "privacy.on", f"{b.address} turned on only-I-can-read-my-mail")
+    return found
+
+
+@router.delete("/privacy", summary="Turn it off (mail already encrypted stays so)")
+def privacy_off(request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    from .. import privacy
+
+    b = _own_box(request, conn, person.id)
+    try:
+        found = privacy.turn_off(conn, b)
+    except (JmapError, MailServerDown) as exc:
+        raise mailboxes.problem_from(exc) from None
+    with transaction(conn):
+        stored.event(conn, "privacy.off", f"{b.address} turned off only-I-can-read-my-mail")
+    return found
+
+
+@router.get("/privacy/key", summary="My private key, locked with my passphrase (to unlock in the browser)")
+def privacy_key(request: Request, conn: Db, person: UserPrincipal) -> Response:
+    from .. import privacy
+
+    b = _own_box(request, conn, person.id)
+    found = privacy.row(conn, b.mailbox_id)
+    if found is None:
+        raise ProblemError(404, "no-key", "There's no key yet", None)
+    return Response(
+        found["locked_private_key"],
+        media_type="application/pgp-keys",
+        headers={"Cache-Control": "no-store", "Content-Disposition": 'inline; filename="my-mail-key.asc"'},
+    )
+
+
+@router.put("/privacy/key", summary="The same key, locked with a new passphrase")
+def privacy_passphrase(
+    body: NewPassphrase, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
+    from .. import privacy
+
+    b = _own_box(request, conn, person.id)
+    privacy.change_passphrase(conn, b, body.locked_private_key)
+    with transaction(conn):
+        stored.event(conn, "privacy.passphrase", f"{b.address} changed their mail passphrase")
+    return privacy.status(conn, b)
+
+
+@router.post("/privacy/existing", summary="Encrypt the mail already in my mailbox (in the background)")
+def privacy_existing(request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    from .. import privacy
+
+    b = _own_box(request, conn, person.id)
+    try:
+        return privacy.start_existing(conn, b)
+    except (JmapError, MailServerDown) as exc:
+        raise mailboxes.problem_from(exc) from None

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.13.0 (18 Dec 2026)
+
+Only I can read my mail (design §8.2).
+
+- **My settings > Privacy > Turn on**: choose a mail passphrase (separate from your sign-in
+  password), keep the recovery file it gives you, and from then on your mail is encrypted with a
+  key only you hold. Not the owner, not whoever runs the server, not anyone who copies it can read
+  it.
+- The key is made in your browser (OpenPGP, Curve25519). Inbox keeps it locked with your
+  passphrase, which it never sees, so any computer you sign in on can open your mail.
+- New mail is encrypted by the mail server as it arrives; Inbox encrypts what it stores itself:
+  the copy of what you send, and your drafts. **Encrypt my existing mail** does the mail already
+  there, in the background.
+- Opening an encrypted message asks for the passphrase once per visit, then decrypts it in your
+  browser, pictures and attachments included. Reply, forward and drafts work as before.
+- **Download my key** (locked) for Thunderbird, or FairEmail with OpenKeychain. **Change
+  passphrase**, from the old one or from the recovery file. **Turn off**: new mail is readable
+  again; what's encrypted stays so and still opens.
+- Subjects, senders and dates stay readable, so lists, search by them, rules, the spam filter and
+  out-of-office still work. Shared mailboxes can't use it.
+- The web app loads the encryption code only when it's needed.
+
 ## 0.12.0 (18 Dec 2026)
 
 Encrypted at rest (design §8.1).
