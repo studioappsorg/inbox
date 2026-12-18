@@ -87,7 +87,8 @@ def test_the_mailboxes_and_their_mail(app: TestClient, sink: Sink) -> None:
 
     # Nothing was sent.
     time.sleep(0.5)
-    assert sink.messages == []
+    # Nothing from the demo went out (the sink is shared by every test, so only its domain counts).
+    assert [m for m in sink.messages if domain in str(m["from"])] == []
 
 
 def test_only_into_an_empty_account_unless_replacing(app: TestClient) -> None:
