@@ -1,12 +1,14 @@
 /** The signed-in layout: the app bar across the top, then the current screen, with what to do
- * next (or your folders) on the left and how to do it on the right. */
+ * next (or the folders, calendars or files of the tool you're in) on the left, and Mail, Calendar
+ * and Files on the toolbar down the right. */
 
-import { Brand, PanelButtons, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
+import { Brand, PanelButtons, ToolRail, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
-import { helpFor } from '../help';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
+import { CalendarScreen } from './Calendar';
+import { FilesScreen } from './Files';
 import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
@@ -23,6 +25,8 @@ export function Shell() {
   if (path === '/mail' || match('/mail/:box', path)) {
     return <MailScreen box={match('/mail/:box', path)?.box ?? null} />;
   }
+  if (path === '/calendar') return <CalendarScreen />;
+  if (path === '/files' || path.startsWith('/files/')) return <FilesScreen path={path} />;
   if (path.startsWith('/settings')) {
     return <SettingsScreen path={path} address={path + query} />;
   }
@@ -38,7 +42,6 @@ export function AppBar() {
   const [theme, setTheme] = useTheme();
   const owner = session.user.role === 'owner';
   const items: ToolbarItem[] = [
-    { href: '/mail', label: 'Mail' },
     { href: '/me/signature', label: 'My settings', also: ['/me'] },
     settingsItem('/settings/domain', owner, null, 'Settings'),
   ];
@@ -69,10 +72,50 @@ export function Screen({ path, left, children }: { path: string; left?: PanelCon
   return (
     <div class="shell shell--app">
       <AppBar />
-      <Workspace left={left ?? { title: 'What to do next', body: <NextSteps /> }} right={helpFor(path)}>
+      <Workspace left={left ?? { title: 'What to do next', body: <NextSteps /> }} rail={<Rail path={path} />}>
         <main class="content" ref={main}><div class="content__page">{children}</div></main>
       </Workspace>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------- the toolbar
+
+/** New mail in everyone's Inbox folders, for the Mail button: the mail screen keeps it current. */
+let unread = 0;
+const unreadListeners = new Set<() => void>();
+export function setUnread(count: number): void {
+  if (count === unread) return;
+  unread = count;
+  unreadListeners.forEach((l) => l());
+}
+
+/** Where each tool was last left (folder, week, folder of files), so going back lands there. */
+const KEY = 'ib_last_';
+export function rememberPlace(tool: 'mail' | 'calendar' | 'files', address: string): void {
+  try { sessionStorage.setItem(KEY + tool, address); } catch { /* private mode: no memory */ }
+}
+function lastPlace(tool: 'mail' | 'calendar' | 'files', fallback: string): string {
+  try { return sessionStorage.getItem(KEY + tool) || fallback; } catch { return fallback; }
+}
+
+/** Files arrives in 0.9; until then its button stays off the toolbar. */
+const FILES = false;
+
+function Rail({ path }: { path: string }) {
+  const [count, setCount] = useState(unread);
+  useEffect(() => {
+    const l = () => setCount(unread);
+    unreadListeners.add(l);
+    return () => { unreadListeners.delete(l); };
+  }, []);
+  const on = (tool: string) => path === `/${tool}` || path.startsWith(`/${tool}/`);
+  return (
+    <ToolRail label="Mail, calendar and files" items={[
+      { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: '✉', count, active: on('mail') },
+      { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: '📅', active: on('calendar') },
+      ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: '📁', active: on('files') }] : []),
+    ]} />
   );
 }
 

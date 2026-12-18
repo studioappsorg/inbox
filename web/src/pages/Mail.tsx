@@ -13,7 +13,7 @@ import { navigate, usePath } from '../router';
 import { useSession } from '../session';
 import { describe, useAction, useLoad } from '../ui';
 import { Compose, type ComposeStart } from './Compose';
-import { Screen } from './Shell';
+import { Screen, rememberPlace, setUnread } from './Shell';
 
 const ROW = 52;
 
@@ -44,12 +44,15 @@ export function MailScreen({ box }: { box: string | null }) {
     : current?.folders.find((f) => f.id === folderParam) ?? (folderParam === 'all' ? null : inbox);
 
   useLive(current?.id ?? null, refresh);
+  const unread = all.reduce((n, b) => n + (b.folders.find((f) => f.role === 'inbox')?.unread ?? 0), 0);
+  useEffect(() => setUnread(unread), [unread]);
+  useEffect(() => rememberPlace('mail', path + location.search));
 
   const open = (b: MyBox, f: Folder | null) => navigate(`/mail/${b.id}?folder=${f ? f.id : 'all'}`);
   const openLabel = (b: MyBox, l: Label) => navigate(`/mail/${b.id}?label=${l.id}`);
   const left: PanelContent = {
     title: 'Folders',
-    count: all.reduce((n, b) => n + (b.folders.find((f) => f.role === 'inbox')?.unread ?? 0), 0),
+    count: unread,
     body: (
       <div class="folders">
         <Button variant="primary" onClick={() => current && setComposing({ box: current.id })} disabled={!current}>✎ New message</Button>

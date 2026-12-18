@@ -267,3 +267,61 @@ export function when(iso: string | null | undefined): string {
   if (date.getFullYear() === now.getFullYear()) return date.toLocaleDateString([], { day: 'numeric', month: 'short' });
   return date.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 }
+
+// ---------------------------------------------------------------------------- calendar
+
+export interface Calendar {
+  id: string;
+  name: string;
+  colour: string;
+  default: boolean;
+  visible: boolean;
+  can_write: boolean;
+  can_share: boolean;
+  can_delete: boolean;
+  shared_with: string[];
+  /** Where it comes from, for calendars that aren't the person's own (0.8 on). */
+  owner?: string | null;
+  read_only_reason?: string | null;
+}
+
+export type Frequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
+export interface Repeat { frequency: Frequency; interval: number; days: string[]; until: string | null; count: number | null }
+
+export interface CalendarEvent {
+  id: string;
+  series_id: string;
+  uid: string | null;
+  repeating: boolean;
+  calendar_id: string | null;
+  title: string;
+  /** Local to the viewer: "2026-12-21T10:00". */
+  start: string;
+  end: string;
+  all_day: boolean;
+  time_zone: string | null;
+  location: string;
+  video: string;
+  notes: string;
+  repeat: Repeat | null;
+  reminders: number[];
+}
+
+export interface EventBody {
+  calendar_id: string;
+  title: string;
+  start: string;
+  end: string;
+  all_day: boolean;
+  time_zone: string;
+  location: string;
+  video: string;
+  notes: string;
+  repeat: Repeat | null;
+  reminders: number[];
+}
+
+/** The browser's time zone, which events are shown in. */
+export const TZ: string = (() => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+})();
