@@ -99,8 +99,7 @@ function lastPlace(tool: 'mail' | 'calendar' | 'files', fallback: string): strin
   try { return sessionStorage.getItem(KEY + tool) || fallback; } catch { return fallback; }
 }
 
-/** Files arrives in 0.9; until then its button stays off the toolbar. */
-const FILES = false;
+const FILES = true;
 
 function Rail({ path }: { path: string }) {
   const [count, setCount] = useState(unread);

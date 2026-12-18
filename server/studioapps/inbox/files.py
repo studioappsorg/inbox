@@ -1,0 +1,479 @@
+"""Files: each person's own, their teams' (each shared mailbox has a files space of its own), and
+folders others share with them, all kept by the mail server (JMAP for File Storage) and read and
+changed for them by Inbox (design: docs/Calendar-and-Files-Design.md §5).
+
+A **space** is one of the mail server's accounts the person's login may open; a node's id is
+`<space>.<id>`, and a space's top level is `<space>.` (no id). Files share the mailbox's storage
+allowance with its mail.
+
+The mail server keeps the whole tree; a small business's is small enough that Inbox reads the
+nodes it needs (a folder's children, or all of a space's folders for the tree) as it goes.
+"""
+
+from __future__ import annotations
+
+import io
+import posixpath
+import re
+import zipfile
+from collections.abc import Iterator
+from typing import Any, Literal
+
+from .mail import Box
+from .stalwart.client import CORE, QUOTA, JmapError, set_result
+
+FILENODE = "urn:ietf:params:jmap:filenode"
+BLOB = "urn:ietf:params:jmap:blob"
+USING = (CORE, FILENODE, BLOB)
+FORBIDDEN = re.compile(r'[/<>:"\\|?*\x00-\x1f]')
+RESERVED = {
+    ".",
+    "..",
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"COM{i}" for i in range(10)),
+    *(f"LPT{i}" for i in range(10)),
+}
+PROPERTIES = ["id", "parentId", "nodeType", "name", "size", "type", "modified", "blobId", "myRights"]
+MAX_ZIP_BYTES = 1_000_000_000
+
+
+class FilesProblem(Exception):
+    """Something that can't be done, in words."""
+
+
+class Clash(Exception):
+    """A file or folder of that name is already there."""
+
+    def __init__(self, name: str, existing: str) -> None:
+        super().__init__(name)
+        self.name = name
+        self.existing = existing
+
+
+def split(public_id: str) -> tuple[str, str | None]:
+    """`<space>.<id>` → (space, id); `<space>.` or `<space>` → (space, None) for its top level."""
+    space, _, item = public_id.partition(".")
+    if not space:
+        raise FilesProblem("That isn't there any more")
+    return space, item or None
+
+
+def join(space: str, item: str | None) -> str:
+    return f"{space}.{item or ''}"
+
+
+def clean_name(name: str) -> str:
+    name = name.strip()
+    if not name:
+        raise FilesProblem("A name is needed")
+    if len(name) > 255:
+        raise FilesProblem("That name is too long (255 characters at most)")
+    if FORBIDDEN.search(name):
+        raise FilesProblem("A name can't have any of / \\ : * ? \" < > |")
+    if name.upper() in RESERVED or name.split(".")[0].upper() in RESERVED - {".", ".."}:
+        raise FilesProblem(f"{name} is a name computers keep for themselves")
+    return name
+
+
+# ---------------------------------------------------------------------------- spaces
+
+
+def spaces(b: Box, names: dict[str, str], teams: frozenset[str]) -> list[dict[str, Any]]:
+    """The person's own files first, then their teams', then what others share with them."""
+    out = []
+    for account, info in b.jmap.accounts().items():
+        if FILENODE not in (info.get("accountCapabilities") or {}):
+            continue
+        address = str(info.get("name") or "").lower()
+        own = account == b.account
+        kind = "mine" if own else "team" if address in teams else "shared"
+        out.append(
+            {
+                "id": account,
+                "name": "My files" if own else names.get(address, address),
+                "kind": kind,
+                "can_write": own or kind == "team" or not info.get("isReadOnly", False),
+            }
+        )
+    order = {"mine": 0, "team": 1, "shared": 2}
+    return sorted(out, key=lambda s: (order[s["kind"]], s["name"].lower()))
+
+
+def storage(b: Box) -> dict[str, int] | None:
+    """How much of the mailbox's allowance mail and files take together."""
+    got = b.jmap.one("Quota/get", {"accountId": b.account}, (CORE, QUOTA))
+    for q in got.get("list") or []:
+        if q.get("scope") == "account" and q.get("resourceType") == "octets":
+            return {"used": int(q.get("used") or 0), "limit": int(q.get("hardLimit") or 0)}
+    return None
+
+
+def max_upload(b: Box) -> int:
+    core = b.jmap.session().get("capabilities", {}).get(CORE, {})
+    return int(core.get("maxSizeUpload") or 50_000_000)
+
+
+# ---------------------------------------------------------------------------- reading
+
+
+def _all(
+    b: Box, space: str, filter_: dict[str, Any] | None = None, properties: list[str] | None = None
+) -> list[dict[str, Any]]:
+    """Every node in a space (or those matching `filter_`), a few hundred at a time."""
+    ids: list[str] = []
+    position = 0
+    while True:
+        args: dict[str, Any] = {"accountId": space, "position": position, "limit": 1000}
+        if filter_:
+            args["filter"] = filter_
+        got = b.jmap.one("FileNode/query", args, USING)
+        page = got.get("ids") or []
+        ids.extend(page)
+        if len(page) < 1000:
+            break
+        position += len(page)
+    out: list[dict[str, Any]] = []
+    for i in range(0, len(ids), 500):
+        out.extend(
+            b.jmap.one(
+                "FileNode/get",
+                {"accountId": space, "ids": ids[i : i + 500], "properties": properties or PROPERTIES},
+                USING,
+            )["list"]
+        )
+    return out
+
+
+def _node(b: Box, space: str, item: str, properties: list[str] | None = None) -> dict[str, Any]:
+    found = b.jmap.one(
+        "FileNode/get", {"accountId": space, "ids": [item], "properties": properties or PROPERTIES}, USING
+    )["list"]
+    if not found:
+        raise FilesProblem("That isn't there any more")
+    return dict(found[0])
+
+
+def public(space: str, n: dict[str, Any]) -> dict[str, Any]:
+    rights = n.get("myRights") or {}
+    folder = n.get("nodeType") == "directory"
+    return {
+        "id": join(space, n["id"]),
+        "parent": join(space, n.get("parentId")),
+        "name": n.get("name") or "",
+        "folder": folder,
+        "size": None if folder else int(n.get("size") or 0),
+        "type": None if folder else (n.get("type") or "application/octet-stream"),
+        "modified": n.get("modified"),
+        "can_change": bool(rights.get("mayRename", True)) and bool(rights.get("mayDelete", True)),
+    }
+
+
+def tree(b: Box, space: str) -> list[dict[str, Any]]:
+    """Every folder in a space, for the tree on the left."""
+    found = _all(b, space, properties=["id", "parentId", "nodeType", "name"])
+    folders = [n for n in found if n.get("nodeType") == "directory"]
+    return sorted(
+        (
+            {
+                "id": join(space, n["id"]),
+                "parent": join(space, n.get("parentId")),
+                "name": n.get("name") or "",
+            }
+            for n in folders
+        ),
+        key=lambda f: f["name"].lower(),
+    )
+
+
+def path_of(b: Box, space: str, item: str | None) -> list[dict[str, str]]:
+    """The folders from the top of the space down to this one."""
+    out: list[dict[str, str]] = []
+    seen = set()
+    while item and item not in seen:
+        seen.add(item)
+        n = _node(b, space, item, ["id", "parentId", "name", "nodeType"])
+        if n.get("nodeType") != "directory":
+            raise FilesProblem("That's a file, not a folder")
+        out.append({"id": join(space, n["id"]), "name": n.get("name") or ""})
+        item = n.get("parentId")
+    return list(reversed(out))
+
+
+def _order(n: dict[str, Any], sort: str) -> tuple[Any, ...]:
+    folder = n.get("nodeType") == "directory"
+    name = str(n.get("name") or "").lower()
+    if sort == "size":
+        return (not folder, -(n.get("size") or 0), name)
+    if sort == "modified":
+        return (not folder, "" if not n.get("modified") else "~" + str(n.get("modified")), name)
+    return (not folder, name)
+
+
+def listing(
+    b: Box, folder_id: str, position: int, limit: int, sort: Literal["name", "size", "modified"] = "name"
+) -> dict[str, Any]:
+    """A folder's folders, then its files, a page at a time."""
+    space, item = split(folder_id)
+    path = path_of(b, space, item)
+    if item:
+        children = _all(b, space, {"parentId": item})
+    else:
+        children = [n for n in _all(b, space) if not n.get("parentId")]
+    children.sort(key=lambda n: _order(n, sort))
+    if sort == "modified":
+        folders = [n for n in children if n.get("nodeType") == "directory"]
+        files = sorted(
+            (n for n in children if n.get("nodeType") != "directory"),
+            key=lambda n: str(n.get("modified") or ""),
+            reverse=True,
+        )
+        children = folders + files
+    return {
+        "path": path,
+        "data": [public(space, n) for n in children[position : position + limit]],
+        "total": len(children),
+        "position": position,
+    }
+
+
+def search(b: Box, space: str, words: str, limit: int = 200) -> list[dict[str, Any]]:
+    """Files and folders whose name has all these words, anywhere in the space, with where they are."""
+    wanted = [w for w in words.lower().split() if w]
+    nodes = _all(b, space)
+    by_id = {n["id"]: n for n in nodes}
+    out = []
+    for n in nodes:
+        name = str(n.get("name") or "").lower()
+        if wanted and all(w in name for w in wanted):
+            where, parent, hops = [], n.get("parentId"), 0
+            while parent and parent in by_id and hops < 50:
+                where.append(by_id[parent].get("name") or "")
+                parent, hops = by_id[parent].get("parentId"), hops + 1
+            item = public(space, n)
+            item["where"] = " / ".join(reversed(where))
+            out.append(item)
+    out.sort(key=lambda n: (not n["folder"], n["name"].lower()))
+    return out[:limit]
+
+
+# ---------------------------------------------------------------------------- changing
+
+
+def _children_named(b: Box, space: str, parent: str | None) -> dict[str, str]:
+    nodes = (
+        _all(b, space, {"parentId": parent}, ["id", "name", "parentId"])
+        if parent
+        else [n for n in _all(b, space, properties=["id", "name", "parentId"]) if not n.get("parentId")]
+    )
+    return {str(n.get("name") or "").lower(): n["id"] for n in nodes}
+
+
+def _set(b: Box, space: str, args: dict[str, Any], key: str, action: str = "created") -> dict[str, Any]:
+    answer = b.jmap.one("FileNode/set", {"accountId": space, **args}, USING)
+    failed = (answer.get("not" + action[0].upper() + action[1:]) or {}).get(key)
+    if failed and failed.get("type") == "alreadyExists":
+        raise Clash(key, join(space, failed.get("existingId")))
+    if failed and failed.get("type") == "overQuota":
+        raise FilesProblem(
+            "There's no room left: the mailbox's storage is full. Delete something, or ask an owner for more."
+        )
+    try:
+        return set_result(answer, key, action=action)
+    except JmapError as exc:
+        raise FilesProblem(exc.description or f"The mail server refused that ({exc.kind})") from None
+
+
+def create_folder(b: Box, parent_id: str, name: str) -> str:
+    space, parent = split(parent_id)
+    made = _set(b, space, {"create": {"d": {"name": clean_name(name), "parentId": parent}}}, "d")
+    return join(space, made["id"])
+
+
+def ensure_folders(b: Box, parent_id: str, parts: list[str]) -> str:
+    """Folders inside `parent_id`, one inside the next (an uploaded folder's own folders), made
+    where they aren't there yet."""
+    space, parent = split(parent_id)
+    for part in parts:
+        name = clean_name(part)
+        existing = _children_named(b, space, parent).get(name.lower())
+        if existing:
+            parent = existing
+            continue
+        parent = _set(b, space, {"create": {"d": {"name": name, "parentId": parent}}}, "d")["id"]
+    return join(space, parent)
+
+
+def _free_name(taken: set[str], name: str) -> str:
+    stem, ext = posixpath.splitext(name)
+    n = 2
+    while f"{stem} ({n}){ext}".lower() in taken:
+        n += 1
+    return f"{stem} ({n}){ext}"
+
+
+def upload(
+    b: Box,
+    folder_id: str,
+    name: str,
+    data: bytes,
+    content_type: str,
+    on_clash: Literal["ask", "replace", "keep"] = "ask",
+) -> dict[str, Any]:
+    """A file into a folder. A name already there: `ask` (Clash), `replace` its contents, or
+    `keep` both (this one gets a number)."""
+    space, parent = split(folder_id)
+    name = clean_name(name)
+    limit = max_upload(b)
+    if len(data) > limit:
+        raise FilesProblem(f"{name} is bigger than {limit // 1_000_000} MB, the most one file can be")
+    try:
+        blob = b.jmap.upload(space, data, content_type or "application/octet-stream")["blobId"]
+    except JmapError as exc:
+        raise FilesProblem(exc.description or "The mail server didn't take that file") from None
+    node = {
+        "name": name,
+        "parentId": parent,
+        "blobId": blob,
+        "type": content_type or "application/octet-stream",
+    }
+    try:
+        made = _set(b, space, {"create": {"f": node}}, "f")
+        return public(space, {**node, "id": made["id"], "nodeType": "file", "size": len(data)})
+    except Clash as clash:
+        if on_clash == "ask":
+            raise
+        existing = split(clash.existing)[1]
+        if on_clash == "replace":
+            if _node(b, space, str(existing), ["nodeType"]).get("nodeType") == "directory":
+                raise FilesProblem(f"There's a folder called {name} there already") from None
+            _set(
+                b,
+                space,
+                {"update": {existing: {"blobId": blob, "type": node["type"]}}},
+                str(existing),
+                "updated",
+            )
+            return public(space, {**node, "id": existing, "nodeType": "file", "size": len(data)})
+        node["name"] = _free_name(set(_children_named(b, space, parent)), name)
+        made = _set(b, space, {"create": {"f": node}}, "f")
+        return public(space, {**node, "id": made["id"], "nodeType": "file", "size": len(data)})
+
+
+def rename(b: Box, node_id: str, name: str) -> None:
+    space, item = split(node_id)
+    if not item:
+        raise FilesProblem("The top of a space can't be renamed")
+    try:
+        _set(b, space, {"update": {item: {"name": clean_name(name)}}}, item, "updated")
+    except Clash:
+        raise FilesProblem(f"There's already something called {name} there") from None
+
+
+def move(b: Box, node_ids: list[str], to_folder: str) -> int:
+    """Into another folder in the same space (moving between spaces is download and upload)."""
+    space, target = split(to_folder)
+    if target:
+        inside = {n["id"] for n in [_node(b, space, target, ["id"])]}
+        # Not into itself or anything inside it.
+        walk: str | None = target
+        hops = 0
+        while walk and hops < 100:
+            inside.add(walk)
+            walk = _node(b, space, walk, ["parentId"]).get("parentId")
+            hops += 1
+    else:
+        inside = set()
+    moved = 0
+    for node_id in node_ids:
+        node_space, item = split(node_id)
+        if node_space != space:
+            raise FilesProblem("Files can only be moved within the same space")
+        if not item or item in inside:
+            raise FilesProblem("A folder can't go inside itself")
+        try:
+            _set(b, space, {"update": {item: {"parentId": target}}}, item, "updated")
+        except Clash as clash:
+            raise FilesProblem(f"There's already something called {clash.name} in that folder") from None
+        moved += 1
+    return moved
+
+
+def delete(b: Box, node_ids: list[str]) -> int:
+    """Files, and folders with everything in them. For good: there's no bin."""
+    by_space: dict[str, list[str]] = {}
+    for node_id in node_ids:
+        space, item = split(node_id)
+        if item:
+            by_space.setdefault(space, []).append(item)
+    gone = 0
+    for space, items in by_space.items():
+        answer = b.jmap.one(
+            "FileNode/set", {"accountId": space, "destroy": items, "onDestroyRemoveChildren": True}, USING
+        )
+        gone += len([i for i in answer.get("destroyed") or [] if i in items])
+    return gone
+
+
+# ---------------------------------------------------------------------------- downloading
+
+
+def download(b: Box, node_id: str) -> tuple[str, str, bytes]:
+    space, item = split(node_id)
+    if not item:
+        raise FilesProblem("That's a whole space: download it as a zip")
+    n = _node(b, space, item)
+    if n.get("nodeType") == "directory" or not n.get("blobId"):
+        raise FilesProblem("That's a folder: download it as a zip")
+    name = str(n.get("name") or "file")
+    return (
+        name,
+        str(n.get("type") or "application/octet-stream"),
+        b.jmap.download(space, str(n["blobId"]), name),
+    )
+
+
+def _walk(
+    nodes: dict[str, dict[str, Any]], children: dict[str | None, list[str]], item: str, prefix: str
+) -> Iterator[tuple[str, dict[str, Any]]]:
+    n = nodes[item]
+    path = f"{prefix}{n.get('name') or 'file'}"
+    if n.get("nodeType") == "directory":
+        yield path + "/", n
+        for child in children.get(item, []):
+            yield from _walk(nodes, children, child, path + "/")
+    else:
+        yield path, n
+
+
+def zip_of(b: Box, node_ids: list[str]) -> bytes:
+    """Files and folders (with what's in them) in one zip."""
+    if not node_ids:
+        raise FilesProblem("Choose something to download")
+    space = split(node_ids[0])[0]
+    all_nodes = {n["id"]: n for n in _all(b, space)}
+    children: dict[str | None, list[str]] = {}
+    for n in all_nodes.values():
+        children.setdefault(n.get("parentId"), []).append(n["id"])
+    out = io.BytesIO()
+    total = 0
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for node_id in node_ids:
+            node_space, item = split(node_id)
+            if node_space != space:
+                raise FilesProblem("Download from one space at a time")
+            roots = [item] if item else children.get(None, [])
+            for root in roots:
+                if root not in all_nodes:
+                    continue
+                for path, n in _walk(all_nodes, children, root, ""):
+                    if path.endswith("/"):
+                        z.writestr(path, b"")
+                        continue
+                    total += int(n.get("size") or 0)
+                    if total > MAX_ZIP_BYTES:
+                        raise FilesProblem("That's more than 1 GB: download fewer at a time")
+                    z.writestr(path, b.jmap.download(space, str(n["blobId"]), str(n.get("name") or "file")))
+    return out.getvalue()

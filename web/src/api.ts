@@ -345,3 +345,49 @@ export interface EventBody {
 export const TZ: string = (() => {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
 })();
+
+// ---------------------------------------------------------------------------- files
+
+export interface Space { id: string; name: string; kind: 'mine' | 'team' | 'shared'; can_write: boolean }
+export interface Spaces { data: Space[]; storage: { used: number; limit: number } | null; max_upload: number }
+export interface FolderRef { id: string; parent: string; name: string }
+export interface FileNode {
+  id: string;
+  parent: string;
+  name: string;
+  folder: boolean;
+  size: number | null;
+  type: string | null;
+  modified: string | null;
+  can_change: boolean;
+  /** Where it is, for search results. */
+  where?: string;
+}
+export interface FilePage { path: Array<{ id: string; name: string }>; data: FileNode[]; total: number; position: number }
+
+/** Uploads a file with its progress (0–1) as it goes. On a clash the server answers 409. */
+export function uploadFile(fields: Record<string, string>, file: File, onProgress: (done: number) => void): Promise<FileNode> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    Object.entries(fields).forEach(([k, v]) => form.append(k, v));
+    form.append('file', file, file.name);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', apiUrl('/files/upload'));
+    xhr.withCredentials = true;
+    if (csrfToken) xhr.setRequestHeader('X-CSRF-Token', csrfToken);
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => {
+      let body: Record<string, unknown> | null = null;
+      try { body = JSON.parse(xhr.responseText) as Record<string, unknown>; } catch { body = null; }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as unknown as FileNode);
+      else reject(new ApiError(xhr.status, body));
+    };
+    xhr.onerror = () => reject(new TypeError('network'));
+    xhr.send(form);
+  });
+}
+
+export function filesUrl(path: string): string {
+  return apiUrl(path);
+}

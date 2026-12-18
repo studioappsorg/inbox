@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.9.0 (18 Dec 2026)
+
+Files (design §5).
+
+- **Files** joins Mail and Calendar on the toolbar down the right.
+- **On the left**, the folder tree: *My files*, then each team's files (every shared mailbox has
+  a files space of its own, for its members), then anything shared with you. ▸ opens a folder's
+  folders; the folder you're in is highlighted, with the tree open down to it. *Upload* and
+  *+ New folder* at the top; at the bottom, how much of your storage is used (mail and files share
+  it).
+- **In the middle**, the folder you're in, with where it is across the top: its folders first,
+  then its files, at every level, with each one's size and when it changed. A page at a time,
+  sized to the window, so nothing scrolls.
+- **Drop files anywhere in the middle** to upload them to that folder; drop a whole folder and
+  its own folders come too. Each upload shows its progress. A name that's already there asks:
+  *Replace it*, *Keep both* (the new one gets a number) or *Skip it*. One file can be up to 50 MB.
+- **Click a file** to see it in a pop-up: pictures, PDFs and plain text are shown, anything else
+  can be downloaded. *Download*, *Rename*, *Move…* and *Delete…* (there's no bin).
+- **Tick several** to move them, download them (as a zip, folders and all) or delete them.
+- **Search** finds files and folders by name anywhere in the space you're in, and says where they
+  are.
+- Files are the mail server's own (JMAP for File Storage), so they're in the backups with the
+  mail.
+
 ## 0.8.0 (18 Dec 2026)
 
 Calendars with people (design §4).
