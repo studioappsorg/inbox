@@ -325,9 +325,11 @@ OUTSIDE_PATHS = (
     "/mail/config-v1.1.xml",
     "/autodiscover/",
     "/Autodiscover/",
+    "/dav/",
 )
 """Reached without the base path: the hub's calls, the health check, and what the hub's Caddy sends
-from mail.<domain>, autoconfig.<domain> and autodiscover.<domain> (Let's Encrypt and mail apps),
+from mail.<domain>, autoconfig.<domain> and autodiscover.<domain> (Let's Encrypt, mail apps, and
+WebDAV/CalDAV for desktops and phones),
 which come with no account: those answer from the address asked about."""
 
 

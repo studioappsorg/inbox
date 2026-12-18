@@ -541,7 +541,7 @@ function CalendarBox({ calendar, colours, onClose }: { calendar?: Calendar; colo
           {error && <Notice tone="error">{error}</Notice>}
           <label class="field"><span>Name</span><input value={name} required maxLength={100} autoFocus onInput={(e) => setName(e.currentTarget.value)} /></label>
           <ColourPick colours={colours} value={colour} onValue={setColour} />
-          {calendar?.can_share && <ShareWith calendarId={calendar.id} />}
+          {calendar?.can_share && <ShareWith url={`/calendar/calendars/${encodeURIComponent(calendar.id)}/sharing`} />}
           {asking && <Notice tone="warning">Delete {calendar?.name} and every event in it? This can't be undone.</Notice>}
         </div>
         <div class="ui-modal__foot">
@@ -556,9 +556,10 @@ function CalendarBox({ calendar, colours, onClose }: { calendar?: Calendar; colo
 }
 
 /** Who else sees a calendar, or may change it too. Saved as you choose. */
-function ShareWith({ calendarId }: { calendarId: string }) {
+/** Who else sees (or may change) a calendar or a folder; `url` is its sharing address. */
+export function ShareWith({ url }: { url: string }) {
   const people = usePeople().filter((p) => !p.team);
-  const [shared, reload] = useLoad(() => api<{ people: Record<string, 'see' | 'change'> }>(`/calendar/calendars/${encodeURIComponent(calendarId)}/sharing`), [calendarId]);
+  const [shared, reload] = useLoad(() => api<{ people: Record<string, 'see' | 'change'> }>(url), [url]);
   const [busy, error, run] = useAction();
   if (!people.length) return null;
   const now = shared.state === 'ready' ? shared.data.people : {};
@@ -566,7 +567,7 @@ function ShareWith({ calendarId }: { calendarId: string }) {
     run(async () => {
       const next = { ...now };
       if (level) next[email] = level; else delete next[email];
-      await api(`/calendar/calendars/${encodeURIComponent(calendarId)}/sharing`, 'PUT', { people: next });
+      await api(url, 'PUT', { people: next });
       reload();
     });
   return (

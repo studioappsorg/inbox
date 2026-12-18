@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import Field
 
-from .. import compose, labels, mail, mailboxes
+from .. import compose, files, labels, mail, mailboxes
 from ..db import transaction
 from ..deps import AppSettings, Db, UserPrincipal
 from ..errors import ProblemError
@@ -308,6 +308,30 @@ async def upload(
         )
     )
     return result
+
+
+class FromFiles(Strict):
+    ids: list[str] = Field(min_length=1, max_length=20)
+
+
+@router.post("/{box}/attachments/from-files", summary="Attach files from Files (then send their blob_ids)")
+def attach_from_files(
+    box: str, body: FromFiles, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    reachable = _guard(lambda: b.jmap.accounts())
+    out = []
+    for node_id in body.ids:
+        if files.split(node_id)[0] not in reachable:
+            raise ProblemError(
+                404, "not-found", "Not found", "That file isn't yours, or isn't shared with you."
+            )
+        try:
+            name, kind, data = _guard(lambda node_id=node_id: files.download(b, node_id))
+        except files.FilesProblem as exc:
+            raise ProblemError(422, "files", str(exc), None) from None
+        out.append(_guard(lambda name=name, kind=kind, data=data: compose.upload(b, data, kind, name)))
+    return {"data": out}
 
 
 # ---------------------------------------------------------------------------- live updates

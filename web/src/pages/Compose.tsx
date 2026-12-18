@@ -10,12 +10,15 @@ import { api, upload, sizeText, who, type DraftBody, type MessageDetail, type My
 import { useSession } from '../session';
 import { RichEditor } from '../editor';
 import { addressesText, describe, parseAddresses } from '../ui';
+import { FilesPicker } from '../files/Picker';
 
 export interface ComposeStart {
   box: string;
   reply?: MessageDetail;
   mode?: 'reply' | 'all' | 'forward';
   draft?: string;
+  /** Files to attach to start with (Email it, from Files). */
+  files?: string[];
 }
 
 function escape(text: string): string {
@@ -42,15 +45,16 @@ interface Ready {
   bcc: string;
   subject: string;
   html: string;
+  attachments: Uploaded[];
   error: string | null;
 }
 
 async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
-  const blank: Ready = { to: '', cc: '', bcc: '', subject: '', html: '<p><br></p>', error: null };
+  const blank: Ready = { to: '', cc: '', bcc: '', subject: '', html: '<p><br></p>', attachments: [], error: null };
   if (start.draft) {
     try {
       const d = await api<MessageDetail>(`/mail/${start.box}/messages/${start.draft}?keep_unread=1`);
-      return { to: addressesText(d.to), cc: addressesText(d.cc), bcc: addressesText(d.bcc), subject: d.subject, html: d.html, error: null };
+      return { ...blank, to: addressesText(d.to), cc: addressesText(d.cc), bcc: addressesText(d.bcc), subject: d.subject, html: d.html };
     } catch (e) {
       return { ...blank, error: describe(e) };
     }
@@ -58,6 +62,15 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
   const sig = await api<Prefs>('/me/prefs').then((p) => p.signature).catch(() => '');
   const signed = sig ? `<p><br></p><div class="signature">${sig}</div>` : '';
   const m = start.reply;
+  if (start.files?.length) {
+    try {
+      const got = await api<{ data: Uploaded[] }>(`/mail/${start.box}/attachments/from-files`, 'POST', { ids: start.files });
+      const names = got.data.map((f) => f.name);
+      return { ...blank, subject: names.length === 1 ? names[0]! : `${names.length} files`, html: `<p><br></p>${signed}`, attachments: got.data };
+    } catch (e) {
+      return { ...blank, html: `<p><br></p>${signed}`, error: describe(e) };
+    }
+  }
   if (!m) return { ...blank, html: `<p><br></p>${signed}` };
   if (start.mode === 'forward') return { ...blank, subject: prefix(m.subject, 'Fwd:'), html: `<p><br></p>${signed}${forwarded(m)}` };
   const mine = boxes.find((b) => b.id === start.box)?.address.toLowerCase();
@@ -87,12 +100,14 @@ function Composer({ start, boxes, ready, onClose }: { start: ComposeStart; boxes
   const [bcc, setBcc] = useState(ready.bcc);
   const [showCc, setShowCc] = useState(Boolean(ready.cc || ready.bcc));
   const [subject, setSubject] = useState(ready.subject);
-  const [files, setFiles] = useState<Uploaded[]>([]);
+  const [files, setFiles] = useState<Uploaded[]>(ready.attachments);
+  const [fromFiles, setFromFiles] = useState(false);
+  const [picking, setPicking] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | null>(start.draft ?? null);
   const [error, setError] = useState<string | null>(ready.error);
   const [busy, setBusy] = useState<'' | 'send' | 'save' | 'upload'>('');
   const editor = useRef<HTMLDivElement>(null);
-  const changed = useRef(false);
+  const changed = useRef(Boolean(ready.attachments.length));
 
   const body = (): DraftBody | null => {
     const lists = [parseAddresses(to), parseAddresses(cc), parseAddresses(bcc)];
@@ -193,7 +208,10 @@ function Composer({ start, boxes, ready, onClose }: { start: ComposeStart; boxes
             <label class="compose__row"><span>Subject</span><input value={subject} onInput={(e) => setSubject(e.currentTarget.value)} /></label>
           </div>
           <RichEditor editor={editor} label="Message" initial={ready.html} onChange={() => { changed.current = true; }} onError={setError}
-                      extra={<label class="btn compose__attach">📎 Attach<input type="file" multiple hidden onChange={(e) => void attach(e.currentTarget.files)} /></label>} />
+                      extra={<>
+                        <label class="btn compose__attach">📎 Attach<input type="file" multiple hidden onChange={(e) => void attach(e.currentTarget.files)} /></label>
+                        <button type="button" class="btn compose__attach" onClick={() => setFromFiles(true)}>🗂 From Files</button>
+                      </>} />
           {files.length > 0 && (
             <ul class="attachments">
               {files.map((f) => (
@@ -214,6 +232,17 @@ function Composer({ start, boxes, ready, onClose }: { start: ComposeStart; boxes
           }}>Discard</Button>
         </div>
       </form>
+      {fromFiles && (
+        <FilesPicker mode="files" title="Attach from Files" busy={picking === '…'} error={picking && picking !== '…' ? picking : null}
+                     action={(chosen) => (chosen.length ? `Attach ${chosen.length === 1 ? chosen[0]!.name : `${chosen.length} files`}` : 'Choose files')}
+                     onClose={() => { setFromFiles(false); setPicking(null); }}
+                     onPick={(_, chosen) => {
+                       setPicking('…');
+                       api<{ data: Uploaded[] }>(`/mail/${from}/attachments/from-files`, 'POST', { ids: chosen.map((c) => c.id) })
+                         .then((got) => { setFiles((f) => [...f, ...got.data]); changed.current = true; setFromFiles(false); setPicking(null); })
+                         .catch((e) => setPicking(describe(e)));
+                     }} />
+      )}
     </Modal>
   );
 }

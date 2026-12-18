@@ -162,7 +162,7 @@ export interface Summary {
 
 export interface MessagePage { data: Summary[]; total: number; position: number }
 
-export interface Attachment { name: string; type: string; size: number; url: string; inline: boolean }
+export interface Attachment { name: string; type: string; size: number; blob_id: string; url: string; inline: boolean }
 
 export interface MessageDetail extends Omit<Summary, 'attachments'> {
   reply_to: EmailAddress[];
@@ -234,6 +234,9 @@ export interface ServerSettings {
   incoming: { protocol: string; host: string; port: number; security: string };
   outgoing: { protocol: string; host: string; port: number; security: string };
   outgoing_alt: { protocol: string; host: string; port: number; security: string };
+  files: string;
+  calendars: string;
+  contacts: string;
 }
 export interface Prefs { signature: string; out_of_office: OutOfOffice; rules: Rule[]; address: string; server: ServerSettings }
 

@@ -16,6 +16,8 @@ import {
 import { navigate } from '../router';
 import { describe, useAction, useLoad } from '../ui';
 import { Screen, rememberPlace } from './Shell';
+import { emailFiles } from './Mail';
+import { ShareWith } from './Calendar';
 
 const ROW = 41;
 
@@ -70,6 +72,7 @@ export function FilesScreen({ path }: { path: string }) {
   const refresh = () => { setAgain((n) => n + 1); reloadSpaces(); };
   const [crumbs, setCrumbs] = useState<FilePage['path']>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [shownFolders, setShownFolders] = useState<Set<string>>(new Set());
   useEffect(() => setSelected(new Set()), [folder]);
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<FileNode[] | null>(null);
@@ -83,13 +86,16 @@ export function FilesScreen({ path }: { path: string }) {
 
   // ---- uploads
   const [uploads, setUploads] = useState<Upload[]>([]);
-  const [clash, setClash] = useState<{ pending: Pending[]; name: string } | null>(null);
+  const [clash, setClash] = useState<{ pending: Pending[]; name: string; into: string } | null>(null);
+  const [sort, setSort] = useState<'name' | 'size' | 'modified'>('name');
+  const [sharing, setSharing] = useState(false);
+  const [dropOn, setDropOn] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const maxUpload = spacesLoad.state === 'ready' ? spacesLoad.data.max_upload : 50_000_000;
 
-  const send = async (items: Pending[], onClash: 'ask' | 'replace' | 'keep' = 'ask') => {
-    if (!folder) return;
+  const send = async (items: Pending[], onClash: 'ask' | 'replace' | 'keep' = 'ask', into: string | null = folder) => {
+    if (!into) return;
     for (let i = 0; i < items.length; i++) {
       const { file, path: rel } = items[i]!;
       const key = `${Date.now()}-${i}-${file.name}`;
@@ -99,12 +105,12 @@ export function FilesScreen({ path }: { path: string }) {
       }
       setUploads((u) => [...u, { key, name: rel || file.name, done: 0 }]);
       try {
-        await uploadFile({ folder, path: rel, on_clash: onClash }, file, (d) => setUploads((u) => u.map((x) => (x.key === key ? { ...x, done: d } : x))));
+        await uploadFile({ folder: into, path: rel, on_clash: onClash }, file, (d) => setUploads((u) => u.map((x) => (x.key === key ? { ...x, done: d } : x))));
         setUploads((u) => u.filter((x) => x.key !== key));
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) {
           setUploads((u) => u.filter((x) => x.key !== key));
-          setClash({ pending: items.slice(i), name: rel || file.name });
+          setClash({ pending: items.slice(i), name: rel || file.name, into });
           refresh();
           return;
         }
@@ -139,7 +145,8 @@ export function FilesScreen({ path }: { path: string }) {
 
   // ---- the list
   const writable = space?.can_write ?? false;
-  const of = `${folder}|${again}`;
+  const of = `${folder}|${again}|${sort}`;
+  const mineHere = space?.kind === 'mine' && folder !== null && !folder.endsWith('.');
   const ids = [...selected];
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const remove = () =>
@@ -196,10 +203,13 @@ export function FilesScreen({ path }: { path: string }) {
               <span key={c.id}> › <a href="#" onClick={(e) => { e.preventDefault(); navigate(folderHref(c.id)); }}>{c.name}</a></span>
             ))}
           </nav>
+          <div class="files__tools">
+          {mineHere && <Button onClick={() => setSharing(true)}>Share…</Button>}
           <form class="files__search" role="search" onSubmit={(e) => { e.preventDefault(); void doSearch(); }}>
-            <input type="search" placeholder={`Search ${space?.name ?? 'files'}`} value={search}
+            <input type="search" placeholder={`Find by name in ${space?.name ?? "Files"}`} value={search}
                    onInput={(e) => { setSearch(e.currentTarget.value); if (!e.currentTarget.value) setFound(null); }} />
           </form>
+          </div>
         </header>
         {error && <Notice tone="error">{error}</Notice>}
         {uploads.length > 0 && (
@@ -222,8 +232,9 @@ export function FilesScreen({ path }: { path: string }) {
             row={ROW}
             head={38}
             load={async (limit, offset) => {
-              const got = await api<FilePage>(`/files/list/${encodeURIComponent(folder)}?position=${offset}&limit=${Math.min(limit, 200)}`);
+              const got = await api<FilePage>(`/files/list/${encodeURIComponent(folder)}?position=${offset}&limit=${Math.min(limit, 200)}&sort=${sort}`);
               setCrumbs(got.path);
+              setShownFolders(new Set(got.data.filter((n) => n.folder).map((n) => n.id)));
               return got;
             }}
             problem={describe}
@@ -238,11 +249,22 @@ export function FilesScreen({ path }: { path: string }) {
                     <input type="checkbox" aria-label="Select all" checked={nodes.length > 0 && nodes.every((n) => selected.has(n.id))}
                            onChange={(e) => setSelected(e.currentTarget.checked ? new Set(nodes.map((n) => n.id)) : new Set())} />
                   </th>
-                  <th>Name</th><th class="files__size">Size</th><th class="files__when">Changed</th>
+                  <SortHead label="Name" by="name" sort={sort} onSort={setSort} />
+                  <SortHead label="Size" by="size" sort={sort} onSort={setSort} cls="files__size" />
+                  <SortHead label="Changed" by="modified" sort={sort} onSort={setSort} cls="files__when" />
                 </tr></thead>
                 <tbody>
                   {nodes.map((n) => (
-                    <tr key={n.id} class={selected.has(n.id) ? 'is-selected' : ''}>
+                    <tr key={n.id} class={`${selected.has(n.id) ? 'is-selected' : ''}${dropOn === n.id ? ' is-drop-target' : ''}`}
+                        onDragOver={n.folder && writable ? (e) => { e.preventDefault(); e.stopPropagation(); setDragging(true); setDropOn(n.id); } : undefined}
+                        onDragLeave={n.folder ? () => setDropOn((d) => (d === n.id ? null : d)) : undefined}
+                        onDrop={n.folder && writable ? (e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDragging(false);
+                          setDropOn(null);
+                          if (e.dataTransfer) void fromDrop(e.dataTransfer).then((items) => send(items, 'ask', n.id));
+                        } : undefined}>
                       <td class="files__tick"><input type="checkbox" checked={selected.has(n.id)} onChange={() => toggle(n.id)} aria-label={`Select ${n.name}`} /></td>
                       <td>
                         <button type="button" class="files__name" onClick={() => (n.folder ? navigate(folderHref(n.id)) : setOpened(n))}>
@@ -263,14 +285,24 @@ export function FilesScreen({ path }: { path: string }) {
             <span class="muted">{selected.size} chosen</span>
             {writable && <Button onClick={() => setMoving(ids)}>Move…</Button>}
             <a class="btn" href={filesUrl(`/files/zip?ids=${encodeURIComponent(ids.join(','))}`)} download>Download</a>
+            {selected.size <= 20 && (
+              <Button disabled={ids.some((id) => shownFolders.has(id))} title={ids.some((id) => shownFolders.has(id)) ? 'Folders can’t be emailed: download them as a zip' : undefined}
+                      onClick={() => emailFiles(ids)}>Email</Button>
+            )}
             {writable && (asking
               ? <><Button variant="danger" busy={busy} onClick={() => void remove()}>Yes, delete {selected.size}</Button><Button onClick={() => setAsking(false)}>Keep</Button></>
               : <Button variant="danger" onClick={() => setAsking(true)}>Delete…</Button>)}
           </div>
         )}
         {asking && <Notice tone="warning">Delete {selected.size === 1 ? 'this' : `these ${selected.size}`}, and everything in any folders? There's no bin: it's gone for good.</Notice>}
-        {dragging && <div class="files__drop" aria-hidden="true">Drop to upload to {crumbs[crumbs.length - 1]?.name ?? space?.name}</div>}
+        {dragging && !dropOn && <div class="files__drop" aria-hidden="true">Drop to upload to {crumbs[crumbs.length - 1]?.name ?? space?.name}</div>}
       </div>
+      {sharing && folder && (
+        <Modal title={`Share ${crumbs[crumbs.length - 1]?.name ?? 'this folder'}`} intro="Everything in it, folders too." onClose={() => setSharing(false)}>
+          <div class="ui-modal__body"><ShareWith url={`/files/nodes/${encodeURIComponent(folder)}/sharing`} /></div>
+          <div class="ui-modal__foot"><Button variant="primary" onClick={() => setSharing(false)}>Done</Button></div>
+        </Modal>
+      )}
       {making && folder && (
         <NameBox title="New folder" label="Name" initial="" onClose={() => setMaking(false)}
                  save={async (name) => { const r = await api<{ id: string }>('/files/folders', 'POST', { parent: folder, name }); refresh(); navigate(folderHref(r.id)); }} />
@@ -286,13 +318,21 @@ export function FilesScreen({ path }: { path: string }) {
         <Modal title={`${clash.name} is already here`} onClose={() => setClash(null)}>
           <div class="ui-modal__body"><p>There's already a file called {clash.name} in this folder.</p></div>
           <div class="ui-modal__foot">
-            <Button variant="primary" onClick={() => { const p = clash.pending; setClash(null); void send(p, 'replace'); }}>Replace it</Button>
-            <Button onClick={() => { const p = clash.pending; setClash(null); void send(p, 'keep'); }}>Keep both</Button>
-            <Button onClick={() => { const p = clash.pending.slice(1); setClash(null); if (p.length) void send(p); }}>Skip it</Button>
+            <Button variant="primary" onClick={() => { const { pending, into } = clash; setClash(null); void send(pending, 'replace', into); }}>Replace it</Button>
+            <Button onClick={() => { const { pending, into } = clash; setClash(null); void send(pending, 'keep', into); }}>Keep both</Button>
+            <Button onClick={() => { const { pending, into } = clash; setClash(null); if (pending.length > 1) void send(pending.slice(1), 'ask', into); }}>Skip it</Button>
           </div>
         </Modal>
       )}
     </Screen>
+  );
+}
+
+function SortHead({ label, by, sort, onSort, cls }: { label: string; by: 'name' | 'size' | 'modified'; sort: string; onSort: (by: 'name' | 'size' | 'modified') => void; cls?: string }) {
+  return (
+    <th class={cls} aria-sort={sort === by ? (by === 'name' ? 'ascending' : 'descending') : undefined}>
+      <button type="button" class="files__sort" onClick={() => onSort(by)}>{label}{sort === by ? (by === 'name' ? ' ▲' : ' ▼') : ''}</button>
+    </th>
   );
 }
 
@@ -421,6 +461,7 @@ function FileBox({ node, writable, onClose, onChanged, onMove }: { node: FileNod
       </div>
       <div class="ui-modal__foot">
         <a class="btn btn--primary" href={url} download={node.name}>Download</a>
+        <Button onClick={() => emailFiles([node.id])}>Email it</Button>
         {writable && node.can_change && <Button onClick={() => setRenaming(true)}>Rename</Button>}
         {writable && node.can_change && <Button onClick={onMove}>Move…</Button>}
         {writable && node.can_change && (asking

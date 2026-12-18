@@ -406,6 +406,7 @@ def read(
                 "name": a.get("name") or "attachment",
                 "type": a.get("type") or "application/octet-stream",
                 "size": a.get("size") or 0,
+                "blob_id": a["blobId"],
                 "url": _attachment_url(base, b, message_id, a["blobId"], a.get("name") or "attachment"),
                 "inline": bool(a.get("cid")) and (a.get("disposition") or "") != "attachment",
             }
