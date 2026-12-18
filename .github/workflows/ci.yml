@@ -76,6 +76,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/new.tgz" -C "$RUNNER_TEMP/new" stalwart
           tar -xzf "$RUNNER_TEMP/old.tgz" -C "$RUNNER_TEMP/old" stalwart
           tar -xJf "$RUNNER_TEMP/m.tar.xz" -C "$RUNNER_TEMP"
+          chmod 755 "$RUNNER_TEMP/new/stalwart" "$RUNNER_TEMP/old/stalwart"
           grep -q "MIGRATE_VERSION=${MIGRATE_VERSION}" server/Dockerfile || { echo "::error::Dockerfile bundles another stalwart-migrate"; exit 1; }
       - name: The last Inbox on Stalwart 0.16
         run: |

@@ -162,7 +162,8 @@ def make_old_install(args: argparse.Namespace, work: Path) -> None:
         assert r.status_code == 201, r.text
         print("Old install made: a message, a file and an event, on Stalwart 0.16")
     except BaseException:
-        print((work / "old.log").read_text(errors="replace")[-4000:])
+        lines = (work / "old.log").read_text(errors="replace").splitlines()
+        print("\n".join(line for line in lines if "HTTP/1.1" not in line)[-6000:])
         mail_log = work / "data" / "stalwart" / "logs" / "console.log"
         if mail_log.exists():
             print(mail_log.read_text(errors="replace")[-3000:])
