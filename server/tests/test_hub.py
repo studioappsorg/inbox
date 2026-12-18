@@ -37,13 +37,13 @@ def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def token(aud: str = "inbox") -> str:
+def token(aud: str = "inbox", **claims: str) -> str:
     issued = int(time.time())
     parts = [
         _b64(json.dumps(p, separators=(",", ":")).encode())
         for p in (
             {"alg": "EdDSA", "typ": "JWT", "kid": KID},
-            {"aud": aud, "iat": issued, "exp": issued + 120},
+            {"aud": aud, "iat": issued, "exp": issued + 120, **claims},
         )
     ]
     signing_input = ".".join(parts)
@@ -247,3 +247,94 @@ def test_behind_the_hub_only_its_own_folders_are_written(tmp_path: Path) -> None
         server.stop()
     assert sorted(p.name for p in data.iterdir()) == ["_apps"]
     assert {p.name for p in (data / "_apps" / "inbox").iterdir()} >= {"stalwart", "secrets", "backups"}
+
+
+def test_bookings_puts_appointments_on_calendars_and_reads_busy_times(app: TestClient) -> None:
+    domain = f"acme-{time.monotonic_ns()}-hub-tests.net"
+    app.post(
+        "/_studio/accounts/acme/provision", json={"account_id": IDS["acme"], "name": "Acme"}, headers=signed()
+    )
+    ben = {
+        "id": "usr_ben",
+        "userName": "ben@acme-hub-tests.net",
+        "name": {"formatted": "Ben Baker"},
+        "role": "user",
+    }
+    assert app.put("/_studio/accounts/acme/users/usr_ben", json=ben, headers=signed()).status_code == 200
+    assert app.put(f"{BASE}/settings/domain", json={"domain": domain}, headers=person()).status_code == 200
+    as_bookings = {"Authorization": f"Bearer {token(**{'from': 'bookings'})}"}
+    ask = "/_studio/accounts/acme/answers/"
+    assert any(a["name"] == "calendar.put" for a in app.get("/_studio/manifest").json()["answers"])
+    # Only Bookings asks, and only signed.
+    assert app.post(ask + "calendar.busy", json={}, headers=signed()).status_code == 403
+    assert app.post(ask + "calendar.busy", json={}).status_code == 401
+    appt = {
+        "email": "ben@acme-hub-tests.net", "ref": "bkg_01", "title": "Massage with Kim",
+        "start": "2026-12-21T01:00:00Z", "end": "2026-12-21T02:00:00Z", "location": "Room 2",
+    }  # fmt: skip
+    r = app.post(ask + "calendar.put", json=appt, headers=as_bookings)
+    assert r.status_code == 200 and r.json() == {"ok": True, "changed": False}, r.text
+    r = app.post(
+        ask + "calendar.put", json={**appt, "title": "Massage with Kim (moved)"}, headers=as_bookings
+    )
+    assert r.json()["changed"] is True
+    assert (
+        app.post(
+            ask + "calendar.put", json={**appt, "email": "nobody@x.test"}, headers=as_bookings
+        ).status_code
+        == 404
+    )
+    bens = person(user="usr_ben", role="user", email="ben@acme-hub-tests.net")
+    cals = app.get(f"{BASE}/calendar/calendars", headers=bens).json()["data"]
+    booked = next(c for c in cals if c["from_bookings"])
+    assert (
+        booked["name"] == "From Bookings"
+        and not booked["can_write"]
+        and "Bookings" in booked["read_only_reason"]
+    )
+    events = app.get(f"{BASE}/calendar/events?start=2026-12-21&end=2026-12-21&tz=UTC", headers=bens).json()[
+        "data"
+    ]
+    mine = [e for e in events if e["from_bookings"]]
+    assert [(e["title"], e["start"], e["location"]) for e in mine] == [
+        ("Massage with Kim (moved)", "2026-12-21T01:00", "Room 2")
+    ]
+    moved = app.post(
+        f"{BASE}/calendar/events/{mine[0]['id']}/move",
+        json={"start": "2026-12-21T05:00", "end": "2026-12-21T06:00", "tz": "UTC"},
+        headers=bens,
+    )
+    assert moved.status_code == 403
+    # Ben's own dentist counts as busy for Bookings; Bookings' own doesn't.
+    own = next(c for c in cals if c["default"])
+    made = app.post(
+        f"{BASE}/calendar/events",
+        json={
+            "calendar_id": own["id"],
+            "title": "Dentist",
+            "start": "2026-12-21T03:00",
+            "end": "2026-12-21T04:00",
+            "time_zone": "UTC",
+        },
+        headers=bens,
+    )
+    assert made.status_code == 201, made.text
+    r = app.post(ask + "calendar.busy", json={
+        "people": [{"email": "ben@acme-hub-tests.net", "tz": "Australia/Perth"}, {"email": "nobody@x.test"}],
+        "start": "2026-12-20T00:00:00Z", "end": "2026-12-23T00:00:00Z",
+    }, headers=as_bookings)  # fmt: skip
+    assert r.status_code == 200, r.text
+    assert r.json()["busy"] == {
+        "ben@acme-hub-tests.net": [{"start": "2026-12-21T03:00:00Z", "end": "2026-12-21T04:00:00Z"}],
+        "nobody@x.test": None,
+    }
+    r = app.post(
+        ask + "calendar.remove",
+        json={"email": "ben@acme-hub-tests.net", "ref": "bkg_01"},
+        headers=as_bookings,
+    )
+    assert r.json() == {"removed": True}
+    events = app.get(f"{BASE}/calendar/events?start=2026-12-21&end=2026-12-21&tz=UTC", headers=bens).json()[
+        "data"
+    ]
+    assert [e["title"] for e in events] == ["Dentist"]

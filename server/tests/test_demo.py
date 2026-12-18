@@ -57,7 +57,10 @@ def test_the_mailboxes_and_their_mail(app: TestClient, sink: Sink) -> None:
     assert r.status_code == 200, r.text
     result = r.json()
     messages = DOC["records"]["messages"]
-    assert result["counts"] == {"mailboxes": 3, "messages": len(messages)} and result["warnings"] == []
+    records = DOC["records"]
+    assert result["counts"] == {
+        "mailboxes": 3, "messages": len(messages), "events": len(records["events"]), "files": len(records["files"]),
+    } and result["warnings"] == []  # fmt: skip
     assert app.get(f"{STUDIO}/demo", headers=signed()).json()["empty"] is False
 
     # Ada (an owner) has her own mailbox and hello@, with its threads in Inbox, Sent and Junk.
@@ -84,6 +87,21 @@ def test_the_mailboxes_and_their_mail(app: TestClient, sink: Sink) -> None:
     }
     jordan = person(user="usr_jordan", role="user", email="accounts@swanriveryoga.example")
     assert set(boxes(app, jordan)) == {"jordan"}
+
+    # The team meeting is in hello@'s calendar, every Monday; Priya's physio is in hers.
+    team_start = next(e for e in records["events"] if e["title"] == "Team meeting")["start"][:10]
+    week = app.get(
+        f"{BASE}/calendar/events?start={team_start}&end={team_start}&tz=Australia/Perth", headers=PRIYA
+    )
+    assert any(e["title"] == "Team meeting" and e["repeating"] for e in week.json()["data"]), week.text
+    physio = next(e for e in records["events"] if e["title"] == "Physio")["start"][:10]
+    theirs = app.get(f"{BASE}/calendar/events?start={physio}&end={physio}&tz=Australia/Perth", headers=PRIYA)
+    assert "Physio" in [e["title"] for e in theirs.json()["data"]]
+    # hello@'s files: the timetable and the pose sheets, in folders.
+    spaces = app.get(f"{BASE}/files/spaces", headers=PRIYA).json()["data"]
+    team = next(sp for sp in spaces if sp["kind"] == "team")
+    top = [n["name"] for n in app.get(f"{BASE}/files/list/{team['id']}.", headers=PRIYA).json()["data"]]
+    assert {"Timetable", "Pose sheets", "Policies", "Marketing"} <= set(top)
 
     # Nothing was sent.
     time.sleep(0.5)

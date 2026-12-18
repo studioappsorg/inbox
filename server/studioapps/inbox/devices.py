@@ -24,6 +24,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
 
 import segno
 
@@ -144,9 +145,9 @@ def revoke(server: MailServer, conn: sqlite3.Connection, row: sqlite3.Row, devic
 
 
 def mobileconfig(settings: Settings, address: str, name: str, password: str, business: str) -> bytes:
-    """An Apple configuration profile with one mail account in it, password included, so the
-    phone needs nothing typed. Unsigned: the phone says "Not verified", which is normal for
-    profiles like this."""
+    """An Apple configuration profile with the mail account and the calendars (CalDAV, through
+    Inbox's /dav/, dav.py) in it, password included, so the phone needs nothing typed. Unsigned:
+    the phone says "Not verified", which is normal for profiles like this."""
     host = settings.mail_hostname
     p = settings.ports
     account = {
@@ -175,16 +176,30 @@ def mobileconfig(settings: Settings, address: str, name: str, password: str, bus
         "SMIMEEnabled": False,
         "allowMailDrop": True,
     }
+    calendars = {
+        "PayloadType": "com.apple.caldav.account",
+        "PayloadVersion": 1,
+        "PayloadIdentifier": f"inbox.{host}.caldav.{uuid.uuid4()}",
+        "PayloadUUID": str(uuid.uuid4()).upper(),
+        "PayloadDisplayName": f"{business or 'Work'} calendars",
+        "CalDAVAccountDescription": f"{business or 'Work'} calendars",
+        "CalDAVHostName": host,
+        "CalDAVPort": 443,
+        "CalDAVUseSSL": True,
+        "CalDAVUsername": address,
+        "CalDAVPassword": password,
+        "CalDAVPrincipalURL": f"https://{host}/dav/pal/{quote(address)}/",
+    }
     profile = {
         "PayloadType": "Configuration",
         "PayloadVersion": 1,
         "PayloadIdentifier": f"inbox.{host}.{uuid.uuid4()}",
         "PayloadUUID": str(uuid.uuid4()).upper(),
         "PayloadDisplayName": f"{business or 'Work'} email: {address}",
-        "PayloadDescription": "Adds your work email to Mail.",
+        "PayloadDescription": "Adds your work email to Mail, and your calendars to Calendar.",
         "PayloadOrganization": business or host,
         "PayloadRemovalDisallowed": False,
-        "PayloadContent": [account],
+        "PayloadContent": [account, calendars],
     }
     return plistlib.dumps(profile)
 
@@ -216,6 +231,7 @@ def phone_page(settings: Settings, setup: Setup, profile_url: str) -> str:
             row("Outgoing (SMTP) server", s["outgoing"]["host"]),
             row("Outgoing port", f"{s['outgoing']['port']} (STARTTLS)"),
             row("Username (both)", setup.address),
+            row("Calendars (CalDAV) address", s["calendars"]),
         ]
     )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -230,7 +246,8 @@ button,.b{{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid #2f5
 <p><strong>iPhone or iPad:</strong> tap below, then open Settings and tap <em>Profile Downloaded</em>, then Install.</p>
 <a class="b" href="{html.escape(profile_url)}">Add to iPhone</a>
 <p><strong>Android and other phones:</strong> in your mail app choose <em>Add account</em>, then <em>Other</em> or
-<em>IMAP</em>, and use these:</p>{rows}
+<em>IMAP</em>, and use these. For calendars, add a CalDAV account (on Android, with the free
+DAVx⁵ app) with the same address and password and the calendars address.</p>{rows}
 <p style="font-size:13px;color:#777">This page stops working 15 minutes after it was made.</p></body></html>"""
 
 
