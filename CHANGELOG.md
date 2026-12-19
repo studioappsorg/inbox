@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.23.0 (19 Dec 2026)
+
+Passwords: when someone goes.
+
+- **A leaver's vault is switched off at once**: when their mailbox is switched off, they're
+  deleted (their mail forwarding), or the owner takes them off Passwords, they're signed out of
+  every app and can't sign in. Put back, it's on again, with everything still in it.
+- Inbox does this through Vaultwarden's admin pages, which answer only Inbox, on 127.0.0.1, with
+  a key only Inbox holds (Vaultwarden is given only its Argon2id hash). They're never reachable
+  from outside, however the address is spelled.
+
 ## 0.22.0 (19 Dec 2026)
 
 **Passwords**, on the toolbar (design: docs/Notes-and-Passwords-Design.md §2).

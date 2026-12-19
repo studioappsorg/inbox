@@ -13,8 +13,10 @@ Locked down:
   domain and needs the address confirmed by email, and that email can only be read in Inbox
   (Vaultwarden's mail goes to Inbox, which puts it straight into the person's mailbox, and
   sends nothing elsewhere: passwords_mail.py);
-- no admin panel (no ADMIN_TOKEN); no invitations to outside addresses; no changing the
-  account's email address; no password hints;
+- its admin pages answer only Inbox, on 127.0.0.1, with a key only Inbox holds (the proxy never
+  passes them on): Inbox uses them for one thing, switching a vault off when its person leaves
+  or is taken off Passwords (and back on if they return); no invitations to outside addresses;
+  no changing the account's email address; no password hints;
 - website icons are never fetched by the server (closing the server-side request bugs reported
   in 2026), and sign-ins are rate limited by the visitor's real address.
 """
@@ -32,6 +34,8 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import httpx
 
 from .config import Settings
 
@@ -87,7 +91,9 @@ def environment(settings: Settings, ports: Ports, domain: str, business: str) ->
         "EMAIL_CHANGE_ALLOWED": "false",
         "PASSWORD_HINTS_ALLOWED": "false",
         "SHOW_PASSWORD_HINT": "false",
-        # No admin panel at all: it's only there with an ADMIN_TOKEN, and there's none.
+        # The admin pages: for Inbox only (see `revoke`), with a key it alone holds.
+        "ADMIN_TOKEN": admin_hash(settings),
+        "ADMIN_SESSION_LIFETIME": "5",
         # The server never fetches anything a vault names.
         "DISABLE_ICON_DOWNLOAD": "true",
         "ICON_SERVICE": "internal",
@@ -194,6 +200,84 @@ class Vaults:
                     proc.wait(20)
                 except (ProcessLookupError, subprocess.TimeoutExpired):
                     proc.kill()
+
+
+def admin_key(settings: Settings) -> str:
+    from .secretbox import read_or_make
+
+    folder = vault_dir(settings)
+    folder.mkdir(parents=True, exist_ok=True)
+    return read_or_make(folder / "admin.secret").decode()
+
+
+def admin_hash(settings: Settings) -> str:
+    """Vaultwarden is given only a hash of the key (Argon2id)."""
+    from argon2 import PasswordHasher
+
+    return PasswordHasher().hash(admin_key(settings))
+
+
+VAULTS = Vaults()
+"""The one set of Vaultwardens in this Inbox (app.state.vaults)."""
+
+
+def _admin(settings: Settings, vault: Vault) -> httpx.Client:
+    client = httpx.Client(base_url=f"{vault.base}{settings.base_path}/passwords/admin", timeout=20)
+    answer = client.post("/", data={"token": admin_key(settings)})
+    if "VW_ADMIN" not in client.cookies:
+        client.close()
+        raise PasswordsUnavailable(f"Passwords' admin pages refused Inbox ({answer.status_code})")
+    return client
+
+
+def set_access(settings: Settings, vault: Vault, address: str, allowed: bool) -> bool:
+    """The vault for this address switched on or off (off: signed out everywhere at once).
+    False when there's no vault for it."""
+    client = _admin(settings, vault)
+    try:
+        found = client.get(f"/users/by-mail/{address.lower()}")
+        if found.status_code == 404:
+            return False
+        found.raise_for_status()
+        user = found.json()
+        if bool(user.get("userEnabled", True)) == allowed:
+            return True
+        uid = user["id"]
+        if allowed:
+            client.post(f"/users/{uid}/enable", json={}).raise_for_status()
+        else:
+            client.post(f"/users/{uid}/disable", json={}).raise_for_status()
+            client.post(f"/users/{uid}/deauth", json={}).raise_for_status()
+        log.info("Passwords %s for %s", "back on" if allowed else "off", address)
+        return True
+    finally:
+        client.close()
+
+
+def review(settings: Settings, addresses: dict[str, bool]) -> None:
+    """Vaults switched on or off to match who Passwords is for (best effort; logged)."""
+    import sqlite3
+
+    from .db import connect
+    from .repositories import settings as stored
+
+    conn = connect(settings.database_path)
+    try:
+        chosen = stored.get_group(conn, "passwords", stored.Passwords)
+        domain = stored.get_group(conn, "mail", stored.MailDomain).domain
+        business = stored.get_group(conn, "business", stored.Business).name
+    except sqlite3.Error:
+        return
+    finally:
+        conn.close()
+    if not chosen.enabled or not domain or not VAULTS.available(settings):
+        return
+    try:
+        vault = VAULTS.ensure(settings, domain, business)
+        for address, allowed in addresses.items():
+            set_access(settings, vault, address, allowed)
+    except (PasswordsUnavailable, httpx.HTTPError) as exc:
+        log.warning("Couldn't update who can use Passwords: %s", exc)
 
 
 class PasswordsUnavailable(RuntimeError):
