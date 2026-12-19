@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.19.0 (19 Dec 2026)
+
+**Notes**, like Apple Notes, on the toolbar (design: docs/Notes-and-Passwords-Design.md §1).
+
+- Folders on the left (All notes, Notes and the folders you make inside it, Recently deleted); the
+  notes in the middle, pinned first then newest edit first; the open note on the right.
+- The first line is the note's title. Title, Heading and Body; bold, italic, underline,
+  strikethrough; checklists (tick an item by clicking its circle), bulleted and numbered lists,
+  quotes. It saves as you type.
+- Pin a note to the top, move it to another folder, delete it (to Recently deleted, where you can
+  put it back or delete it for good). Search finds the words inside notes.
+- Kept in your mailbox's Notes folder, in the form Apple uses for notes in a mail account, so they
+  also show in **Apple Notes** on an iPhone, iPad or Mac set up with your Inbox account. Mail
+  doesn't list notes.
+- With *Only I can read my mail* on, notes are encrypted too and open here with your mail
+  passphrase (Apple Notes can't open those).
+- On a phone, the list and the note take turns, with a back button.
+
 ## 0.18.0 (19 Dec 2026)
 
 Sharing in Files works like Google Drive.
