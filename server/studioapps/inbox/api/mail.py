@@ -125,6 +125,7 @@ def messages(
     b = _box(request, conn, person.id, box)
     keyword = labels.keywords(conn, b.mailbox_id, [label])[0] if label else ""
     filter_ = mail.search_filter(folder or None, q, unread, flagged, attachments, after, before, keyword)
+    filter_ = _guard(lambda: mail.without_notes(b, filter_, folder or None))
     found: dict[str, Any] = _guard(lambda: mail.page(b, filter_, offset, limit))
     known = _known_labels(conn, b)
     for item in found["data"]:

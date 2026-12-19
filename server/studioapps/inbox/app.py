@@ -15,6 +15,7 @@ from .accounts import LoginThrottle
 from .api import auth, mail, mailboxes, me, system, users
 from .api import calendar as calendar_api
 from .api import files as files_api
+from .api import notes as notes_api
 from .api import settings as settings_api
 from .config import Settings
 from .db import migrate
@@ -107,7 +108,18 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
         return response
 
     v1 = APIRouter(prefix="/api/v1")
-    for module in (system, auth, users, settings_api, mailboxes, mail, me, calendar_api, files_api):
+    for module in (
+        system,
+        auth,
+        users,
+        settings_api,
+        mailboxes,
+        mail,
+        me,
+        calendar_api,
+        files_api,
+        notes_api,
+    ):
         v1.include_router(module.router)
     v1.include_router(mailboxes.exports_router)
     app.include_router(v1)

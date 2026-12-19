@@ -10,6 +10,7 @@ import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
 import { CalendarScreen } from './Calendar';
 import { FilesScreen } from './Files';
+import { NotesScreen } from './Notes';
 import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
@@ -28,6 +29,7 @@ export function Shell() {
   }
   if (path === '/calendar') return <CalendarScreen />;
   if (path === '/files' || path.startsWith('/files/')) return <FilesScreen path={path} />;
+  if (path === '/notes' || path.startsWith('/notes/')) return <NotesScreen path={path} />;
   if (path.startsWith('/settings')) {
     return <SettingsScreen path={path} address={path + query} />;
   }
@@ -107,10 +109,10 @@ export function setUnread(count: number): void {
 
 /** Where each tool was last left (folder, week, folder of files), so going back lands there. */
 const KEY = 'ib_last_';
-export function rememberPlace(tool: 'mail' | 'calendar' | 'files', address: string): void {
+export function rememberPlace(tool: 'mail' | 'calendar' | 'files' | 'notes', address: string): void {
   try { sessionStorage.setItem(KEY + tool, address); } catch { /* private mode: no memory */ }
 }
-function lastPlace(tool: 'mail' | 'calendar' | 'files', fallback: string): string {
+function lastPlace(tool: 'mail' | 'calendar' | 'files' | 'notes', fallback: string): string {
   try { return sessionStorage.getItem(KEY + tool) || fallback; } catch { return fallback; }
 }
 
@@ -125,10 +127,11 @@ function Rail({ path }: { path: string }) {
   }, []);
   const on = (tool: string) => path === `/${tool}` || path.startsWith(`/${tool}/`);
   return (
-    <ToolRail label="Mail, calendar and files" items={[
+    <ToolRail label="Mail, calendar, files and notes" items={[
       { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: '✉', count, active: on('mail') },
       { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: '📅', active: on('calendar') },
       ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: '📁', active: on('files') }] : []),
+      { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: '📝', active: on('notes') },
     ]} />
   );
 }
