@@ -113,6 +113,8 @@ class NoteIn(Strict):
     replaces: Annotated[str | None, Field(max_length=100)] = None
     """The copy the editor opened: saving replaces it."""
     attachments: list[AttachedIn] = Field(default_factory=list, max_length=50)
+    locked: bool = False
+    """The words are in an attachment the browser encrypted (locked-note.asc); `html` only says so."""
 
 
 @router.put("/{box}", summary="Save a note (new, or a new version of one, by its uuid)")
@@ -123,7 +125,7 @@ def save(box: str, body: NoteIn, request: Request, conn: Db, person: UserPrincip
     def work() -> dict[str, Any]:
         made = notes.save(
             b, body.html, note_uuid=body.uuid, folder=body.folder, pinned=body.pinned, replaces=body.replaces,
-            attachments=attached,
+            attachments=attached, locked=body.locked,
         )  # fmt: skip
         # Only I can read my mail: encrypted like everything else the mailbox keeps.
         note_id = privacy.reseal_if_on(conn, b, made["id"]) or made["id"]

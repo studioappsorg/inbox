@@ -137,3 +137,31 @@ def test_pictures_and_attachments_in_a_note(owner: Browser) -> None:
     raw = owner.client.get(f"/api/v1/mail/{box}/messages/{again['id']}/raw")
     if raw.status_code == 200:
         assert b"com.apple.mail-note" in raw.content
+
+
+def test_a_locked_note_keeps_only_what_the_browser_sealed(owner: Browser) -> None:
+    box = my_box(owner)
+    sealed = owner.client.post(
+        f"/api/v1/mail/{box}/attachments",
+        files={
+            "file": (
+                "locked-note.asc",
+                b"-----BEGIN PGP MESSAGE-----\n...\n-----END PGP MESSAGE-----\n",
+                "application/pgp-encrypted",
+            )
+        },
+        headers={"X-CSRF-Token": owner.csrf},
+    ).json()
+    made = owner.put(
+        f"/notes/{box}",
+        {
+            "html": "<div>Door codes</div><div>This note is locked.</div>",
+            "locked": True,
+            "attachments": [
+                {"blob_id": sealed["blob_id"], "name": "locked-note.asc", "type": "application/pgp-encrypted"}
+            ],
+        },
+    ).json()
+    assert made["locked"] and made["title"] == "Door codes" and made["preview"] == ""
+    note = owner.get(f"/notes/{box}/{made['id']}").json()
+    assert note["locked"] and [a["name"] for a in note["attachments"]] == ["locked-note.asc"]

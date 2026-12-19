@@ -64,6 +64,14 @@ export async function relock(
   return (await openpgp.encryptKey({ privateKey: open, passphrase: newPassphrase })).armor();
 }
 
+/** Encrypt something to the person's own key (its public half, from the locked key Inbox keeps:
+ * no passphrase needed). Only their key can open it again: a locked note. */
+export async function sealForMe(lockedArmored: string, data: Uint8Array): Promise<string> {
+  const key = await openpgp.readPrivateKey({ armoredKey: lockedArmored });
+  const message = await openpgp.createMessage({ binary: data });
+  return (await openpgp.encrypt({ message, encryptionKeys: key.toPublic(), format: 'armored' })) as string;
+}
+
 export interface Opened {
   html: string;
   text: string;

@@ -16,17 +16,17 @@
 
 import { Button, EmptyState, Modal, Notice, type PanelContent } from '@studioapps/ui';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { api, sizeText, upload, type MyBox, type Uploaded } from '../api';
+import { api, apiUrl, sizeText, upload, type MyBox, type Uploaded } from '../api';
 import { pictureData } from '../editor';
 import { navigate } from '../router';
 import { describe, useAction, useLoad } from '../ui';
-import { openSealed } from '../crypto/unlock';
+import { openSealed, pgp, requestUnlock } from '../crypto/unlock';
 import { Screen, rememberPlace } from './Shell';
 
 export interface NoteFolder { id: string; name: string; depth: number; parent: string | null; count: number }
 export interface NoteSummary {
   id: string; uuid: string; title: string; preview: string; updated: string | null;
-  pinned: boolean; folder: string | null; deleted: boolean; encrypted: boolean;
+  pinned: boolean; folder: string | null; deleted: boolean; encrypted: boolean; locked: boolean;
 }
 interface Attached { blob_id: string; name: string; type: string; size: number; url?: string }
 interface Note extends NoteSummary { html: string; encrypted_url: string | null; attachments: Attached[] }
@@ -41,6 +41,8 @@ interface Open {
   html: string;
   deleted: boolean;
   attachments: Attached[];
+  /** Locked with the mail passphrase: saved encrypted, as locked-note.asc. */
+  locked: boolean;
 }
 
 /** Quick note: the ✎ Note button in the bar at the top starts a new note, from anywhere. */
@@ -219,9 +221,11 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
       try {
         const empty = !textOf(note.html).trim() && !note.html.includes('<img') && !note.attachments.length;
         if (empty && !note.id) return; // a new note with nothing in it isn't kept
+        const body = note.locked
+          ? await lockedBody(box.id, note)
+          : { html: await keepable(note.html), attachments: await uploaded(box.id, note.attachments) };
         const saved = await api<NoteSummary>(`/notes/${box.id}`, 'PUT', {
-          html: await keepable(note.html), uuid: note.uuid, folder: note.folder, pinned: note.pinned, replaces: note.id,
-          attachments: note.attachments.map((a) => ({ blob_id: a.blob_id, name: a.name, type: a.type })),
+          ...body, uuid: note.uuid, folder: note.folder, pinned: note.pinned, replaces: note.id, locked: note.locked,
         });
         if (openRef.current?.uuid === note.uuid) setOpen((o) => (o && o.uuid === note.uuid ? { ...o, id: saved.id } : o));
         // Later changes made while this one was saving replace this copy.
@@ -261,22 +265,28 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
     try {
       const got = await api<Note>(`/notes/${box.id}/${n.id}`);
       let html = got.html;
-      let attachments = got.attachments ?? [];
+      let attachments: Attached[] = got.attachments ?? [];
       setLocked(null);
       if (got.encrypted_url) {
-        // Only I can read my mail is on: the note is encrypted too, and opens here, in the browser;
-        // its attachments go back to the server, ready for the note's next save.
+        // Only I can read my mail is on: the note is encrypted too, and opens here, in the browser.
         const opened = await openSealed(got.encrypted_url, true);
         if (!opened) { setOpen(null); setLocked(n); return; }
         html = opened.html;
-        attachments = [];
-        for (const a of opened.attachments) {
-          const file = new File([await (await fetch(a.url)).blob()], a.name, { type: a.type });
-          const done = await upload<Uploaded>(`/mail/${box.id}/attachments`, file);
-          attachments.push({ ...done, url: a.url });
-        }
+        attachments = opened.attachments.map((a) => ({ blob_id: '', ...a }));
       }
-      setOpen({ id: got.id, uuid: got.uuid, folder: got.folder, pinned: got.pinned, html, deleted: got.deleted, attachments });
+      if (got.locked) {
+        // A locked note: its words are in locked-note.asc, which only this browser opens.
+        const sealed = attachments.find((a) => a.name === LOCKED_FILE);
+        if (!sealed?.url) throw new Error('This locked note is missing its locked part.');
+        if (!(await requestUnlock())) { setOpen(null); setLocked(n); return; }
+        const own = new URL(sealed.url, location.href);
+        const armored = await (await fetch(own.protocol === 'blob:' ? sealed.url : own.pathname + own.search, { credentials: 'same-origin' })).text();
+        const opened = await (await pgp()).open(armored, true);
+        setOpen({ id: got.id, uuid: got.uuid, folder: got.folder, pinned: got.pinned, html: opened.html, deleted: got.deleted,
+                  attachments: opened.attachments.map((x) => ({ blob_id: '', ...x })), locked: true });
+        return;
+      }
+      setOpen({ id: got.id, uuid: got.uuid, folder: got.folder, pinned: got.pinned, html, deleted: got.deleted, attachments, locked: false });
     } catch (e) {
       setError(describe(e));
       void reloadList();
@@ -286,7 +296,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
   };
   const fresh = async () => {
     await flush();
-    setOpen({ id: null, uuid: newUuid(), folder: folder?.id ?? root?.id ?? null, pinned: false, html: '', deleted: false, attachments: [] });
+    setOpen({ id: null, uuid: newUuid(), folder: folder?.id ?? root?.id ?? null, pinned: false, html: '', deleted: false, attachments: [], locked: false });
   };
   // Quick note (the ✎ in the bar at the top): /notes?new=1 starts one straight away.
   useEffect(() => {
@@ -299,6 +309,24 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
     quick.listeners.add(go);
     return () => { quick.listeners.delete(go); };
   }, [root?.id]);
+  const [needKey, setNeedKey] = useState(false);
+  const toggleLock = () =>
+    run(async () => {
+      const current = openRef.current;
+      if (!current) return;
+      if (!current.locked) {
+        const status = await api<{ has_key: boolean }>('/me/privacy');
+        if (!status.has_key) { setNeedKey(true); return; }
+      } else if (!(await requestUnlock())) {
+        return;
+      }
+      const next = { ...current, locked: !current.locked };
+      setOpen(next);
+      const s = saver.current;
+      s.pending = { ...next, id: s.pending?.uuid === next.uuid ? s.pending.id : next.id };
+      await flush();
+      await reloadList();
+    });
   const attach = (list: FileList | null) =>
     run(async () => {
       const current = openRef.current;
@@ -377,8 +405,8 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
             <li key={n.uuid}>
               <button type="button" class={`note-row${open?.uuid === n.uuid ? ' is-open' : ''}`} onClick={() => void choose(n)}
                       draggable={!deleted} onDragStart={(e) => e.dataTransfer?.setData(NOTE_DRAG, JSON.stringify({ box: box.id, id: n.id }))}>
-                <span class="note-row__title">{n.pinned && <span aria-label="Pinned">📌 </span>}{n.encrypted ? '🔒 ' : ''}{n.title}</span>
-                <span class="note-row__meta"><time dateTime={n.updated ?? undefined}>{shortWhen(n.updated)}</time> <span class="muted">{n.encrypted ? 'Encrypted' : n.preview || 'No more text'}</span></span>
+                <span class="note-row__title">{n.pinned && <span aria-label="Pinned">📌 </span>}{n.encrypted || n.locked ? '🔒 ' : ''}{n.title}</span>
+                <span class="note-row__meta"><time dateTime={n.updated ?? undefined}>{shortWhen(n.updated)}</time> <span class="muted">{n.locked ? 'Locked' : n.encrypted ? 'Encrypted' : n.preview || 'No more text'}</span></span>
               </button>
             </li>
           ))}
@@ -402,11 +430,20 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
                           onChange={(e) => { const to = e.currentTarget.value; if (to) void moveTo(to); }}>
                     {folders.map((f) => <option key={f.id} value={f.id}>{'  '.repeat(f.depth)}{f.name}</option>)}
                   </select>
+                  <Button busy={busy} onClick={() => void toggleLock()} title={open.locked ? 'Keep it readable without the passphrase' : 'Lock it with your mail passphrase'}>
+                    {open.locked ? '🔓 Remove lock' : '🔒 Lock'}
+                  </Button>
                   <label class="btn notes__attach" title="Attach a file">📎 Attach<input type="file" multiple hidden onChange={(e) => { void attach(e.currentTarget.files); e.currentTarget.value = ''; }} /></label>
                   <Button variant="danger" busy={busy} onClick={() => void remove()} title="Delete (to Recently deleted)">🗑 Delete</Button>
                 </>
               )}
             </div>
+            {needKey && (
+              <Notice tone="warning" action={<Button onClick={() => navigate('/me/privacy')}>Set it up</Button>}>
+                Locking a note uses your mail passphrase. Set one up first in My settings › Privacy.
+              </Notice>
+            )}
+            {open.locked && <p class="notes__lockline muted small">🔒 Locked: only you can read this note, with your mail passphrase. Apple Notes shows only its title.</p>}
             <NoteEditor key={open.uuid} initial={open.html} readOnly={open.deleted} onChange={(html) => typedNow(html)} onError={setError} />
             {open.attachments.length > 0 && (
               <ul class="attachments notes__files">
@@ -438,15 +475,64 @@ function sortNotes(list: NoteSummary[]): NoteSummary[] {
   return [...list].sort((a, b) => (a.pinned === b.pinned ? String(b.updated ?? '').localeCompare(String(a.updated ?? '')) : a.pinned ? -1 : 1));
 }
 
-/** Pictures that only this page can see (blob:, from a decrypted note) made part of the text again. */
-async function keepable(html: string): Promise<string> {
-  if (!html.includes('blob:')) return html;
+const LOCKED_FILE = 'locked-note.asc';
+
+/** Files that are only in this page (from a decrypted note) sent to the server again, so the
+ * note can keep them. */
+async function uploaded(box: string, list: Attached[]): Promise<Array<{ blob_id: string; name: string; type: string }>> {
+  const out = [];
+  for (const a of list) {
+    if (a.blob_id) { out.push({ blob_id: a.blob_id, name: a.name, type: a.type }); continue; }
+    const file = new File([await (await fetch(a.url!)).blob()], a.name, { type: a.type });
+    const done = await upload<Uploaded>(`/mail/${box}/attachments`, file);
+    out.push({ blob_id: done.blob_id, name: a.name, type: a.type });
+  }
+  return out;
+}
+
+function base64(bytes: Uint8Array): string {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text).replace(/.{76}/g, '$&\r\n');
+}
+
+/** A locked note as the server keeps it: a line saying it's locked, and everything else (the
+ * text with its pictures, and its files) as one MIME message encrypted to the person's key. */
+async function lockedBody(box: string, note: Open): Promise<{ html: string; attachments: Array<{ blob_id: string; name: string; type: string }> }> {
+  const html = await keepable(note.html, true);
+  const title = firstLine(note.html) || 'Locked note';
+  const boundary = `locked-${newUuid()}`;
+  const enc = new TextEncoder();
+  const parts: string[] = [
+    `--${boundary}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${base64(enc.encode(html))}\r\n`,
+  ];
+  for (const a of note.attachments) {
+    const own = a.url ? new URL(a.url, location.href) : null;
+    if (!own) continue;
+    const bytes = new Uint8Array(await (await fetch(own.protocol === 'blob:' ? a.url! : own.pathname + own.search, { credentials: 'same-origin' })).arrayBuffer());
+    const name = a.name.replace(/["\r\n]/g, '_');
+    parts.push(`--${boundary}\r\nContent-Type: ${a.type || 'application/octet-stream'}; name="${name}"\r\nContent-Disposition: attachment; filename="${name}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${base64(bytes)}\r\n`);
+  }
+  const mime = `Content-Type: multipart/mixed; boundary="${boundary}"\r\n\r\n${parts.join('')}--${boundary}--\r\n`;
+  const locked = await (await fetch(apiUrl('/me/privacy/key'), { credentials: 'same-origin' })).text();
+  const armored = await (await pgp()).sealForMe(locked, enc.encode(mime));
+  const done = await upload<Uploaded>(`/mail/${box}/attachments`, new File([armored], LOCKED_FILE, { type: 'application/pgp-encrypted' }));
+  const shown = `<div>${title.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)}</div><div>🔒 This note is locked. Open it in Inbox, with your mail passphrase, to read it.</div>`;
+  return { html: shown, attachments: [{ blob_id: done.blob_id, name: LOCKED_FILE, type: 'application/pgp-encrypted' }] };
+}
+
+/** Pictures that only this page can see (blob:, from a decrypted note) made part of the text again;
+ * with `all`, the server's too (a locked note keeps its pictures inside the lock). */
+async function keepable(html: string, all = false): Promise<string> {
+  if (!html.includes('blob:') && !all) return html;
   const d = document.createElement('div');
   d.innerHTML = html;
   for (const img of Array.from(d.querySelectorAll('img'))) {
     const src = img.getAttribute('src') ?? '';
-    if (!src.startsWith('blob:')) continue;
-    const blob = await (await fetch(src)).blob();
+    const ours = all && /\/api\/v1\/mail\/[^/]+\/messages\/[^/]+\/blobs\//.test(src);
+    if (!src.startsWith('blob:') && !ours) continue;
+    const at = src.startsWith('blob:') ? src : (() => { const u = new URL(src, location.href); return u.pathname + u.search; })();
+    const blob = await (await fetch(at, { credentials: 'same-origin' })).blob();
     img.setAttribute('src', await new Promise<string>((done) => {
       const r = new FileReader();
       r.onload = () => done(String(r.result));
@@ -454,6 +540,30 @@ async function keepable(html: string): Promise<string> {
     }));
   }
   return d.innerHTML;
+}
+
+/** A note's first line: its title (only that stays readable when a note is locked). The words of
+ * the first innermost block (a line, a heading, one list item), up to its first line break. */
+function firstLine(html: string): string {
+  const d = document.createElement('div');
+  d.innerHTML = html.replace(/<br\s*\/?>/gi, '\n');
+  const BLOCK = /^(DIV|P|H[1-6]|LI|UL|OL|BLOCKQUOTE|PRE|TABLE|TR|TD|TH)$/;
+  const first = (el: Element): string => {
+    const blocks = Array.from(el.children).filter((c) => BLOCK.test(c.tagName));
+    if (!blocks.length) return (el.textContent ?? '').split('\n').find((l) => l.trim())?.trim() ?? '';
+    // Words before the first block count as a line of their own.
+    for (const node of Array.from(el.childNodes)) {
+      if (node.nodeType === Node.ELEMENT_NODE && BLOCK.test((node as Element).tagName)) {
+        const found = first(node as Element);
+        if (found) return found;
+      } else {
+        const found = (node.textContent ?? '').split('\n').find((l) => l.trim())?.trim();
+        if (found) return found;
+      }
+    }
+    return '';
+  };
+  return first(d).slice(0, 200);
 }
 
 function textOf(html: string): string {
