@@ -224,7 +224,7 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
   // Every address of every mailbox they can send as: `<box id>|<address>`.
   const choices = boxes.flatMap((b) => (b.addresses?.length ? b.addresses : [b.address]).map((a) => ({
     value: `${b.id}|${a}`,
-    label: b.shared ? `${b.name || b.address} <${a}>` : `${session.user.name} <${a}>`,
+    label: `${b.sender_names?.[a] ?? (b.shared ? b.name || b.address : session.user.name)} <${a}>`,
     box: b.id,
   })));
   const chosen = `${from}|${fromAddress || sender?.address || ''}`;

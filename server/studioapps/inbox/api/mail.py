@@ -10,9 +10,9 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
-from pydantic import Field
+from pydantic import EmailStr, Field
 
-from .. import compose, files, labels, mail, mailboxes
+from .. import compose, files, labels, mail, mailboxes, sender_names
 from ..db import transaction
 from ..deps import AppSettings, Db, UserPrincipal
 from ..errors import ProblemError
@@ -48,6 +48,7 @@ def my_mailboxes(request: Request, conn: Db, person: UserPrincipal) -> dict[str,
                     "address": b.address,
                     "addresses": [b.address, *b.aliases],
                     "name": b.name,
+                    "sender_names": sender_names.all_names(conn, b, person.name),
                     "shared": b.shared,
                     "folders": mail.folders(b),
                     "labels": [labels.public(r) for r in labels.of_box(conn, b.mailbox_id)],
@@ -280,8 +281,30 @@ def delete_label(box: str, label_id: str, request: Request, conn: Db, person: Us
 # ---------------------------------------------------------------------------- writing
 
 
-def _sender_name(conn: Db, b: mail.Box, person_name: str) -> str:
-    return b.name if b.shared else person_name
+def _sender_name(conn: Db, b: mail.Box, person_name: str, draft: compose.Draft) -> str:
+    """The name on the message: the one chosen for the address it's From, or the usual one."""
+    return sender_names.name_for(conn, b, compose.sender(b, draft), person_name)
+
+
+class SenderNameIn(Strict):
+    address: EmailStr
+    name: Annotated[str, Field(max_length=sender_names.MAX_NAME)]
+    """Empty: back to the usual name (the person's own, or the shared mailbox's)."""
+
+
+@router.put("/{box}/sender-names", summary="The name people see on mail from one of a mailbox's addresses")
+def set_sender_name(
+    box: str, body: SenderNameIn, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
+    b = _box(request, conn, person.id, box)
+    if b.shared and not person.owner:
+        raise ProblemError(
+            403, "owner-only", "Only an Owner can change this", "An Owner sets a shared mailbox's names."
+        )
+    address = compose.sender(b, compose.Draft(from_address=body.address))  # one of the mailbox's, or 422
+    with transaction(conn):
+        sender_names.set_name(conn, b.mailbox_id, address, body.name)
+    return {"sender_names": sender_names.all_names(conn, b, person.name)}
 
 
 @router.post("/{box}/drafts", summary="Save a draft")
@@ -291,7 +314,7 @@ def save_draft(
     b = _box(request, conn, person.id, box)
     from .. import privacy
 
-    saved = _guard(lambda: compose.save_draft(b, body, _sender_name(conn, b, person.name)))
+    saved = _guard(lambda: compose.save_draft(b, body, _sender_name(conn, b, person.name, body)))
     # Only I can read my mail: drafts are stored encrypted too (their id changes).
     return {"id": _guard(lambda: privacy.reseal_if_on(conn, b, saved))}
 
@@ -301,7 +324,7 @@ def send(box: str, body: compose.Draft, request: Request, conn: Db, person: User
     b = _box(request, conn, person.id, box)
     from .. import privacy
 
-    result: dict[str, Any] = _guard(lambda: compose.send(b, body, _sender_name(conn, b, person.name)))
+    result: dict[str, Any] = _guard(lambda: compose.send(b, body, _sender_name(conn, b, person.name, body)))
     # Only I can read my mail: the copy in Sent is stored encrypted. It's been queued already, so
     # what goes out is unchanged; a failure here leaves the copy readable rather than lose it.
     with contextlib.suppress(JmapError, MailServerDown):

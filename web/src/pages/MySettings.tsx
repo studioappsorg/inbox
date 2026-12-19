@@ -1,4 +1,4 @@
-/** My settings: signature, out-of-office, rules, and phones. Everyone has these, owner or not. */
+/** My settings: signature, the name on each address, out-of-office, rules, and phones. Everyone has these, owner or not. */
 
 import { Button, Card, Checkbox, CopyText, EmptyState, Field, Modal, Notice, PageHeader, Select, Tabs, TextArea, formatDate } from '@studioapps/ui';
 import { useRef, useState } from 'preact/hooks';
@@ -23,6 +23,7 @@ export function MySettings({ address }: { address: string }) {
       {prefs.state === 'ready' && (
         <Tabs label="My settings" address={address} tabs={[
           ['/me/signature', 'Signature', () => <Signature prefs={prefs.data} onSaved={reload} />],
+          ['/me/names', 'Names', () => <SenderNames />],
           ['/me/away', 'Out of office', () => <Away prefs={prefs.data} onSaved={reload} />],
           ['/me/rules', 'Rules', () => <Rules prefs={prefs.data} onSaved={reload} />],
           ['/me/calendar', 'Calendar', () => <CalendarPrefs />],
@@ -71,6 +72,73 @@ function Signature({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
         <div class="actions"><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
       </form>
     </Card>
+  );
+}
+
+/** The name people see on mail from each address: one per address, even on other domains. */
+function SenderNames() {
+  const { session } = useSession();
+  const [boxes, reload] = useLoad(() => api<{ data: MyBox[] }>('/mail'), []);
+  const [editing, setEditing] = useState<{ box: MyBox; address: string } | null>(null);
+  const owner = session.user.role === 'owner';
+  const rows = boxes.state === 'ready'
+    ? boxes.data.data.flatMap((b) => (b.addresses.length ? b.addresses : [b.address]).map((a) => ({ box: b, address: a })))
+    : [];
+  return (
+    <Card title="The name people see">
+      <p class="muted">The name shown beside your address on mail you send. Each address can have its own, such as
+        a business name on another domain. Click one to change it.</p>
+      {boxes.state === 'error' && <Notice tone="error">{boxes.error}</Notice>}
+      {rows.length > 0 && (
+        <table class="table table--click">
+          <thead><tr><th>Address</th><th>Name people see</th><th /></tr></thead>
+          <tbody>
+            {rows.map(({ box, address }) => {
+              const can = !box.shared || owner;
+              return (
+                <tr key={`${box.id}|${address}`} tabIndex={can ? 0 : undefined}
+                    onClick={() => can && setEditing({ box, address })}
+                    onKeyDown={(e) => { if (can && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setEditing({ box, address }); } }}>
+                  <td>{address}</td>
+                  <td>{box.sender_names?.[address] ?? ''}</td>
+                  <td class="muted small">{box.shared ? (can ? 'Shared mailbox' : 'Shared: an Owner changes this') : ''}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {editing && <EditSenderName box={editing.box} address={editing.address}
+                                  usual={editing.box.shared ? editing.box.name || editing.box.address : session.user.name}
+                                  onClose={(saved) => { setEditing(null); if (saved) reload(); }} />}
+    </Card>
+  );
+}
+
+function EditSenderName({ box, address, usual, onClose }: {
+  box: MyBox; address: string; usual: string; onClose: (saved: boolean) => void;
+}) {
+  const [name, setName] = useState(box.sender_names?.[address] ?? usual);
+  const [busy, error, run] = useAction();
+  const save = (value: string) => run(async () => {
+    await api(`/mail/${box.id}/sender-names`, 'PUT', { address, name: value });
+    onClose(true);
+  });
+  return (
+    <Modal title={`Name for ${address}`} onClose={() => onClose(false)}>
+      <form class="ui-modal__form" onSubmit={(e) => { e.preventDefault(); void save(name); }}>
+        <div class="ui-modal__body">
+          {error && <Notice tone="error">{error}</Notice>}
+          <label class="field"><span>Name people see</span>
+            <input value={name} maxLength={100} autoFocus placeholder={usual} onInput={(e) => setName(e.currentTarget.value)} /></label>
+          <p class="muted small">Mail from {address} will show <strong>{name.trim() || usual} &lt;{address}&gt;</strong>.</p>
+        </div>
+        <div class="ui-modal__foot">
+          <Button variant="primary" type="submit" busy={busy}>Save</Button>
+          {name.trim() !== usual && <Button onClick={() => void save('')}>Use {usual}</Button>}
+        </div>
+      </form>
+    </Modal>
   );
 }
 
