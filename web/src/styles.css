@@ -544,3 +544,13 @@
 .suggest__item { display: grid; width: 100%; padding: 6px 9px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .suggest__item.is-on, .suggest__item:hover { background: var(--ui-surface-hover); }
 .suggest__item small { color: var(--ui-muted); }
+
+/* The toolbar down the right: every icon the same size, one colour, and the words small, both
+   in the highlight colour chosen in Appearance (--ui-accent-text: the accent, kept readable on
+   light and dark backgrounds). The current tool has the soft highlight behind it. */
+.ui-rail__item, .ui-rail__item:hover { color: var(--ui-accent-text); }
+.ui-rail__item { font-size: 10.5px; font-weight: 600; gap: 4px; }
+.ui-rail__icon { width: 24px; height: 24px; font-size: 0; }
+.ui-rail__icon svg { width: 22px; height: 22px; display: block; }
+.shell--app { --rail: 70px; }
+.ui-rail__label { white-space: nowrap; }

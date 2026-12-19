@@ -8,6 +8,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
+import { CalendarIcon, ContactsIcon, FilesIcon, MailIcon, NotesIcon, PasswordsIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
 import { ContactsScreen } from './Contacts';
 import { FilesScreen } from './Files';
@@ -134,12 +135,12 @@ function Rail({ path }: { path: string }) {
   const on = (tool: string) => path === `/${tool}` || path.startsWith(`/${tool}/`);
   return (
     <ToolRail label="Mail, contacts, calendar, files, notes and passwords" items={[
-      { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: '✉', count, active: on('mail') },
-      { href: on('contacts') ? '/contacts' : lastPlace('contacts', '/contacts'), label: 'Contacts', icon: '👤', active: on('contacts') },
-      { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: '📅', active: on('calendar') },
-      ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: '📁', active: on('files') }] : []),
-      { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: '📝', active: on('notes') },
-      { href: '/vault', label: 'Passwords', icon: '🔑', active: on('vault') },
+      { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: <MailIcon />, count, active: on('mail') },
+      { href: on('contacts') ? '/contacts' : lastPlace('contacts', '/contacts'), label: 'Contacts', icon: <ContactsIcon />, active: on('contacts') },
+      { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: <CalendarIcon />, active: on('calendar') },
+      ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: <FilesIcon />, active: on('files') }] : []),
+      { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: <NotesIcon />, active: on('notes') },
+      { href: '/vault', label: 'Passwords', icon: <PasswordsIcon />, active: on('vault') },
     ]} />
   );
 }

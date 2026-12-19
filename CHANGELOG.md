@@ -13,6 +13,9 @@
 - Kept by the mail server, so the same contacts are on phones and computers set up with the
   account (CardDAV); the iPhone set-up profile now adds contacts too.
 
+**The toolbar's buttons**: matching line icons, all the same size and in one colour, with
+smaller words, both in the highlight colour chosen in Appearance (no more coloured emoji).
+
 ## 0.24.0 (19 Dec 2026)
 
 **More than one domain** (design: docs/Domains-Design.md).
