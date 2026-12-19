@@ -57,7 +57,7 @@ RUN set -eu; \
 # 2c. Vaultwarden, unmodified (AGPL-3.0), for Passwords (studioapps/inbox/passwords.py): its own
 #     release image, whose program is built for musl and needs nothing else, and Bitwarden's web
 #     vault as Vaultwarden ships it.
-FROM docker.io/vaultwarden/server:1.37.5-alpine AS vaultwarden
+FROM docker.io/vaultwarden/server:1.37.5-alpine@sha256:bbe684a02d6b0db54256ff88eac9754f4519284a7b26314afc241fd7d0918191 AS vaultwarden
 
 # 3. The Inbox server, serving the API and the web app, and running Stalwart
 FROM python:3.12-slim
