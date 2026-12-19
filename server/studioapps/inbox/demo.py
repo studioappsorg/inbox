@@ -19,7 +19,7 @@ from email.utils import format_datetime, formataddr
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import calendar, files, mail, mailboxes
+from . import calendar, domains, files, mail, mailboxes
 from .db import transaction
 from .errors import ProblemError
 from .repositories import settings as stored
@@ -157,8 +157,8 @@ def load(server: MailServer, conn: sqlite3.Connection, body: dict[str, Any]) -> 
     unused = not conn.execute("SELECT 1 FROM mailboxes").fetchone()
     if not current.domain or (_reserved(current.domain) and unused):
         domain = _usable(server, str(records.get("domain") or "").strip().lower())
+        domains.choose_first(conn, domain)
         with transaction(conn):
-            stored.put_group(conn, "mail", stored.MailDomain(domain=domain))
             stored.event(conn, "domain.set", f"Email domain set to {domain} (demo)")
     server.domain_for(conn)
     server.apply_routing()

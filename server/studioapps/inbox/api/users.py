@@ -13,11 +13,10 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Request, Response
 from pydantic import EmailStr, Field
 
-from .. import accounts, addresses, mailboxes
+from .. import accounts, addresses, domains, mailboxes
 from ..db import transaction
 from ..deps import AppSettings, Db, OwnerPrincipal, UserPrincipal
 from ..errors import ProblemError, not_found
-from ..repositories import settings as stored
 from ..schemas import Strict, normalise_email
 
 router = APIRouter(prefix="/users", tags=["People"])
@@ -28,6 +27,8 @@ class UserCreate(Strict):
     name: Annotated[str, Field(min_length=1, max_length=200)]
     address: Annotated[str, Field(max_length=64)] = ""
     """Before the @ of their new mailbox. Empty: the suggested one (firstname@)."""
+    domain: Annotated[str, Field(max_length=253)] = ""
+    """After the @: one of the business's domains (id or name). Empty: the primary."""
     email: EmailStr | None = None
     """What they sign in with. Empty: their new address."""
     password: Annotated[str, Field(min_length=1, max_length=200)]
@@ -63,11 +64,19 @@ def list_users(conn: Db, _: UserPrincipal) -> dict[str, Any]:
 
 
 @router.get("/suggest-address", summary="The address a new person would get")
-def suggest_address(conn: Db, _: OwnerPrincipal, name: str = "", email: str = "") -> dict[str, Any]:
-    """firstname@, or firstname.lastinitial@ when that's taken (and why)."""
-    mail = stored.get_group(conn, "mail", stored.MailDomain)
-    found = addresses.suggest(conn, name, email)
-    return {"local_part": found.local, "domain": mail.domain, "clash": found.clash}
+def suggest_address(
+    conn: Db, _: OwnerPrincipal, name: str = "", email: str = "", domain: str = ""
+) -> dict[str, Any]:
+    """firstname@, or firstname.lastinitial@ when that's taken (and why), on the domain asked
+    for or the primary."""
+    domain_id = domains.resolve(conn, domain) if domain or domains.default(conn) else ""
+    found = addresses.suggest(conn, name, email, domain_id)
+    return {
+        "local_part": found.local,
+        "domain": domains.name_of(conn, domain_id or None),
+        "domain_id": domain_id,
+        "clash": found.clash,
+    }
 
 
 def _hub_does(request: Request) -> None:
@@ -81,17 +90,18 @@ def _hub_does(request: Request) -> None:
 def add_user(body: UserCreate, request: Request, conn: Db, _: OwnerPrincipal) -> dict[str, Any]:
     _hub_does(request)
     server = request.app.state.mail
-    mail = stored.get_group(conn, "mail", stored.MailDomain)
-    if not mail.domain:
-        raise ProblemError(409, "no-domain", "Choose your email domain first", "Settings > Domain.")
-    local = body.address.strip().lower() or addresses.suggest(conn, body.name).local
+    if domains.default(conn) is None:
+        raise ProblemError(409, "no-domain", "Choose your email domain first", "Settings > Domains.")
+    domain_id = domains.resolve(conn, body.domain or None)
+    at = domains.name_of(conn, domain_id)
+    local = body.address.strip().lower() or addresses.suggest(conn, body.name, "", domain_id).local
     problem = addresses.problem(local)
     if problem:
         raise ProblemError(422, "bad-address", "That address can't be used", problem)
-    clash = addresses.taken(conn, local)
+    clash = addresses.taken(conn, local, domain_id)
     if clash:
-        raise ProblemError(409, "address-taken", "That address is taken", f"{local}@ is {clash}.")
-    email = normalise_email(str(body.email) if body.email else f"{local}@{mail.domain}")
+        raise ProblemError(409, "address-taken", "That address is taken", f"{local}@{at} is {clash}.")
+    email = normalise_email(str(body.email) if body.email else f"{local}@{at}")
     problem = accounts.password_problem(body.password, email)
     if problem:
         raise ProblemError(422, "weak-password", "Choose a stronger password", problem)
@@ -103,7 +113,7 @@ def add_user(body: UserCreate, request: Request, conn: Db, _: OwnerPrincipal) ->
     except sqlite3.IntegrityError:
         raise ProblemError(409, "email-exists", "Already here", f"{email} can already sign in.") from None
     try:
-        mailboxes.create_person(server, conn, user_id, local)
+        mailboxes.create_person(server, conn, user_id, local, domain_id)
     except ProblemError:
         with transaction(conn):  # no half-made person: try again once the mail server is happy
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))

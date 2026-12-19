@@ -46,6 +46,7 @@ def my_mailboxes(request: Request, conn: Db, person: UserPrincipal) -> dict[str,
                 {
                     "id": b.mailbox_id,
                     "address": b.address,
+                    "addresses": [b.address, *b.aliases],
                     "name": b.name,
                     "shared": b.shared,
                     "folders": mail.folders(b),

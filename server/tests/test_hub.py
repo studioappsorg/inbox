@@ -342,3 +342,33 @@ def test_bookings_puts_appointments_on_calendars_and_reads_busy_times(app: TestC
         "data"
     ]
     assert [e["title"] for e in events] == ["Dentist"]
+
+
+def test_the_primary_domain_is_the_hubs(app: TestClient) -> None:
+    """docs/Domains-Design.md: the hub's Business settings name the primary domain, which
+    Inbox then won't change; other domains are Inbox's own."""
+    domain = f"zen-{time.monotonic_ns()}-hub-tests.net"
+    other = f"zen2-{time.monotonic_ns()}-hub-tests.net"
+    assert (
+        app.post(
+            "/_studio/accounts/zenith/provision",
+            json={"account_id": IDS["zenith"], "name": "Zenith"},
+            headers=signed(),
+        ).status_code
+        == 200
+    )
+    me = person("zenith", email="ada@zenith-hub-tests.net")
+    app.get(f"{BASE}/auth/me", headers=me)
+    sent = app.put(
+        "/_studio/accounts/zenith/settings",
+        json={"version": 1, "settings": {"profile": {"business_name": "Zenith", "domain": domain}}},
+        headers=signed(),
+    )
+    assert sent.status_code == 200, sent.text
+    got = app.get(f"{BASE}/settings", headers=me).json()
+    assert got["mail"] == {"domain": domain, "from_hub": True}
+    assert app.get(f"{BASE}/auth/me", headers=me).json()["mailbox"]["address"] == f"ada@{domain}"
+    assert app.put(f"{BASE}/settings/domain", json={"domain": other}, headers=me).status_code == 409
+    added = app.post(f"{BASE}/domains", json={"name": other}, headers=me)
+    assert added.status_code == 201, added.text
+    assert app.post(f"{BASE}/domains/{added.json()['id']}/primary", headers=me).status_code == 409

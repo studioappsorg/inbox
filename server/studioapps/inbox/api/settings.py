@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import dns, mailboxes
+from .. import dns, domains, mailboxes
 from ..db import transaction
 from ..deps import AppSettings, Db, OwnerPrincipal, UserPrincipal
 from ..errors import ProblemError
@@ -31,7 +31,10 @@ def _all(conn: Db, settings: AppSettings, request: Request) -> dict[str, Any]:
     mail: MailServer = request.app.state.mail
     return {
         "business": stored.get_group(conn, "business", stored.Business).model_dump(),
-        "mail": {"domain": stored.get_group(conn, "mail", stored.MailDomain).domain},
+        "mail": {
+            "domain": stored.get_group(conn, "mail", stored.MailDomain).domain,
+            "from_hub": domains.primary_from_hub(conn),
+        },
         "relay": stored.public("relay", stored.get_group(conn, "relay", stored.Relay)),
         "mailboxes": stored.get_group(conn, "mailboxes", stored.Mailboxes).model_dump(),
         "dns": stored.public("dns", stored.get_group(conn, "dns", stored.DnsProvider)),
@@ -69,24 +72,19 @@ def put_business(
 def put_domain(
     body: stored.MailDomain, conn: Db, settings: AppSettings, request: Request, person: OwnerPrincipal
 ) -> dict[str, Any]:
-    """Chosen once, before the first mailbox: addresses are made with it. It can't change once
-    mailboxes exist (that would change everyone's address)."""
-    current = stored.get_group(conn, "mail", stored.MailDomain)
+    """The primary domain, chosen at set-up, before the first mailbox: addresses are made with
+    it. It can't change here once mailboxes use it (add another in Settings > Domains and make it
+    the primary instead), nor under StudioHub when the hub's Business settings name it."""
     if not body.domain:
         raise ProblemError(422, "no-domain", "Enter your domain", "Like yourbakery.com.au")
-    if (
-        current.domain
-        and current.domain != body.domain
-        and conn.execute("SELECT 1 FROM mailboxes").fetchone()
-    ):
+    if domains.primary_from_hub(conn) and body.domain != domains.name_of(conn, None):
         raise ProblemError(
-            409, "domain-in-use", "Mailboxes already use this domain",
-            "Changing it would change everyone's address. Ask Studio Apps support to move domains.",
-        )  # fmt: skip
+            409, "from-studiohub", "Set in StudioHub", "The primary domain is StudioHub's. Change it there."
+        )
     server: MailServer = request.app.state.mail
-    with transaction(conn):
-        stored.put_group(conn, "mail", stored.MailDomain(domain=body.domain))
-        stored.event(conn, "domain.set", f"Email domain set to {body.domain}")
+    if domains.choose_first(conn, body.domain):
+        with transaction(conn):
+            stored.event(conn, "domain.set", f"Email domain set to {body.domain}")
     try:
         server.domain_for(conn)
         server.apply_routing()

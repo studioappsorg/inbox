@@ -44,7 +44,7 @@ def test_addresses_follow_the_rule(conn: sqlite3.Connection) -> None:
     _mailbox(conn, "info", "shared")
     assert addresses.suggest(conn, "Info Desk").clash == "info@ is a shared mailbox"
     assert addresses.suggest(conn, "", "pat@old.example").local == "pat"
-    assert addresses.taken(conn, "postmaster") == "reserved for the mail server"
+    assert addresses.taken(conn, "postmaster", "") == "reserved for the mail server"
     assert addresses.problem("bad..dots") and addresses.problem("-x") and not addresses.problem("a.b-c")
 
 

@@ -15,6 +15,7 @@ PREFIXES: Final = {
     "rule": "rul",
     "export": "exp",
     "label": "lbl",
+    "domain": "dom",
 }
 
 

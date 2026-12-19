@@ -38,17 +38,21 @@ def plain(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", folded.lower())
 
 
-def taken(conn: sqlite3.Connection, local: str, *, ignore_mailbox: str = "") -> str | None:
-    """What already uses `local` ("someone else's address", "a shared mailbox", ...), or None."""
+def taken(conn: sqlite3.Connection, local: str, domain_id: str, *, ignore_mailbox: str = "") -> str | None:
+    """What already uses `local`@ the domain ("someone else's address", "a shared mailbox",
+    ...), or None. The same local part on another domain is a different address."""
     if local in RESERVED:
         return "reserved for the mail server"
+    domain = domain_id or None  # None: an install from before domains (and the unit tests)
     row = conn.execute(
-        "SELECT id, kind FROM mailboxes WHERE local_part = ? AND id != ?", (local, ignore_mailbox)
+        "SELECT id, kind FROM mailboxes WHERE local_part = ? AND domain_id IS ? AND id != ?",
+        (local, domain, ignore_mailbox),
     ).fetchone()
     if row:
         return "a shared mailbox" if row["kind"] == "shared" else "someone else's address"
     row = conn.execute(
-        "SELECT mailbox_id FROM aliases WHERE local_part = ? AND mailbox_id != ?", (local, ignore_mailbox)
+        "SELECT mailbox_id FROM aliases WHERE local_part = ? AND domain_id IS ? AND mailbox_id != ?",
+        (local, domain, ignore_mailbox),
     ).fetchone()
     if row:
         return "an alias of another mailbox"
@@ -70,7 +74,9 @@ class Suggestion:
     """Why the plain first name wasn't used, or ""."""
 
 
-def suggest(conn: sqlite3.Connection, name: str, email: str = "", *, ignore_mailbox: str = "") -> Suggestion:
+def suggest(
+    conn: sqlite3.Connection, name: str, email: str = "", domain_id: str = "", *, ignore_mailbox: str = ""
+) -> Suggestion:
     words = [plain(w) for w in re.split(r"\s+", name.strip()) if plain(w)]
     if not words:
         words = [plain(email.partition("@")[0]) or "user"]
@@ -80,7 +86,7 @@ def suggest(conn: sqlite3.Connection, name: str, email: str = "", *, ignore_mail
         candidates += [f"{first}.{last[0]}", f"{first}.{last}"]
     clash = ""
     for candidate in candidates:
-        why = taken(conn, candidate, ignore_mailbox=ignore_mailbox)
+        why = taken(conn, candidate, domain_id, ignore_mailbox=ignore_mailbox)
         if why is None:
             return Suggestion(candidate, clash)
         if not clash:
@@ -88,6 +94,6 @@ def suggest(conn: sqlite3.Connection, name: str, email: str = "", *, ignore_mail
     stem = candidates[-1]
     for number in range(2, 1000):
         candidate = f"{stem}{number}"
-        if taken(conn, candidate, ignore_mailbox=ignore_mailbox) is None:
+        if taken(conn, candidate, domain_id, ignore_mailbox=ignore_mailbox) is None:
             return Suggestion(candidate, clash)
     raise ValueError("No free address")

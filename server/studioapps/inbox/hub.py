@@ -42,7 +42,7 @@ from studioapps.hub import get_json as _get_json
 from studioapps.hub import report_started as _report_started
 from studioapps.settings import SettingsStore
 
-from . import __version__, accounts, booked, mailboxes
+from . import __version__, accounts, booked, domains, mailboxes
 from .config import ACCOUNT_NAME, APP_FOLDER, CURRENT_ACCOUNT, Settings, account
 from .db import connect, migrate, now, transaction
 from .errors import ProblemError, problems
@@ -627,6 +627,16 @@ def studio_router(settings: Settings, keys: HubKeys, server: MailServer) -> APIR
                         stored.put_group(conn, "relay", relay)
                 if changed:
                     server.apply_relay(conn)
+                # The primary domain is the hub's (docs/Domains-Design.md §4).
+                hub_domain = domains.domain_from_hub(body.settings)
+                if hub_domain:
+                    try:
+                        domains.set_from_hub(server, conn, hub_domain)
+                        make_missing(server, conn)
+                    except ProblemError as exc:
+                        log.warning(
+                            "Couldn't use StudioHub's domain %s: %s", hub_domain, exc.detail or exc.title
+                        )
         finally:
             conn.close()
         return {"version": body.version}

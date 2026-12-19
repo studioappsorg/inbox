@@ -263,6 +263,22 @@ def ensure_domain(jmap: Jmap, name: str) -> str:
     return domain_id
 
 
+def set_catch_all(jmap: Jmap, domain_id: str, address: str | None) -> None:
+    """Mail to an address nobody has on the domain goes to `address` (None: it's refused)."""
+    answer = _one(jmap, "x:Domain/set", {"update": {domain_id: {"catchAllAddress": address}}})
+    set_result(answer, domain_id, action="updated")
+    reload(jmap)
+
+
+def destroy_domain(jmap: Jmap, domain_id: str) -> None:
+    answer = _one(jmap, "x:Domain/set", {"destroy": [domain_id]})
+    if domain_id not in (answer.get("destroyed") or []):
+        failed = (answer.get("notDestroyed") or {}).get(domain_id) or {}
+        if failed.get("type") != "notFound":
+            raise JmapError(str(failed.get("type", "invalid")), str(failed.get("description", "")))
+    reload(jmap)
+
+
 # ---------------------------------------------------------------------------- mailboxes
 
 
@@ -334,9 +350,15 @@ def set_quota(jmap: Jmap, account_id: str, quota: Quota) -> None:
     update_account(jmap, account_id, {"quotas": {"maxDiskQuota": quota.as_bytes()}})
 
 
-def set_aliases(jmap: Jmap, account_id: str, domain_id: str, locals_: Iterable[str]) -> None:
-    aliases = [{"name": name, "domainId": domain_id, "enable": True} for name in locals_]
+def set_aliases(jmap: Jmap, account_id: str, wanted: Iterable[tuple[str, str]]) -> None:
+    """Every alias of the account: (local part, the server's id for its domain)."""
+    aliases = [{"name": name, "domainId": domain_id, "enable": True} for name, domain_id in wanted]
     update_account(jmap, account_id, {"aliases": as_list(aliases)})
+
+
+def move(jmap: Jmap, account_id: str, local: str, domain_id: str) -> None:
+    """A new address on another domain."""
+    update_account(jmap, account_id, {"name": local, "domainId": domain_id})
 
 
 def set_groups(jmap: Jmap, account_id: str, group_ids: Iterable[str]) -> None:

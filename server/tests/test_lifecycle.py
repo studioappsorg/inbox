@@ -70,7 +70,11 @@ def test_choosing_the_domain_makes_the_owners_mailbox(owner: Browser, domain: st
 
 def test_addresses_are_first_names_with_a_fallback(owner: Browser, domain: str) -> None:
     hint = owner.get("/users/suggest-address?name=Mary-Jane%20Watson").json()
-    assert hint == {"local_part": "maryjane", "domain": domain, "clash": ""}
+    assert {k: hint[k] for k in ("local_part", "domain", "clash")} == {
+        "local_part": "maryjane",
+        "domain": domain,
+        "clash": "",
+    }
     add_person(owner, "Sam Smith")
     hint = owner.get("/users/suggest-address?name=Sam%20Jones").json()
     assert hint["local_part"] == "sam.j" and hint["clash"] == "sam@ is someone else's address"

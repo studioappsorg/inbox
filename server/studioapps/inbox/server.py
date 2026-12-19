@@ -142,19 +142,25 @@ class MailServer:
 
     # ------------------------------------------------------------------ domains and routing
 
-    def domain_for(self, conn: sqlite3.Connection) -> tuple[str, str]:
-        """(domain, the server's id for it) for the current install or account. Adds it to the
-        mail server the first time."""
-        mail = stored.get_group(conn, "mail", stored.MailDomain)
-        if not mail.domain:
-            raise NotReady("Choose your email domain first (Settings > Domain)")
-        if not mail.server_domain_id or not self._domain_exists(mail.server_domain_id, mail.domain):
-            domain_id = server_admin.ensure_domain(self.admin(), mail.domain)
-            with transaction(conn):
-                fresh = stored.get_group(conn, "mail", stored.MailDomain)
-                stored.put_group(conn, "mail", fresh.model_copy(update={"server_domain_id": domain_id}))
-            return mail.domain, domain_id
-        return mail.domain, mail.server_domain_id
+    def domain_for(self, conn: sqlite3.Connection, domain_id: str | None = None) -> tuple[str, str]:
+        """(domain, the server's id for it): the one given, or the current install's (or
+        account's) default domain. Adds it to the mail server the first time."""
+        if domain_id:
+            row = conn.execute("SELECT * FROM domains WHERE id = ?", (domain_id,)).fetchone()
+        else:
+            row = conn.execute("SELECT * FROM domains WHERE is_default = 1").fetchone()
+        if row is None:
+            raise NotReady("Choose your email domain first (Settings > Domains)")
+        if row["server_id"] and self._domain_exists(row["server_id"], row["name"]):
+            return str(row["name"]), str(row["server_id"])
+        server_id = server_admin.ensure_domain(self.admin(), row["name"])
+        with transaction(conn):
+            conn.execute("UPDATE domains SET server_id = ? WHERE id = ?", (server_id, row["id"]))
+            if row["is_default"]:
+                stored.put_group(
+                    conn, "mail", stored.MailDomain(domain=row["name"], server_domain_id=server_id)
+                )
+        return str(row["name"]), server_id
 
     def _domain_exists(self, domain_id: str, name: str) -> bool:
         found = server_admin.find_domain(self.admin(), name)
@@ -180,10 +186,10 @@ class MailServer:
         domains: dict[str, str] = {}
 
         def add(conn: sqlite3.Connection, key: str) -> None:
-            mail = stored.get_group(conn, "mail", stored.MailDomain)
             relay = stored.get_group(conn, "relay", stored.Relay)
-            if mail.domain and relay.configured:
-                domains[mail.domain] = key
+            if relay.configured:
+                for row in conn.execute("SELECT name FROM domains"):
+                    domains[str(row["name"])] = key
 
         if self.settings.hub:
             for name in self.settings.hub_accounts():
