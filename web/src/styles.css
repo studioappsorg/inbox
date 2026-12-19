@@ -513,3 +513,8 @@
 }
 .notes__locked { display: grid; gap: 10px; justify-items: center; text-align: center; padding: 20px; }
 .notes__sealed { margin: 0 14px 8px; }
+.notes-folders .folder.is-drop-target { outline: 2px dashed var(--ui-accent); outline-offset: -2px; }
+.notes__attach { cursor: pointer; }
+.notes__files { padding: 8px 14px 12px; border-top: 1px solid var(--ui-border); }
+.note-editor__text img { max-width: 100%; height: auto; border-radius: 6px; }
+.note-row[draggable="true"] { -webkit-user-drag: element; }

@@ -10,7 +10,7 @@ import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
 import { CalendarScreen } from './Calendar';
 import { FilesScreen } from './Files';
-import { NotesScreen } from './Notes';
+import { NotesScreen, quickNote } from './Notes';
 import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
@@ -69,6 +69,8 @@ export function AppBar() {
       end={
         <>
           <PanelButtons />
+          <button type="button" class="app-bar__link app-bar__button" title="A new note" aria-label="New note"
+                  onClick={quickNote}>✎ Note</button>
           {!HUB && <span class="app-bar__who">{session.user.name || session.user.email}</span>}
           <button type="button" class="app-bar__link app-bar__button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
                   aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>

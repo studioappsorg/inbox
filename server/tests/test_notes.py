@@ -96,3 +96,44 @@ def test_a_note_is_an_apple_note_and_safe(owner: Browser) -> None:
     assert "<script" not in opened["html"] and "onerror" not in opened["html"]
     # Mail sees it in All mail? No: notes are left out of mail everywhere.
     assert all(m["subject"] != "Hi" for m in owner.get(f"/mail/{box}/messages").json()["data"])
+
+
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def test_pictures_and_attachments_in_a_note(owner: Browser) -> None:
+    box = my_box(owner)
+    up = owner.client.post(
+        f"/api/v1/mail/{box}/attachments",
+        files={"file": ("plan.txt", b"Week 1: breathing", "text/plain")},
+        headers={"X-CSRF-Token": owner.csrf},
+    ).json()
+    made = owner.put(
+        f"/notes/{box}",
+        {
+            "html": f'<div>Studio photo</div><div><img src="data:image/png;base64,{PNG}"></div>',
+            "attachments": [{"blob_id": up["blob_id"], "name": "plan.txt", "type": "text/plain"}],
+        },
+    )
+    assert made.status_code == 200, made.text
+    note = owner.get(f"/notes/{box}/{made.json()['id']}").json()
+    assert "/blobs/" in note["html"] and "data:image" not in note["html"]
+    assert [a["name"] for a in note["attachments"]] == ["plan.txt"]
+    # Saved again as it reads back: the picture stays part of it.
+    again = owner.put(
+        f"/notes/{box}",
+        {
+            "html": note["html"] + "<div>More</div>",
+            "uuid": note["uuid"],
+            "replaces": note["id"],
+            "attachments": [
+                {"blob_id": a["blob_id"], "name": a["name"], "type": a["type"]} for a in note["attachments"]
+            ],
+        },
+    ).json()
+    reread = owner.get(f"/notes/{box}/{again['id']}").json()
+    assert "/blobs/" in reread["html"] and [a["name"] for a in reread["attachments"]] == ["plan.txt"]
+    # In the Apple form: the note's headers are there.
+    raw = owner.client.get(f"/api/v1/mail/{box}/messages/{again['id']}/raw")
+    if raw.status_code == 200:
+        assert b"com.apple.mail-note" in raw.content

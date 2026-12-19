@@ -8,12 +8,16 @@
  * The notes are kept in the mailbox's Notes folder, so they show in Apple Notes on an iPhone or
  * Mac set up with the same account too.
  *
- * The address says where: /notes (all notes), /notes/<folder>, /notes/deleted.
+ * Pictures sit in the text; files can be attached below it. A team's shared mailbox has notes
+ * too, listed under its name on the left. Drag a note onto a folder to move it there.
+ *
+ * The address says where: /notes (your own, all notes), /notes/<mailbox>/<all | folder | deleted>.
  */
 
 import { Button, EmptyState, Modal, Notice, type PanelContent } from '@studioapps/ui';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { api, type MyBox } from '../api';
+import { api, sizeText, upload, type MyBox, type Uploaded } from '../api';
+import { pictureData } from '../editor';
 import { navigate } from '../router';
 import { describe, useAction, useLoad } from '../ui';
 import { openSealed } from '../crypto/unlock';
@@ -24,7 +28,8 @@ export interface NoteSummary {
   id: string; uuid: string; title: string; preview: string; updated: string | null;
   pinned: boolean; folder: string | null; deleted: boolean; encrypted: boolean;
 }
-interface Note extends NoteSummary { html: string; encrypted_url: string | null }
+interface Attached { blob_id: string; name: string; type: string; size: number; url?: string }
+interface Note extends NoteSummary { html: string; encrypted_url: string | null; attachments: Attached[] }
 
 /** The note being written: what the editor holds, and what's been saved of it. */
 interface Open {
@@ -35,7 +40,19 @@ interface Open {
   pinned: boolean;
   html: string;
   deleted: boolean;
+  attachments: Attached[];
 }
+
+/** Quick note: the ✎ Note button in the bar at the top starts a new note, from anywhere. */
+const quick = { wanted: false, listeners: new Set<() => void>() };
+export function quickNote(): void {
+  quick.wanted = true;
+  navigate('/notes');
+  quick.listeners.forEach((l) => l());
+}
+
+export const notesHref = (box: string, where = 'all') => `/notes/${encodeURIComponent(box)}/${encodeURIComponent(where)}`;
+const NOTE_DRAG = 'application/x-inbox-note';
 
 const newUuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).toUpperCase();
 
@@ -53,48 +70,44 @@ function shortWhen(iso: string | null): string {
 
 export function NotesScreen({ path }: { path: string }) {
   const [boxes] = useLoad(() => api<{ data: MyBox[] }>('/mail'), []);
-  const box = boxes.state === 'ready' ? boxes.data.data[0] ?? null : null;
+  const mine = boxes.state === 'ready' ? boxes.data.data : [];
+  const plain = path.split('?')[0]!;
+  const [boxPart, wherePart] = plain.split('/').slice(2).map((x) => decodeURIComponent(x));
+  const box = mine.find((b) => b.id === boxPart) ?? mine[0] ?? null;
+  const where = (box && boxPart === box.id ? wherePart : '') || 'all';
   const [again, setAgain] = useState(0);
   const [folders, reloadFolders] = useLoad(
     () => (box ? api<{ data: NoteFolder[] }>(`/notes/${box.id}/folders`) : Promise.resolve({ data: [] as NoteFolder[] })),
     [box?.id, again],
   );
   const all = folders.state === 'ready' ? folders.data.data : [];
-  const where = path.split('/')[2] ?? '';
   const deleted = where === 'deleted';
-  const folder = deleted ? null : all.find((f) => f.id === decodeURIComponent(where)) ?? null;
-  useEffect(() => rememberPlace('notes', path), [path]);
+  const folder = deleted ? null : all.find((f) => f.id === where) ?? null;
+  useEffect(() => rememberPlace('notes', plain), [plain]);
 
   const [making, setMaking] = useState(false);
-  const [editing, setEditing] = useState<NoteFolder | null>(null);
+  const [editing, setEditing] = useState<{ box: MyBox; folder: NoteFolder } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const refresh = () => { setAgain((n) => n + 1); reloadFolders(); };
+  const dropped = (target: MyBox, to: string, e: DragEvent) => {
+    const raw = e.dataTransfer?.getData(NOTE_DRAG);
+    if (!raw) return;
+    e.preventDefault();
+    const { box: from, id } = JSON.parse(raw) as { box: string; id: string };
+    if (from !== target.id) { setProblem('A note moves between folders of the same mailbox.'); return; }
+    setProblem(null);
+    void api(`/notes/${target.id}/move`, 'POST', { ids: [id], folder: to }).then(refresh).catch((err) => setProblem(describe(err)));
+  };
 
   const left: PanelContent = {
     title: 'Notes',
     body: (
       <div class="folders notes-side">
-        <ul class="notes-folders">
-          <li>
-            <a href="#" class={`folder${!folder && !deleted ? ' is-active' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/notes'); }}>
-              <span class="folder__name">🗒 All notes</span>
-            </a>
-          </li>
-          {all.map((f) => (
-            <li key={f.id} style={f.depth ? { paddingLeft: `${Math.min(f.depth, 6) * 14}px` } : undefined}>
-              <a href="#" class={`folder${folder?.id === f.id ? ' is-active' : ''}`}
-                 onClick={(e) => { e.preventDefault(); navigate(`/notes/${encodeURIComponent(f.id)}`); }}>
-                <span class="folder__name">📁 {f.name}</span>
-                {f.count > 0 && <span class="folder__count folder__count--quiet">{f.count}</span>}
-              </a>
-              {f.depth > 0 && <button type="button" class="folder__edit" aria-label={`Rename or delete ${f.name}`} onClick={() => setEditing(f)}>⋯</button>}
-            </li>
-          ))}
-          <li>
-            <a href="#" class={`folder${deleted ? ' is-active' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/notes/deleted'); }}>
-              <span class="folder__name">🗑 Recently deleted</span>
-            </a>
-          </li>
-        </ul>
+        {problem && <Notice tone="error">{problem}</Notice>}
+        {mine.map((b) => (
+          <BoxFolders key={b.id} box={b} titled={mine.length > 1} current={box?.id === b.id ? where : null} again={again}
+                      onEdit={(f) => setEditing({ box: b, folder: f })} onDrop={(to, e) => dropped(b, to, e)} />
+        ))}
         <button type="button" class="link-button" disabled={!box} onClick={() => setMaking(true)}>+ New folder</button>
       </div>
     ),
@@ -105,7 +118,7 @@ export function NotesScreen({ path }: { path: string }) {
     <Screen path={path} left={left}>
       {box && folders.state === 'ready' && (
         <NotesPane key={`${box.id}:${where}`} box={box} folder={folder} root={all[0] ?? null} folders={all} deleted={deleted}
-                   onChanged={refresh} />
+                   again={again} onChanged={refresh} />
       )}
       {(boxes.state === 'loading' || folders.state === 'loading') && <p class="muted">Loading…</p>}
       {folders.state === 'error' && <Notice tone="error">{folders.error}</Notice>}
@@ -114,24 +127,62 @@ export function NotesScreen({ path }: { path: string }) {
                    save={async (name) => {
                      const r = await api<{ id: string }>(`/notes/${box.id}/folders`, 'POST', { name, parent: folder?.id ?? null });
                      refresh();
-                     navigate(`/notes/${encodeURIComponent(r.id)}`);
+                     navigate(notesHref(box.id, r.id));
                    }} />
       )}
-      {editing && box && (
-        <FolderBox title={`Folder: ${editing.name}`} initial={editing.name} onClose={() => setEditing(null)}
-                   save={async (name) => { await api(`/notes/${box.id}/folders/${editing.id}`, 'PATCH', { name }); refresh(); }}
+      {editing && (
+        <FolderBox title={`Folder: ${editing.folder.name}`} initial={editing.folder.name} onClose={() => setEditing(null)}
+                   save={async (name) => { await api(`/notes/${editing.box.id}/folders/${editing.folder.id}`, 'PATCH', { name }); refresh(); }}
                    remove={async () => {
-                     await api(`/notes/${box.id}/folders/${editing.id}`, 'DELETE');
+                     await api(`/notes/${editing.box.id}/folders/${editing.folder.id}`, 'DELETE');
                      refresh();
-                     navigate('/notes');
+                     navigate(notesHref(editing.box.id));
                    }} />
       )}
     </Screen>
   );
 }
 
-function NotesPane({ box, folder, root, folders, deleted, onChanged }: {
-  box: MyBox; folder: NoteFolder | null; root: NoteFolder | null; folders: NoteFolder[]; deleted: boolean; onChanged: () => void;
+/** One mailbox's notes folders, in the panel on the left. */
+function BoxFolders({ box, titled, current, again, onEdit, onDrop }: {
+  box: MyBox; titled: boolean; current: string | null; again: number;
+  onEdit: (f: NoteFolder) => void; onDrop: (to: string, e: DragEvent) => void;
+}) {
+  const [folders] = useLoad(() => api<{ data: NoteFolder[] }>(`/notes/${box.id}/folders`), [box.id, again]);
+  const all = folders.state === 'ready' ? folders.data.data : [];
+  const [over, setOver] = useState<string | null>(null);
+  const target = (id: string) => ({
+    onDragOver: (e: DragEvent) => { if (e.dataTransfer?.types.includes(NOTE_DRAG)) { e.preventDefault(); setOver(id); } },
+    onDragLeave: () => setOver((o) => (o === id ? null : o)),
+    onDrop: (e: DragEvent) => { setOver(null); onDrop(id, e); },
+  });
+  const link = (where: string, label: string, extra?: preact.ComponentChildren) => (
+    <a href="#" class={`folder${current === where ? ' is-active' : ''}${over === where ? ' is-drop-target' : ''}`}
+       onClick={(e) => { e.preventDefault(); navigate(notesHref(box.id, where)); }}>
+      <span class="folder__name">{label}</span>{extra}
+    </a>
+  );
+  return (
+    <section class="folders__box">
+      {titled && <h3 class="side-title" title={box.address}>{box.shared ? `${box.name || box.address} (team)` : 'Mine'}</h3>}
+      {folders.state === 'error' && <p class="muted small">{folders.error}</p>}
+      <ul class="notes-folders">
+        <li>{link('all', '🗒 All notes')}</li>
+        {all.map((f) => (
+          <li key={f.id} style={f.depth ? { paddingLeft: `${Math.min(f.depth, 6) * 14}px` } : undefined} {...target(f.id)}>
+            {link(f.id, `📁 ${f.name}`, f.count > 0 ? <span class="folder__count folder__count--quiet">{f.count}</span> : undefined)}
+            {f.depth > 0 && <button type="button" class="folder__edit" aria-label={`Rename or delete ${f.name}`} onClick={() => onEdit(f)}>⋯</button>}
+          </li>
+        ))}
+        <li>{link('deleted', '🗑 Recently deleted')}</li>
+      </ul>
+    </section>
+  );
+}
+
+function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
+  box: MyBox; folder: NoteFolder | null; root: NoteFolder | null; folders: NoteFolder[]; deleted: boolean; again: number;
+  onChanged: () => void;
 }) {
   const [typed, setTyped] = useState('');
   const [words, setWords] = useState('');
@@ -150,7 +201,7 @@ function NotesPane({ box, folder, root, folders, deleted, onChanged }: {
       .then((r) => { setList(r.data); setListError(null); return r.data; })
       .catch((e) => { setListError(describe(e)); return [] as NoteSummary[]; });
   };
-  useEffect(() => { void reloadList(); }, [folder?.id, deleted, words]);
+  useEffect(() => { void reloadList(); }, [folder?.id, deleted, words, again]);
 
   // ---- saving as you type
   const saver = useRef<{ timer: number | null; pending: Open | null; running: Promise<void> | null }>({ timer: null, pending: null, running: null });
@@ -166,10 +217,11 @@ function NotesPane({ box, folder, root, folders, deleted, onChanged }: {
     if (!note) return;
     s.running = (async () => {
       try {
-        const empty = !textOf(note.html).trim();
+        const empty = !textOf(note.html).trim() && !note.html.includes('<img') && !note.attachments.length;
         if (empty && !note.id) return; // a new note with nothing in it isn't kept
         const saved = await api<NoteSummary>(`/notes/${box.id}`, 'PUT', {
-          html: note.html, uuid: note.uuid, folder: note.folder, pinned: note.pinned, replaces: note.id,
+          html: await keepable(note.html), uuid: note.uuid, folder: note.folder, pinned: note.pinned, replaces: note.id,
+          attachments: note.attachments.map((a) => ({ blob_id: a.blob_id, name: a.name, type: a.type })),
         });
         if (openRef.current?.uuid === note.uuid) setOpen((o) => (o && o.uuid === note.uuid ? { ...o, id: saved.id } : o));
         // Later changes made while this one was saving replace this copy.
@@ -191,9 +243,10 @@ function NotesPane({ box, folder, root, folders, deleted, onChanged }: {
   const onChangedQuietly = () => { changedFolders.current = true; };
   useEffect(() => () => { void flush().then(() => changedFolders.current && onChanged()); }, []);
 
-  const typedNow = (html: string) => {
-    if (!open) return;
-    const next = { ...open, html };
+  const typedNow = (html: string, attachments?: Attached[]) => {
+    const current = openRef.current;
+    if (!current) return;
+    const next = { ...current, html, attachments: attachments ?? current.attachments };
     setOpen(next);
     const s = saver.current;
     s.pending = { ...next, id: s.pending?.uuid === next.uuid ? s.pending.id : next.id };
@@ -208,14 +261,22 @@ function NotesPane({ box, folder, root, folders, deleted, onChanged }: {
     try {
       const got = await api<Note>(`/notes/${box.id}/${n.id}`);
       let html = got.html;
+      let attachments = got.attachments ?? [];
       setLocked(null);
       if (got.encrypted_url) {
-        // Only I can read my mail is on: the note is encrypted too, and opens here, in the browser.
+        // Only I can read my mail is on: the note is encrypted too, and opens here, in the browser;
+        // its attachments go back to the server, ready for the note's next save.
         const opened = await openSealed(got.encrypted_url, true);
         if (!opened) { setOpen(null); setLocked(n); return; }
         html = opened.html;
+        attachments = [];
+        for (const a of opened.attachments) {
+          const file = new File([await (await fetch(a.url)).blob()], a.name, { type: a.type });
+          const done = await upload<Uploaded>(`/mail/${box.id}/attachments`, file);
+          attachments.push({ ...done, url: a.url });
+        }
       }
-      setOpen({ id: got.id, uuid: got.uuid, folder: got.folder, pinned: got.pinned, html, deleted: got.deleted });
+      setOpen({ id: got.id, uuid: got.uuid, folder: got.folder, pinned: got.pinned, html, deleted: got.deleted, attachments });
     } catch (e) {
       setError(describe(e));
       void reloadList();
@@ -225,8 +286,30 @@ function NotesPane({ box, folder, root, folders, deleted, onChanged }: {
   };
   const fresh = async () => {
     await flush();
-    setOpen({ id: null, uuid: newUuid(), folder: folder?.id ?? root?.id ?? null, pinned: false, html: '', deleted: false });
+    setOpen({ id: null, uuid: newUuid(), folder: folder?.id ?? root?.id ?? null, pinned: false, html: '', deleted: false, attachments: [] });
   };
+  // Quick note (the ✎ in the bar at the top): /notes?new=1 starts one straight away.
+  useEffect(() => {
+    const go = () => {
+      if (!quick.wanted || deleted || !root) return; // only once the folders are there
+      quick.wanted = false;
+      void fresh();
+    };
+    go();
+    quick.listeners.add(go);
+    return () => { quick.listeners.delete(go); };
+  }, [root?.id]);
+  const attach = (list: FileList | null) =>
+    run(async () => {
+      const current = openRef.current;
+      if (!list || !current) return;
+      const added: Attached[] = [];
+      for (const file of Array.from(list)) {
+        if (file.size > 25 * 1024 * 1024) throw new Error(`${file.name} is bigger than 25 MB`);
+        added.push(await upload<Uploaded>(`/mail/${box.id}/attachments`, file));
+      }
+      typedNow(current.html, [...current.attachments, ...added]);
+    });
   const remove = () =>
     run(async () => {
       if (!open) return;
@@ -292,7 +375,8 @@ function NotesPane({ box, folder, root, folders, deleted, onChanged }: {
         <ul class="notes__items" role="list">
           {shown.map((n) => (
             <li key={n.uuid}>
-              <button type="button" class={`note-row${open?.uuid === n.uuid ? ' is-open' : ''}`} onClick={() => void choose(n)}>
+              <button type="button" class={`note-row${open?.uuid === n.uuid ? ' is-open' : ''}`} onClick={() => void choose(n)}
+                      draggable={!deleted} onDragStart={(e) => e.dataTransfer?.setData(NOTE_DRAG, JSON.stringify({ box: box.id, id: n.id }))}>
                 <span class="note-row__title">{n.pinned && <span aria-label="Pinned">📌 </span>}{n.encrypted ? '🔒 ' : ''}{n.title}</span>
                 <span class="note-row__meta"><time dateTime={n.updated ?? undefined}>{shortWhen(n.updated)}</time> <span class="muted">{n.encrypted ? 'Encrypted' : n.preview || 'No more text'}</span></span>
               </button>
@@ -318,11 +402,22 @@ function NotesPane({ box, folder, root, folders, deleted, onChanged }: {
                           onChange={(e) => { const to = e.currentTarget.value; if (to) void moveTo(to); }}>
                     {folders.map((f) => <option key={f.id} value={f.id}>{'  '.repeat(f.depth)}{f.name}</option>)}
                   </select>
+                  <label class="btn notes__attach" title="Attach a file">📎 Attach<input type="file" multiple hidden onChange={(e) => { void attach(e.currentTarget.files); e.currentTarget.value = ''; }} /></label>
                   <Button variant="danger" busy={busy} onClick={() => void remove()} title="Delete (to Recently deleted)">🗑 Delete</Button>
                 </>
               )}
             </div>
-            <NoteEditor key={open.uuid} initial={open.html} readOnly={open.deleted} onChange={typedNow} />
+            <NoteEditor key={open.uuid} initial={open.html} readOnly={open.deleted} onChange={(html) => typedNow(html)} onError={setError} />
+            {open.attachments.length > 0 && (
+              <ul class="attachments notes__files">
+                {open.attachments.map((a) => (
+                  <li key={a.blob_id}>
+                    {a.url ? <a href={a.url} download={a.name}>📎 {a.name}</a> : <span>📎 {a.name}</span>} <span class="muted">{sizeText(a.size)}</span>
+                    {!open.deleted && <> <button type="button" class="link-button" onClick={() => typedNow(open.html, open.attachments.filter((x) => x !== a))}>Remove</button></>}
+                  </li>
+                ))}
+              </ul>
+            )}
           </>
         ) : loading ? null : locked ? (
           <div class="notes__none">
@@ -343,6 +438,24 @@ function sortNotes(list: NoteSummary[]): NoteSummary[] {
   return [...list].sort((a, b) => (a.pinned === b.pinned ? String(b.updated ?? '').localeCompare(String(a.updated ?? '')) : a.pinned ? -1 : 1));
 }
 
+/** Pictures that only this page can see (blob:, from a decrypted note) made part of the text again. */
+async function keepable(html: string): Promise<string> {
+  if (!html.includes('blob:')) return html;
+  const d = document.createElement('div');
+  d.innerHTML = html;
+  for (const img of Array.from(d.querySelectorAll('img'))) {
+    const src = img.getAttribute('src') ?? '';
+    if (!src.startsWith('blob:')) continue;
+    const blob = await (await fetch(src)).blob();
+    img.setAttribute('src', await new Promise<string>((done) => {
+      const r = new FileReader();
+      r.onload = () => done(String(r.result));
+      r.readAsDataURL(blob);
+    }));
+  }
+  return d.innerHTML;
+}
+
 function textOf(html: string): string {
   const d = document.createElement('div');
   d.innerHTML = html;
@@ -352,8 +465,28 @@ function textOf(html: string): string {
 // ---------------------------------------------------------------------------- the editor
 
 /** The note itself: its first line shows as a title, as in Apple Notes. */
-function NoteEditor({ initial, readOnly, onChange }: { initial: string; readOnly: boolean; onChange: (html: string) => void }) {
+function NoteEditor({ initial, readOnly, onChange, onError }: {
+  initial: string; readOnly: boolean; onChange: (html: string) => void; onError: (message: string | null) => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const addPictures = async (files: File[]) => {
+    onError(null);
+    try {
+      for (const file of files) {
+        const src = await pictureData(file, 1600);
+        box.current?.focus();
+        document.execCommand('insertHTML', false, `<div><img src="${src}" alt="" style="max-width:100%"></div>`);
+      }
+      changed();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const picturesIn = (items: DataTransferItemList | FileList | null | undefined): File[] =>
+    Array.from((items ?? []) as ArrayLike<File | DataTransferItem>)
+      .map((it) => (it instanceof File ? it : it.kind === 'file' ? it.getAsFile() : null))
+      .filter((f): f is File => Boolean(f && f.type.startsWith('image/')));
   useEffect(() => {
     if (!box.current) return;
     box.current.innerHTML = initial || '<div><br></div>';
@@ -398,10 +531,26 @@ function NoteEditor({ initial, readOnly, onChange }: { initial: string; readOnly
           <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => run('insertUnorderedList')} aria-label="Bulleted list">• List</button>
           <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => run('insertOrderedList')} aria-label="Numbered list">1. List</button>
           <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => block('blockquote')} aria-label="Quote">❝ Quote</button>
+          <span class="note-editor__gap" />
+          <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => picker.current?.click()} aria-label="Picture">🖼 Picture</button>
+          <input ref={picker} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden
+                 onChange={(e) => { void addPictures(picturesIn(e.currentTarget.files)); e.currentTarget.value = ''; }} />
         </div>
       )}
       <div ref={box} class="note-editor__text" contentEditable={!readOnly} role="textbox" aria-multiline="true" aria-label="Note"
            onInput={changed}
+           onPaste={(e) => {
+             const found = picturesIn(e.clipboardData?.items);
+             if (!found.length || readOnly) return;
+             e.preventDefault();
+             void addPictures(found);
+           }}
+           onDrop={(e) => {
+             const found = picturesIn(e.dataTransfer?.files);
+             if (!found.length || readOnly) return;
+             e.preventDefault();
+             void addPictures(found);
+           }}
            onClick={(e) => {
              // A tick in a checklist: a click in front of the item.
              const li = (e.target as HTMLElement).closest('li');
