@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.22.0 (19 Dec 2026)
+
+**Passwords**, on the toolbar (design: docs/Notes-and-Passwords-Design.md §2).
+
+- A password vault for each person, used with **Bitwarden's** official apps and browser
+  extensions, which fill in passwords on websites and in apps, on phones and computers. Kept by
+  **Vaultwarden** (1.37.5, unmodified), which Inbox now runs beside the mail server, at
+  `<Inbox's address>/passwords`.
+- **Zero knowledge**: everything in a vault is encrypted on the person's own device with a key
+  made from their master password, which never leaves it. The server only holds scrambled data;
+  nobody else can read a vault, not the owner, not whoever runs the server.
+- **Only people with a mailbox here** can make a vault: sign-up is limited to the business's
+  domain and confirmed by an email that only reaches mailboxes here (Vaultwarden's mail goes to
+  Inbox, which puts it straight into the person's mailbox and sends nothing anywhere else).
+- Locked down: no admin pages; no inviting outside addresses; no changing a vault's email
+  address; no password hints; website icons are never fetched by the server; sign-in attempts
+  are limited by the visitor's real address.
+- **Settings › Passwords** (owners): turn it on, for everyone or the people chosen.
+- **Passwords** on the toolbar: make your vault, turn on two-step sign-in (and Argon2id), and get
+  the apps, with the server address to type in.
+- Vaults are in Inbox's encrypted backups.
+
 ## 0.21.0 (19 Dec 2026)
 
 **Locked notes.**
