@@ -4,6 +4,7 @@
  * Drafts save when you close it, so nothing typed is lost.
  */
 
+import { Ic } from '../icons';
 import { Button, Notice } from '@studioapps/ui';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, upload, sizeText, who, type Contact, type DraftBody, type MessageDetail, type MyBox, type Prefs, type Uploaded } from '../api';
@@ -259,13 +260,13 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
           </div>
           <RichEditor editor={editor} label="Message" initial={ready.html} onChange={() => { changed.current = true; }} onError={setError}
                       extra={<>
-                        <label class="btn compose__attach">📎 Attach<input type="file" multiple hidden onChange={(e) => void attach(e.currentTarget.files)} /></label>
-                        <button type="button" class="btn compose__attach" onClick={() => setFromFiles(true)}>🗂 From Files</button>
+                        <label class="btn compose__attach"><Ic name="attach" /> Attach<input type="file" multiple hidden onChange={(e) => void attach(e.currentTarget.files)} /></label>
+                        <button type="button" class="btn compose__attach" onClick={() => setFromFiles(true)}><Ic name="folders" /> From Files</button>
                       </>} />
           {files.length > 0 && (
             <ul class="attachments">
               {files.map((f) => (
-                <li key={f.blob_id}>📎 {f.name} <span class="muted">{sizeText(f.size)}</span>{' '}
+                <li key={f.blob_id}><Ic name="attach" /> {f.name} <span class="muted">{sizeText(f.size)}</span>{' '}
                   <button type="button" class="link-button" onClick={() => setFiles(files.filter((x) => x !== f))}>Remove</button></li>
               ))}
             </ul>
@@ -274,7 +275,7 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
         </div>
         <div class="ui-modal__foot">
           <Button variant="primary" type="submit" busy={busy === 'send'} disabled={busy !== '' && busy !== 'send'}>Send</Button>
-          <Button busy={busy === 'save'} disabled={busy === 'send'} onClick={() => void save(false)}>{draftId ? 'Saved ✓ Save again' : 'Save draft'}</Button>
+          <Button busy={busy === 'save'} disabled={busy === 'send'} onClick={() => void save(false)}>{draftId ? <><Ic name="check" /> Saved · Save again</> : 'Save draft'}</Button>
           {busy === 'upload' && <span class="muted">Attaching…</span>}
           <Button variant="danger" disabled={busy !== ''} onClick={() => {
             if (draftId) void api(`/mail/${from}/messages/change`, 'POST', { ids: [draftId], trash: true }).finally(() => onClose(true));

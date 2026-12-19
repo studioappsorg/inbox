@@ -60,6 +60,8 @@ main { max-width: 900px; margin: 12px auto 40px; padding: 0 16px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; }
 h1 { margin: 0; font-size: 21px; overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
+.ic { width: 1.15em; height: 1.15em; vertical-align: -0.2em; fill: none; stroke: var(--accent);
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
   margin-bottom: 14px; }
 .btn { display: inline-block; padding: 9px 18px; border-radius: 10px; background: var(--accent);
@@ -114,15 +116,31 @@ def _down() -> HTMLResponse:
     )
 
 
+_ICONS = {
+    "folder": '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13'
+    'a2 2 0 0 1-2-2z"/>',
+    "picture": '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="9.5" r="1.7"/>'
+    '<path d="m4 17.5 4.5-4.5 3.5 3.5 2.5-2.5 5.5 5"/>',
+    "pdf": '<path d="M6 3.5h8.5l4.5 4.5v12.5H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/>'
+    '<path d="M14 3.5V8.5h5M8.5 16.5v-4h1.5a1.3 1.3 0 0 1 0 2.6H8.5"/>',
+    "file": '<path d="M6 3.5h8.5l4.5 4.5v12.5H6a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M14 3.5V8.5h5"/>',
+}
+"""The same line icons as the app (web/src/icons.tsx), one colour: the page's accent."""
+
+
+def _svg(name: str) -> str:
+    return f'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">{_ICONS[name]}</svg>'
+
+
 def _icon(n: dict[str, Any]) -> str:
     if n["folder"]:
-        return "📁"
+        return _svg("folder")
     t = str(n.get("type") or "")
     if t.startswith("image/"):
-        return "🖼"
+        return _svg("picture")
     if t == "application/pdf":
-        return "📕"
-    return "📄"
+        return _svg("pdf")
+    return _svg("file")
 
 
 class _Open:
@@ -224,7 +242,7 @@ def _folder(token: str, s: links.Shared, root: dict[str, Any], here: dict[str, A
     table = f"<table>{''.join(rows)}</table>" if rows else '<p class="muted empty">This folder is empty.</p>'
     zip_link = f"{base}/zip" + ("" if here_item == s.item else f"?folder={quote(here_item)}")
     body = (
-        f'<div class="card"><div class="head"><div><h1>📁 {html.escape(here["name"])}</h1>'
+        f'<div class="card"><div class="head"><div><h1>{_svg("folder")} {html.escape(here["name"])}</h1>'
         f'<div class="muted">Shared by {html.escape(s.owner)}</div></div>'
         f'<a class="btn" href="{zip_link}">Download all</a></div>'
         + (f'<p class="crumbs">{" &rsaquo; ".join(crumbs)}</p>' if len(crumbs) > 1 else "")

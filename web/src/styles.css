@@ -554,3 +554,17 @@
 .ui-rail__icon svg { width: 22px; height: 22px; display: block; }
 .shell--app { --rail: 70px; }
 .ui-rail__label { white-space: nowrap; }
+
+/* Icons everywhere (icons.tsx): line drawings, one colour, sized to the words beside them, in the
+   highlight colour chosen in Appearance. Plain buttons show their words in that colour too; a
+   filled (primary) or red (danger) button keeps its own colour for both. */
+.ic { width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em; color: var(--ui-accent-text); }
+.btn .ic, .link-button .ic { color: inherit; }
+.btn:not(.btn--primary):not(.btn--danger):not(.btn--link) { color: var(--ui-accent-text); }
+.app-bar__button { color: var(--ui-accent-text); }
+.app-bar__button .ic { color: inherit; }
+.brand__accent ~ .ic, h1 > .ic { vertical-align: -0.15em; }
+.people__status, .people__status--accepted, .people__status--declined, .people__status--tentative {
+  background: var(--ui-accent-soft); color: var(--ui-accent-text); }
+.people__status .ic { width: 11px; height: 11px; vertical-align: 0; }
+.dns .ic { width: 18px; height: 18px; }

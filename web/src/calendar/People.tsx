@@ -5,6 +5,7 @@
  * everyone in the business.
  */
 
+import { Ic } from '../icons';
 import { Button } from '@studioapps/ui';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { api, TZ, type Attendee, type AttendeeStatus, type Busy, type Person } from '../api';
@@ -13,8 +14,8 @@ import { addDays, addMinutes, dayOf, momentOf, parseMoment, showTime } from './d
 export const STATUS_WORD: Record<AttendeeStatus, string> = {
   accepted: 'Going', tentative: 'Maybe', declined: 'Not going', 'needs-action': 'Not answered',
 };
-export const STATUS_MARK: Record<AttendeeStatus, string> = {
-  accepted: '✓', tentative: '?', declined: '✕', 'needs-action': '·',
+export const STATUS_MARK: Record<AttendeeStatus, preact.ComponentChildren> = {
+  accepted: <Ic name="check" />, tentative: <Ic name="question" />, declined: <Ic name="x" />, 'needs-action': <Ic name="dot" />,
 };
 
 let directory: Promise<Person[]> | null = null;

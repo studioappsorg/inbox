@@ -3,6 +3,7 @@
  * in windows docked over the list, as in ProtonMail (windows.tsx): the list stays where it was.
  */
 
+import { Ic, type IconName } from '../icons';
 import { Badge, Button, EmptyState, Field, Modal, Notice, Select, ServerPages, type PanelContent } from '@studioapps/ui';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
@@ -139,7 +140,7 @@ export function MailScreen({ box }: { box: string | null }) {
     count: unread,
     body: (
       <div class="folders">
-        <Button variant="primary" onClick={() => current && setComposing({ box: current.id })} disabled={!current}>✎ New message</Button>
+        <Button variant="primary" onClick={() => current && setComposing({ box: current.id })} disabled={!current}><Ic name="pencil" /> New message</Button>
         {all.map((b) => (
           <section key={b.id} class="folders__box">
             {all.length > 1 && <h3 class="side-title" title={b.address}>{b.shared ? `${b.name || b.address} (shared)` : 'Mine'}</h3>}
@@ -231,8 +232,9 @@ export function MailScreen({ box }: { box: string | null }) {
   );
 }
 
-function folderIcon(role: string | null): string {
-  return ({ inbox: '📥', drafts: '📝', sent: '📤', archive: '🗄', junk: '🚫', trash: '🗑' } as Record<string, string>)[role ?? ''] ?? '📁';
+function folderIcon(role: string | null) {
+  const name = ({ inbox: 'inbox', drafts: 'drafts', sent: 'sent', archive: 'archive', junk: 'junk', trash: 'trash' } as Record<string, IconName>)[role ?? ''] ?? 'folder';
+  return <Ic name={name} />;
 }
 
 /** New mail as it arrives: the mail server's change notices, or every 30 seconds without them. */
@@ -349,7 +351,7 @@ function MessageList({ box, folder, label, again, onChanged, onCompose, onRead }
           <>
             <Button busy={busy} onClick={() => void act({ seen: true })}>Mark read</Button>
             <Button busy={busy} onClick={() => void act({ seen: false })}>Mark unread</Button>
-            <Button busy={busy} onClick={() => void act({ flagged: true })}>★ Star</Button>
+            <Button busy={busy} onClick={() => void act({ flagged: true })}><Ic name="star" /> Star</Button>
             <select class="mail__move" value="" aria-label="Move to" onChange={(e) => { const to = e.currentTarget.value; if (to) void act({ move_to: to }); }}>
               <option value="">Move to…</option>
               {moveTargets.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
@@ -400,7 +402,7 @@ function MessageList({ box, folder, label, again, onChanged, onCompose, onRead }
                 <input type="checkbox" checked={selected.has(m.id)} onChange={() => toggle(m.id)} aria-label={`Select ${m.subject || 'message'}`} />
                 <button type="button" class={`star${m.flagged ? ' is-on' : ''}`} aria-label={m.flagged ? 'Remove star' : 'Star'}
                         onClick={() => void run(async () => { await api(`/mail/${box.id}/messages/change`, 'POST', { ids: [m.id], flagged: !m.flagged }); onChanged(); })}>
-                  {m.flagged ? '★' : '☆'}
+                  <Ic name="star" filled={m.flagged} />
                 </button>
                 <button type="button" class="message-row__open" onClick={() => {
                   if (m.draft) onCompose({ box: box.id, draft: m.id });
@@ -415,8 +417,8 @@ function MessageList({ box, folder, label, again, onChanged, onCompose, onRead }
                   </span>
                   <span class="message-row__meta">
                     {m.draft && <Badge tone="warning">Draft</Badge>}
-                    {m.answered && <span title="Replied" aria-label="Replied">↩</span>}
-                    {m.attachments && <span title="Has attachments" aria-label="Has attachments">📎</span>}
+                    {m.answered && <span title="Replied" aria-label="Replied"><Ic name="reply" /></span>}
+                    {m.attachments && <span title="Has attachments" aria-label="Has attachments"><Ic name="attach" /></span>}
                     <time dateTime={m.received_at}>{when(m.received_at)}</time>
                   </span>
                 </button>
@@ -496,16 +498,16 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
         {m && (
           <>
             <div class="reader__actions">
-              <Button variant="primary" disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'reply' })}>↩ Reply</Button>
+              <Button variant="primary" disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'reply' })}><Ic name="reply" /> Reply</Button>
               {m.to.length + m.cc.length > 1 && <Button disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'all' })}>Reply all</Button>}
-              <Button disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'forward' })}>Forward ➜</Button>
-              <Button busy={busy} disabled={stale} onClick={() => void change({ flagged: !m.flagged }, false)}>{m.flagged ? '★ Starred' : '☆ Star'}</Button>
+              <Button disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'forward' })}><Ic name="forward" /> Forward</Button>
+              <Button busy={busy} disabled={stale} onClick={() => void change({ flagged: !m.flagged }, false)}>{m.flagged ? <><Ic name="star" filled /> Starred</> : <><Ic name="star" /> Star</>}</Button>
               <Button busy={busy} disabled={stale} onClick={() => void change({ seen: false })}>Mark unread</Button>
               <Button busy={busy} disabled={stale} onClick={() => void change({ junk: !inJunk })}>{inJunk ? 'Not junk' : 'Junk'}</Button>
               <Button variant="danger" busy={busy} disabled={stale} onClick={() => void change({ trash: true })}>Delete</Button>
               <span class="reader__nav">
-                <button type="button" class="btn" disabled={at <= 0} onClick={() => onOpen(order[at - 1]!)} aria-label="Newer">‹</button>
-                <button type="button" class="btn" disabled={at < 0 || at >= order.length - 1} onClick={() => onOpen(order[at + 1]!)} aria-label="Older">›</button>
+                <button type="button" class="btn" disabled={at <= 0} onClick={() => onOpen(order[at - 1]!)} aria-label="Newer"><Ic name="chevron-left" /></button>
+                <button type="button" class="btn" disabled={at < 0 || at >= order.length - 1} onClick={() => onOpen(order[at + 1]!)} aria-label="Older"><Ic name="chevron-right" /></button>
               </span>
             </div>
             {error && <Notice tone="error">{error}</Notice>}
@@ -542,7 +544,7 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
             {inJunk && <Notice tone="warning">This was put in Junk. If it's from someone you know, press Not junk.</Notice>}
             {m.encrypted && !plain ? (
               <div class="reader__sealed">
-                <p>🔒 Encrypted, so only you can read it.</p>
+                <p><Ic name="lock" /> Encrypted, so only you can read it.</p>
                 {sealedError && <Notice tone="error">{sealedError === 'locked' ? 'Unlock it with your mail passphrase to read it.' : sealedError}</Notice>}
                 {(sealedError || opened?.id === m.id) && <Button variant="primary" onClick={() => setTries((n) => n + 1)}>Unlock to read</Button>}
               </div>
@@ -554,14 +556,14 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
             {plain && plain.attachments.length > 0 && (
               <ul class="attachments">
                 {plain.attachments.map((a) => (
-                  <li key={a.url}><a href={a.url} download={a.name}>📎 {a.name}</a> <span class="muted">{sizeText(a.size)}</span></li>
+                  <li key={a.url}><a href={a.url} download={a.name}><Ic name="attach" /> {a.name}</a> <span class="muted">{sizeText(a.size)}</span></li>
                 ))}
               </ul>
             )}
             {m.attachments.filter((a) => !a.inline).length > 0 && (
               <ul class="attachments">
                 {m.attachments.filter((a) => !a.inline).map((a) => (
-                  <li key={a.url}><a href={a.url} download={a.name}>📎 {a.name}</a> <span class="muted">{sizeText(a.size)}</span>{' '}
+                  <li key={a.url}><a href={a.url} download={a.name}><Ic name="attach" /> {a.name}</a> <span class="muted">{sizeText(a.size)}</span>{' '}
                     <button type="button" class="link-button" onClick={() => setSaving(a)}>Save to Files</button></li>
                 ))}
               </ul>

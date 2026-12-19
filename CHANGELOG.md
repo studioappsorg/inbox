@@ -13,8 +13,10 @@
 - Kept by the mail server, so the same contacts are on phones and computers set up with the
   account (CardDAV); the iPhone set-up profile now adds contacts too.
 
-**The toolbar's buttons**: matching line icons, all the same size and in one colour, with
-smaller words, both in the highlight colour chosen in Appearance (no more coloured emoji).
+**Icons everywhere**: every emoji is now a matching line icon (folders, files, buttons, the
+toolbar, note and calendar marks, the shared-link page), all the same style and size and in one
+colour: the highlight colour chosen in Appearance. Plain buttons show their words in it too; the
+toolbar's words are smaller.
 
 ## 0.24.0 (19 Dec 2026)
 

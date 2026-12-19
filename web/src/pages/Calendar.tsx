@@ -5,6 +5,7 @@
  * an event to move it, or its bottom edge to change how long it is; click it to see it.
  */
 
+import { Ic } from '../icons';
 import { Button, Modal, Notice, toCss, usePref, oneOf, type PanelContent } from '@studioapps/ui';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -137,8 +138,8 @@ export function CalendarScreen() {
         <header class="cal__head">
           <div class="cal__nav">
             <Button onClick={() => go(view, today())}>Today</Button>
-            <button type="button" class="btn cal__step" aria-label="Back" onClick={() => step(-1)}>‹</button>
-            <button type="button" class="btn cal__step" aria-label="Next" onClick={() => step(1)}>›</button>
+            <button type="button" class="btn cal__step" aria-label="Back" onClick={() => step(-1)}><Ic name="chevron-left" /></button>
+            <button type="button" class="btn cal__step" aria-label="Next" onClick={() => step(1)}><Ic name="chevron-right" /></button>
             <h1 class="cal__title">{title}</h1>
           </div>
           <div class="seg cal__views" role="group" aria-label="Show">
@@ -205,9 +206,9 @@ function MiniMonth({ date, weekStarts, onPick, marks }: { date: string; weekStar
   return (
     <div class="mini-month">
       <div class="mini-month__head">
-        <button type="button" class="mini-month__step" aria-label="Month before" onClick={() => setShown(new Date(shown.getFullYear(), shown.getMonth() - 1, 1))}>‹</button>
+        <button type="button" class="mini-month__step" aria-label="Month before" onClick={() => setShown(new Date(shown.getFullYear(), shown.getMonth() - 1, 1))}><Ic name="chevron-left" /></button>
         <span>{showMonth(shown)}</span>
-        <button type="button" class="mini-month__step" aria-label="Month after" onClick={() => setShown(new Date(shown.getFullYear(), shown.getMonth() + 1, 1))}>›</button>
+        <button type="button" class="mini-month__step" aria-label="Month after" onClick={() => setShown(new Date(shown.getFullYear(), shown.getMonth() + 1, 1))}><Ic name="chevron-right" /></button>
       </div>
       <div class="mini-month__grid">
         {names.map((n, i) => <span key={`n${i}`} class="mini-month__name">{n}</span>)}

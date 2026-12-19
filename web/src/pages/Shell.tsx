@@ -8,7 +8,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
-import { CalendarIcon, ContactsIcon, FilesIcon, MailIcon, NotesIcon, PasswordsIcon } from '../icons';
+import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, PasswordsIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
 import { ContactsScreen } from './Contacts';
 import { FilesScreen } from './Files';
@@ -75,11 +75,11 @@ export function AppBar() {
         <>
           <PanelButtons />
           <button type="button" class="app-bar__link app-bar__button" title="A new note" aria-label="New note"
-                  onClick={quickNote}>✎ Note</button>
+                  onClick={quickNote}><Ic name="pencil" /> Note</button>
           {!HUB && <span class="app-bar__who">{session.user.name || session.user.email}</span>}
           <button type="button" class="app-bar__link app-bar__button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
                   aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
-            {theme === 'dark' ? '☀' : '☾'}
+            <Ic name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
           {!HUB && <button type="button" class="app-bar__link app-bar__button" onClick={() => void signOut()}>Sign out</button>}
         </>

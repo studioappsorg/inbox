@@ -10,6 +10,7 @@
  * The address says whose: /contacts (yours), /contacts/<mailbox>.
  */
 
+import { Ic } from '../icons';
 import { Button, EmptyState, Field, Modal, Notice, type PanelContent } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
 import { api, type Contact, type MyBox } from '../api';
@@ -34,7 +35,7 @@ export function ContactsScreen({ path }: { path: string }) {
           <li key={b.id}>
             <a href="#" class={`folder${box?.id === b.id ? ' is-active' : ''}`} title={b.address}
                onClick={(e) => { e.preventDefault(); navigate(contactsHref(b.id)); }}>
-              <span class="folder__name">{b.shared ? `👥 ${b.name || b.address}` : '👤 My contacts'}</span>
+              <span class="folder__name"><Ic name={b.shared ? 'users' : 'user'} /> {b.shared ? b.name || b.address : 'My contacts'}</span>
             </a>
           </li>
         ))}
@@ -72,7 +73,7 @@ function ContactsPane({ box }: { box: MyBox }) {
       <section class="notes__list" aria-label="Contacts">
         <header class="notes__head">
           <h1>{title}</h1>
-          <Button variant="primary" onClick={() => setOpen({ contact: null })}>+ New contact</Button>
+          <Button variant="primary" onClick={() => setOpen({ contact: null })}><Ic name="plus" /> New contact</Button>
         </header>
         <form class="notes__search" role="search" onSubmit={(e) => e.preventDefault()}>
           <input type="search" placeholder="Search contacts" value={typed} aria-label="Search contacts"
@@ -126,8 +127,8 @@ function ContactCard({ box, contact, onBack, onChanged }: {
   return (
     <div class="contact-card">
       <div class="notes__tools">
-        <button type="button" class="btn notes__back" onClick={onBack} aria-label="Back to the contacts">‹ Contacts</button>
-        {contact && <Button onClick={() => emailTo(box.id, contact.name ? `${contact.name} <${contact.email}>` : contact.email)}>✉ Write</Button>}
+        <button type="button" class="btn notes__back" onClick={onBack} aria-label="Back to the contacts"><Ic name="chevron-left" /> Contacts</button>
+        {contact && <Button onClick={() => emailTo(box.id, contact.name ? `${contact.name} <${contact.email}>` : contact.email)}><Ic name="mail" /> Write</Button>}
         {contact && <Button variant="danger" onClick={() => setDeleting(true)}>Delete</Button>}
       </div>
       <form class="form contact-card__form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
