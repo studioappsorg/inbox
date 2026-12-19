@@ -528,3 +528,19 @@
 .vault__people { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 4px; }
 .vault__who { border: 0; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; justify-items: start; }
 .vault__who legend { font-weight: 600; font-size: 14px; margin-bottom: 4px; padding: 0; }
+
+/* Contacts (pages/Contacts.tsx): the Notes layout, a list of contacts and the open one */
+.shell--app .content:has(.contacts) { overflow: hidden; padding-bottom: 12px; }
+.contact-card { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.contact-card__form { padding: 18px 28px 30px; max-width: 520px; }
+.contact-card__form h2 { margin: 0 0 6px; font-size: 22px; overflow-wrap: anywhere; }
+.contacts-books { list-style: none; margin: 0; padding: 0; }
+.address__add { margin-left: 6px; font-size: 12.5px; }
+.address + .address::before { content: ", "; }
+.suggest { position: relative; flex: 1; min-width: 0; display: flex; }
+.suggest input { flex: 1; min-width: 0; }
+.suggest__list { position: absolute; z-index: 30; top: calc(100% + 2px); left: 0; right: 0; list-style: none; margin: 0; padding: 4px;
+  background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14); max-height: 260px; overflow-y: auto; }
+.suggest__item { display: grid; width: 100%; padding: 6px 9px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.suggest__item.is-on, .suggest__item:hover { background: var(--ui-surface-hover); }
+.suggest__item small { color: var(--ui-muted); }

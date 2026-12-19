@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.25.0 (19 Dec 2026)
+
+**Contacts**, on the toolbar under Mail (design: docs/Contacts-Design.md).
+
+- An address book for each mailbox: **My contacts**, and each team's, shared by everyone in it.
+  Search by name or address; change a contact's name or address, write to them, or delete them.
+- **+ New contact**: a name and an email address.
+- **+ Contact** beside any address in a message that isn't a contact yet adds it in one press,
+  with its name.
+- **Writing**: To, Cc and Bcc suggest contacts as you type.
+- Kept by the mail server, so the same contacts are on phones and computers set up with the
+  account (CardDAV); the iPhone set-up profile now adds contacts too.
+
 ## 0.24.0 (19 Dec 2026)
 
 **More than one domain** (design: docs/Domains-Design.md).

@@ -426,3 +426,7 @@ export function uploadFile(fields: Record<string, string>, file: File, onProgres
 export function filesUrl(path: string): string {
   return apiUrl(path);
 }
+
+/** A contact in a mailbox's address book (contacts.py). Cards made on a phone can have more
+ * addresses and phone numbers: `email` is the first, which Inbox shows and changes. */
+export interface Contact { id: string; name: string; email: string; emails: string[]; phones: string[] }

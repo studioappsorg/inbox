@@ -14,6 +14,7 @@ from . import __version__, dav, devices, errors, hub, links_page, passwords, pas
 from .accounts import LoginThrottle
 from .api import auth, mail, mailboxes, me, system, users
 from .api import calendar as calendar_api
+from .api import contacts as contacts_api
 from .api import domains as domains_api
 from .api import files as files_api
 from .api import notes as notes_api
@@ -126,6 +127,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
         calendar_api,
         files_api,
         notes_api,
+        contacts_api,
     ):
         v1.include_router(module.router)
     v1.include_router(mailboxes.exports_router)

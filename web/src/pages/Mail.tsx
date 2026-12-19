@@ -7,12 +7,13 @@ import { Badge, Button, EmptyState, Field, Modal, Notice, Select, ServerPages, t
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   api, apiUrl, sizeText, when, who, LABEL_COLOURS,
-  type Attachment, type Folder, type Label, type LabelColour, type MessageDetail, type MessagePage, type MyBox, type Summary,
+  type Attachment, type EmailAddress, type Folder, type Label, type LabelColour, type MessageDetail, type MessagePage, type MyBox, type Summary,
 } from '../api';
 import { navigate, usePath } from '../router';
 import { useSession } from '../session';
 import { describe, useAction, useLoad } from '../ui';
 import { Compose, type ComposeStart } from './Compose';
+import { forgetContacts } from './Contacts';
 import { InvitationCard } from '../calendar/InvitationCard';
 import { SaveToFiles } from '../files/Save';
 import { openSealed } from '../crypto/unlock';
@@ -27,6 +28,24 @@ const TO_SEND = 'ib_email_files';
 export function emailFiles(ids: string[]): void {
   try { sessionStorage.setItem(TO_SEND, JSON.stringify(ids)); } catch { /* private mode: nothing to keep */ }
   navigate('/mail');
+}
+
+const TO_WRITE = 'ib_write_to';
+
+/** Write to someone, from Contacts: the mail screen opens a new message to them. */
+export function emailTo(box: string, to: string): void {
+  try { sessionStorage.setItem(TO_WRITE, JSON.stringify({ box, to })); } catch { /* private mode */ }
+  navigate(`/mail/${encodeURIComponent(box)}`);
+}
+
+function takeWriteTo(): { box: string; to: string } | null {
+  try {
+    const raw = sessionStorage.getItem(TO_WRITE);
+    sessionStorage.removeItem(TO_WRITE);
+    const got: unknown = raw ? JSON.parse(raw) : null;
+    if (got && typeof got === 'object' && typeof (got as { to?: unknown }).to === 'string') return got as { box: string; to: string };
+  } catch { /* nothing waiting */ }
+  return null;
 }
 
 function takeFilesToSend(): string[] {
@@ -98,6 +117,8 @@ export function MailScreen({ box }: { box: string | null }) {
     if (!current) return;
     const waiting = takeFilesToSend();
     if (waiting.length) setComposing({ box: current.id, files: waiting });
+    const writeTo = takeWriteTo();
+    if (writeTo) setComposing({ box: all.some((b) => b.id === writeTo.box) ? writeTo.box : current.id, to: writeTo.to });
   }, [current?.id]);
   const params = new URLSearchParams(location.search);
   const folderParam = params.get('folder');
@@ -436,6 +457,22 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
       onChanged();
     });
   const inJunk = Boolean(m && junkFolder && m.folders.includes(junkFolder.id));
+  // Contacts: which of the message's addresses are already in this mailbox's contacts (or its own).
+  const [known, setKnown] = useState<Set<string> | null>(null);
+  const everyone = m ? [...m.from, ...m.to, ...m.cc].map((a) => a.email.toLowerCase()) : [];
+  useEffect(() => {
+    if (!m) return;
+    let current = true;
+    const own = new Set((box.addresses ?? [box.address]).map((a) => a.toLowerCase()));
+    api<{ known: string[] }>(`/contacts/${box.id}/known`, 'POST', { emails: everyone })
+      .then((r) => current && setKnown(new Set([...r.known, ...own])))
+      .catch(() => current && setKnown(null));
+    return () => { current = false; };
+  }, [m?.id, box.id]);
+  const addedContact = (email: string) => {
+    forgetContacts(box.id);
+    setKnown((k) => new Set([...(k ?? []), email.toLowerCase()]));
+  };
   // Only I can read my mail: an encrypted message is decrypted here, in the browser.
   const [opened, setOpened] = useState<{ id: string; data: Opened | null; error: string | null } | null>(null);
   const [tries, setTries] = useState(0);
@@ -474,9 +511,9 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
             {error && <Notice tone="error">{error}</Notice>}
             {m.invitation && <InvitationCard key={m.id} box={box.id} messageId={m.id} />}
             <dl class="reader__head">
-              <div><dt>From</dt><dd>{m.from.map((a) => <span key={a.email} class="address">{a.name ? <>{a.name} <span class="muted">&lt;{a.email}&gt;</span></> : a.email}</span>)}</dd></div>
-              <div><dt>To</dt><dd>{who(m.to)}</dd></div>
-              {m.cc.length > 0 && <div><dt>Cc</dt><dd>{who(m.cc)}</dd></div>}
+              <div><dt>From</dt><dd><Addresses box={box} list={m.from} known={known} onAdded={addedContact} /></dd></div>
+              <div><dt>To</dt><dd><Addresses box={box} list={m.to} known={known} onAdded={addedContact} /></dd></div>
+              {m.cc.length > 0 && <div><dt>Cc</dt><dd><Addresses box={box} list={m.cc} known={known} onAdded={addedContact} /></dd></div>}
               <div><dt>Date</dt><dd>{new Date(m.received_at).toLocaleString()}</dd></div>
               {box.labels.length > 0 && (
                 <div><dt>Labels</dt><dd class="reader__labels">
@@ -626,5 +663,41 @@ function LabelBox({ box, label, onClose }: { box: MyBox; label?: Label; onClose:
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** A message's addresses, each with "+ Contact" when it isn't one of the mailbox's contacts yet:
+ * one press adds it, with the name the message gave. */
+function Addresses({ box, list, known, onAdded }: {
+  box: MyBox; list: EmailAddress[]; known: Set<string> | null; onAdded: (email: string) => void;
+}) {
+  const [adding, setAdding] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const add = (a: EmailAddress) => {
+    setAdding(a.email);
+    setProblem(null);
+    api(`/contacts/${box.id}`, 'POST', { name: a.name ?? '', email: a.email })
+      .then(() => onAdded(a.email))
+      .catch((e: unknown) => {
+        // Already there (added elsewhere meanwhile) counts as added.
+        if (e && typeof e === 'object' && (e as { status?: number }).status === 409) onAdded(a.email);
+        else setProblem(describe(e));
+      })
+      .finally(() => setAdding(null));
+  };
+  return (
+    <>
+      {list.map((a) => (
+        <span key={a.email} class="address">
+          {a.name ? <>{a.name} <span class="muted">&lt;{a.email}&gt;</span></> : a.email}
+          {known && !known.has(a.email.toLowerCase()) && (
+            <button type="button" class="link-button address__add" disabled={adding === a.email}
+                    title={`Add ${a.email} to ${box.shared ? `${box.name || box.address}'s` : 'your'} contacts`}
+                    onClick={() => add(a)}>{adding === a.email ? 'Adding…' : '+ Contact'}</button>
+          )}
+        </span>
+      ))}
+      {problem && <span class="danger small"> {problem}</span>}
+    </>
   );
 }
