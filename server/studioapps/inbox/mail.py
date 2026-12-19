@@ -27,7 +27,7 @@ ROLE_NAMES = {
 }
 SUMMARY = [
     "id", "threadId", "mailboxIds", "keywords", "from", "to", "cc", "subject", "preview",
-    "receivedAt", "size", "hasAttachment",
+    "receivedAt", "size", "hasAttachment", "header:X-Uniform-Type-Identifier:asText",
 ]  # fmt: skip
 PAGE_SIZES = (25, 50, 100)
 
@@ -114,6 +114,8 @@ def folders(b: Box) -> list[dict[str, Any]]:
             f["name"].lower(),
         )
 
+    notes = notes_tree(found)  # Notes are their own tool, not mail folders (notes.py)
+    found = [f for f in found if f["id"] not in notes]
     ids = {f["id"] for f in found}
     inside: dict[str | None, list[dict[str, Any]]] = {}
     for f in found:
@@ -148,6 +150,51 @@ def folders(b: Box) -> list[dict[str, Any]]:
 
     walk(None, "", "", 0)
     return out
+
+
+def notes_tree(found: list[dict[str, Any]]) -> set[str]:
+    """The Notes folder (top level, no role, named Notes) and every folder inside it."""
+    root = next(
+        (f for f in found if not f.get("parentId") and not f.get("role") and f["name"] == "Notes"), None
+    )
+    if root is None:
+        return set()
+    ids = {root["id"]}
+    grew = True
+    while grew:
+        grew = False
+        for f in found:
+            if f.get("parentId") in ids and f["id"] not in ids:
+                ids.add(f["id"])
+                grew = True
+    return ids
+
+
+def notes_folders(b: Box) -> set[str]:
+    found = b.jmap.one("Mailbox/get", {"accountId": b.account, "properties": ["name", "role", "parentId"]})[
+        "list"
+    ]
+    return notes_tree(found)
+
+
+NOT_A_NOTE = {
+    "operator": "NOT",
+    "conditions": [{"header": ["X-Uniform-Type-Identifier", "com.apple.mail-note"]}],
+}
+
+
+def without_notes(b: Box, filter_: dict[str, Any], folder_id: str | None) -> dict[str, Any]:
+    """Mail's lists leave notes out: everywhere, the Notes folders; in Deleted, deleted notes."""
+    extra: list[dict[str, Any]] = []
+    if not folder_id:
+        tree = notes_folders(b)
+        if tree:
+            extra.append({"inMailboxOtherThan": sorted(tree)})
+    elif folder_id == next((f["id"] for f in folders(b) if f["role"] == "trash"), None):
+        extra.append(NOT_A_NOTE)
+    if not extra:
+        return filter_
+    return {"operator": "AND", "conditions": [*([filter_] if filter_ else []), *extra]}
 
 
 def folder_by_role(b: Box, role: str) -> str:
@@ -328,8 +375,14 @@ def page(b: Box, filter_: dict[str, Any], position: int, limit: int) -> dict[str
     )
     query, got = answers[0][1], answers[1][1]
     by_id = {e["id"]: e for e in got["list"]}
+    # Notes (notes.py) are left out of mail; the search index may not have caught up with one yet.
+    is_note = {
+        i
+        for i, e in by_id.items()
+        if str(e.get("header:X-Uniform-Type-Identifier:asText") or "").strip() == "com.apple.mail-note"
+    }
     return {
-        "data": [_summary(by_id[i]) for i in query["ids"] if i in by_id],
+        "data": [_summary(by_id[i]) for i in query["ids"] if i in by_id and i not in is_note],
         "total": query.get("total", len(query["ids"])),
         "position": query.get("position", position),
         "state": got.get("state"),
