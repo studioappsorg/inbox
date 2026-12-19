@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query, Request
 from pydantic import Field
 
-from .. import mail, mailboxes, notes
+from .. import mail, mailboxes, notes, privacy
 from ..deps import AppSettings, Db, UserPrincipal
 from ..errors import ProblemError
 from ..schemas import Strict
@@ -99,6 +99,12 @@ def read(
     return found
 
 
+class AttachedIn(Strict):
+    blob_id: Annotated[str, Field(min_length=1, max_length=200)]
+    name: Annotated[str, Field(min_length=1, max_length=255)]
+    type: Annotated[str, Field(max_length=200)] = "application/octet-stream"
+
+
 class NoteIn(Strict):
     html: Annotated[str, Field(max_length=4_000_000)]
     uuid: Annotated[str | None, Field(max_length=64)] = None
@@ -106,16 +112,24 @@ class NoteIn(Strict):
     pinned: bool = False
     replaces: Annotated[str | None, Field(max_length=100)] = None
     """The copy the editor opened: saving replaces it."""
+    attachments: list[AttachedIn] = Field(default_factory=list, max_length=50)
 
 
 @router.put("/{box}", summary="Save a note (new, or a new version of one, by its uuid)")
 def save(box: str, body: NoteIn, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     b = _box(request, conn, person.id, box)
-    found: dict[str, Any] = _guard(
-        lambda: notes.save(
-            b, body.html, note_uuid=body.uuid, folder=body.folder, pinned=body.pinned, replaces=body.replaces
-        )
-    )
+    attached = [notes.Attached(a.blob_id, a.name, a.type) for a in body.attachments]
+
+    def work() -> dict[str, Any]:
+        made = notes.save(
+            b, body.html, note_uuid=body.uuid, folder=body.folder, pinned=body.pinned, replaces=body.replaces,
+            attachments=attached,
+        )  # fmt: skip
+        # Only I can read my mail: encrypted like everything else the mailbox keeps.
+        note_id = privacy.reseal_if_on(conn, b, made["id"]) or made["id"]
+        return notes.summary_of(b, note_id)
+
+    found: dict[str, Any] = _guard(work)
     return found
 
 

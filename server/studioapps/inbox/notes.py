@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from email.message import EmailMessage
 from email.utils import format_datetime, make_msgid
 from html.parser import HTMLParser
 from typing import Any
@@ -295,7 +295,13 @@ def read(b: Box, note_id: str, base: str) -> dict[str, Any]:
     body = mail.read(b, note_id, base=base, show_remote=True, mark_seen=False)
     html = body.get("html") or ""
     # Mail shows the subject above the message; a note's first line is its title already.
-    return {**_summary(e, trash), "html": html, "encrypted_url": (body.get("encrypted") or {}).get("url")}
+    attached = [a for a in body.get("attachments") or [] if not a.get("inline")]
+    return {
+        **_summary(e, trash),
+        "html": html,
+        "encrypted_url": (body.get("encrypted") or {}).get("url"),
+        "attachments": [{k: a[k] for k in ("name", "type", "size", "blob_id", "url")} for a in attached],
+    }
 
 
 class _Text(HTMLParser):
@@ -332,12 +338,26 @@ def title_of(html: str) -> str:
     return ""
 
 
+@dataclass(frozen=True)
+class Attached:
+    """A file attached to a note: already uploaded to the mail server."""
+
+    blob_id: str
+    name: str
+    type: str
+
+
 def save(
     b: Box, html: str, *, note_uuid: str | None = None, folder: str | None = None, pinned: bool = False,
-    replaces: str | None = None,
+    replaces: str | None = None, attachments: list[Attached] | None = None,
 ) -> dict[str, Any]:  # fmt: skip
     """Store the note as it is now; the copy it replaces (the one the editor opened, with the same
-    lasting id) goes. A copy changed elsewhere meanwhile stays, and the list keeps the newest."""
+    lasting id) goes. A copy changed elsewhere meanwhile stays, and the list keeps the newest.
+
+    Pictures in the text become parts of the note that it points at (cid:), as they do in a
+    message (compose.py), so Apple Notes shows them too; attached files come after the text."""
+    from . import compose
+
     found = _mailboxes(b)
     ids = tree_ids(found)
     folder = folder or _root(b, found)
@@ -356,35 +376,55 @@ def save(
             earlier = [replaces]
     created = _created(b, earlier) or format_datetime(datetime.now(UTC))
     title = title_of(clean)
-    message = EmailMessage()
-    message["From"] = b.address
-    message["Subject"] = title or "New note"
-    message["Date"] = format_datetime(datetime.now(UTC))
-    message["Message-ID"] = make_msgid(domain=b.address.rsplit("@", 1)[-1])
-    message["Mime-Version"] = "1.0"
-    message[TYPE_HEADER] = NOTE_TYPE
-    message[UUID_HEADER] = note_uuid
-    message["X-Mail-Created-Date"] = created
-    message.set_content(
-        f'<html><head><meta charset="utf-8"></head><body>{clean}</body></html>',
-        subtype="html",
-        charset="utf-8",
-    )
-    blob = b.jmap.upload(b.account, message.as_bytes(), "message/rfc822")
-    keywords = {"$seen": True, **({PINNED: True} if pinned else {})}
-    answer = b.jmap.one(
-        "Email/import",
-        {
-            "accountId": b.account,
-            "emails": {"n": {"blobId": blob["blobId"], "mailboxIds": {folder: True}, "keywords": keywords}},
-        },
-    )
+    body, pictures = compose._pictures(b, clean)
+    page = f'<html><head><meta charset="utf-8"></head><body>{body}</body></html>'
+    html_part: dict[str, Any] = {"partId": "h", "type": "text/html"}
+    if pictures:
+        html_part = {
+            "type": "multipart/related",
+            "subParts": [
+                html_part,
+                *({"blobId": p.blob_id, "type": p.type, "name": p.name, "cid": p.cid, "disposition": "inline"}
+                  for p in pictures),
+            ],
+        }  # fmt: skip
+    structure = html_part
+    if attachments:
+        structure = {
+            "type": "multipart/mixed",
+            "subParts": [
+                html_part,
+                *({"blobId": a.blob_id, "name": a.name, "type": a.type, "disposition": "attachment"}
+                  for a in attachments),
+            ],
+        }  # fmt: skip
+    email = {
+        "mailboxIds": {folder: True},
+        "keywords": {"$seen": True, **({PINNED: True} if pinned else {})},
+        "from": [{"email": b.address}],
+        "subject": title or "New note",
+        "messageId": [make_msgid(domain=b.address.rsplit("@", 1)[-1]).strip("<>")],
+        f"header:{TYPE_HEADER}:asText": NOTE_TYPE,
+        f"header:{UUID_HEADER}:asText": note_uuid,
+        "header:X-Mail-Created-Date:asText": created,
+        "bodyValues": {"h": {"value": page}},
+        "bodyStructure": structure,
+    }
+    answer = b.jmap.one("Email/set", {"accountId": b.account, "create": {"n": email}})
     made = str(set_result(answer, "n")["id"])
     old = [i for i in earlier if i != made]
     if old:
         b.jmap.one("Email/set", {"accountId": b.account, "destroy": old})
+    return {"id": made}
+
+
+def summary_of(b: Box, note_id: str) -> dict[str, Any]:
+    found = _mailboxes(b)
     trash = next((f["id"] for f in found if f.get("role") == "trash"), None)
-    return _summary(_get(b, [made])[0], trash)
+    got = _get(b, [note_id])
+    if not got:
+        raise NotesProblem("That note isn't there any more")
+    return _summary(got[0], trash)
 
 
 def _created(b: Box, ids: list[str]) -> str | None:

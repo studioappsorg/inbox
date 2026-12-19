@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.20.0 (19 Dec 2026)
+
+Notes, more.
+
+- **Pictures** in a note: 🖼 Picture, or paste or drop one in. They're kept as part of the note,
+  so Apple Notes shows them too.
+- **Attach files** to a note (📎 Attach); they're listed under it, to download or remove.
+- **Drag a note onto a folder** on the left to move it there.
+- **✎ Note** in the bar at the top starts a new note from anywhere in Inbox.
+- **Team notes**: a team's shared mailbox has notes of its own, listed under the team's name on
+  the left, for everyone in the team.
+- Notes are stored the way Inbox stores drafts, then encrypted by Inbox when *Only I can read my
+  mail* is on; an encrypted note's pictures and files come back with it when it's saved again.
+
 ## 0.19.0 (19 Dec 2026)
 
 **Notes**, like Apple Notes, on the toolbar (design: docs/Notes-and-Passwords-Design.md §1).
