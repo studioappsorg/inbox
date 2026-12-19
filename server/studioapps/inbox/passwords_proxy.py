@@ -41,6 +41,12 @@ NOT_ON = (
 )
 
 
+def _plain(rest: str) -> bool:
+    """No doubled slashes, no . or .. segments, no backslashes: the path means what it says."""
+    parts = rest.split("/")[1:]
+    return "\\" not in rest and all(p not in (".", "..") for p in parts) and "" not in parts[:-1]
+
+
 def _rest(scope: Scope) -> str:
     path: str = scope.get("path", "")
     root: str = scope.get("root_path", "")
@@ -60,7 +66,8 @@ class PasswordsProxy:
         rest = _rest(scope)
         if rest != PREFIX and not rest.startswith(PREFIX + "/"):
             return await self.app(scope, receive, send)
-        if rest.startswith(PREFIX + "/admin"):
+        if not _plain(rest) or rest.lower().startswith(PREFIX + "/admin"):
+            # The admin pages are Inbox's alone (passwords.py), however the path is spelled.
             return await self._refuse(scope, receive, send, 404, "Not here")
         vault = await run_in_threadpool(self._vault)
         if vault is None:
@@ -112,7 +119,10 @@ class PasswordsProxy:
     def _target(vault: passwords.Vault, scope: Scope, ws: bool = False) -> str:
         query = scope.get("query_string", b"").decode("latin-1")
         base = vault.base.replace("http://", "ws://") if ws else vault.base
-        return f"{base}{scope['path']}" + (f"?{query}" if query else "")
+        # As the client sent it (still encoded): checked above in its decoded form.
+        raw = scope.get("raw_path")
+        path = raw.decode("latin-1") if raw else scope["path"]
+        return f"{base}{path}" + (f"?{query}" if query else "")
 
     async def _http(self, vault: passwords.Vault, scope: Scope, receive: Receive, send: Send) -> None:
         async def body() -> AsyncIterator[bytes]:

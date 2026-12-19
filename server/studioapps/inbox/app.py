@@ -96,7 +96,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     app.state.mail = server
     app.state.login_throttle = LoginThrottle()
     app.state.setup_links = devices.SetupLinks()
-    app.state.vaults = passwords.Vaults()
+    app.state.vaults = passwords.VAULTS
     passwords_mail.use(server)
     errors.install(app)
 

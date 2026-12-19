@@ -124,8 +124,10 @@ def test_a_vault_made_and_used_as_the_apps_do(owner: Browser, settings: Any) -> 
     assert r.status_code == 200, r.text
     assert r.json()["installed"] and r.json()["address"].endswith("/passwords")
     assert client.get("/passwords/alive").status_code == 200
-    # No admin pages, ever.
-    assert client.get("/passwords/admin").status_code == 404
+    # No admin pages, however they're asked for.
+    for path in ("/passwords/admin", "/passwords//admin", "/passwords/%61dmin", "/passwords/x/../admin",
+                 "/passwords/Admin/users/overview", "/passwords/admin/users/overview"):  # fmt: skip
+        assert client.get(path).status_code == 404, path
 
     # Signing up: only an address here, confirmed by the email only its mailbox gets.
     outside = client.post(
@@ -186,6 +188,22 @@ def test_a_vault_made_and_used_as_the_apps_do(owner: Browser, settings: Any) -> 
         ws.send_text('{"protocol":"messagepack","version":1}\x1e')
         answer = ws.receive()
         assert (answer.get("text") or answer.get("bytes", b"").decode()).startswith("{")
+
+    # Taken off Passwords: their vault is off at once (signed out, and can't sign in); back on again.
+    def sign_in() -> int:
+        return client.post(
+            "/passwords/identity/connect/token",
+            data={"grant_type": "password", "username": address, "password": device.hash, "scope": "api offline_access",
+                  "client_id": "cli", "deviceType": "8", "deviceIdentifier": str(uuid.uuid4()), "deviceName": "test"},
+        ).status_code  # fmt: skip
+
+    assert (
+        owner.put("/settings/passwords", {"enabled": True, "who": "chosen", "people": []}).status_code == 200
+    )
+    assert sign_in() >= 400
+    assert client.get("/passwords/api/sync", headers=bearer).status_code == 401
+    owner.put("/settings/passwords", {"enabled": True, "who": "everyone", "people": []})
+    assert sign_in() == 200
 
     # The server only ever had it encrypted.
     raw = b"".join(p.read_bytes() for p in (settings.folder / "passwords").rglob("*") if p.is_file())

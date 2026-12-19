@@ -428,6 +428,7 @@ def disable(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> No
             "UPDATE mailboxes SET status = 'disabled', updated_at = ? WHERE id = ?", (now(), mailbox_id)
         )
         stored.event(conn, "mailbox.disabled", f"{row['local_part']}@ switched off (mail kept)")
+    _passwords(server, conn, row, False)
 
 
 def enable(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> None:
@@ -443,6 +444,18 @@ def enable(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> Non
             (now(), mailbox_id),
         )
         stored.event(conn, "mailbox.enabled", f"{row['local_part']}@ switched back on")
+    chosen = stored.get_group(conn, "passwords", stored.Passwords)
+    if row["kind"] == "person" and chosen.for_address(address_of(conn, row)):
+        _passwords(server, conn, row, True)
+
+
+def _passwords(server: MailServer, conn: sqlite3.Connection, row: sqlite3.Row, allowed: bool) -> None:
+    """Their password vault follows their mailbox: off when it's switched off or they leave."""
+    if row["kind"] != "person":
+        return
+    from . import passwords
+
+    passwords.review(server.settings, {address_of(conn, row): allowed})
 
 
 # ---------------------------------------------------------------------------- when someone goes
@@ -509,6 +522,7 @@ def start_forwarding(
     """The person was deleted (design §5): their new mail goes to `forward_to` (a mailbox id) for
     90 days, then the mailbox is deleted. Their phones stop at once."""
     row = get(conn, mailbox_id)
+    _passwords(server, conn, row, False)
     options = stored.get_group(conn, "mailboxes", stored.Mailboxes)
     days = days or options.forward_days
     target_address = None
@@ -554,6 +568,7 @@ def delete(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> Non
     """Gone from the mail server, with all its mail. Its address becomes free."""
     row = get(conn, mailbox_id)
     address = address_of(conn, row)
+    _passwords(server, conn, row, False)
     if row["kind"] == "shared":
         members = [
             r["user_id"]

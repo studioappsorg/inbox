@@ -337,8 +337,21 @@ def get_passwords(request: Request, conn: Db, person: OwnerPrincipal) -> dict[st
 def put_passwords(
     body: stored.Passwords, request: Request, conn: Db, person: OwnerPrincipal
 ) -> dict[str, Any]:
+    from .. import passwords
+
+    before = stored.get_group(conn, "passwords", stored.Passwords)
     with transaction(conn):
         stored.put_group(conn, "passwords", body)
+    settings = request.app.state.settings
     if not body.enabled:
-        request.app.state.vaults.stop(request.app.state.settings)
+        request.app.state.vaults.stop(settings)
+    elif before.enabled:
+        # Taken off Passwords: their vault is switched off at once; put back: on again.
+        people = [
+            mailboxes.address_of(conn, r).lower()
+            for r in conn.execute("SELECT * FROM mailboxes WHERE status = 'active' AND kind = 'person'")
+        ]
+        changed = {a: body.for_address(a) for a in people if before.for_address(a) != body.for_address(a)}
+        if changed:
+            passwords.review(settings, changed)
     return get_passwords(request, conn, person)
