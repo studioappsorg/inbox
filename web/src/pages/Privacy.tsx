@@ -115,7 +115,7 @@ export function Privacy() {
             </ul>
 
             {s.has_key && <Notice>You've used this before. Turning it back on uses the same key and passphrase.</Notice>}
-            <div class="actions">
+            <div class="actions privacy__go">
               {s.has_key
                 ? <Button variant="primary" busy={busy} onClick={() => void run(async () => { await turnOnAgain(); reload(); })}>Turn it back on</Button>
                 : <Button variant="primary" onClick={() => setTurning(true)}>Turn on encryption…</Button>}

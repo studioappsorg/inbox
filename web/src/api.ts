@@ -370,8 +370,12 @@ export interface FileNode {
   type: string | null;
   modified: string | null;
   can_change: boolean;
-  /** Where it is, for search results. */
+  /** Where it is, for search results; who it's from, in Shared with me. */
   where?: string;
+  /** Shared with people here. */
+  shared?: boolean;
+  /** Anyone with the link can open it. */
+  link?: boolean;
 }
 export interface FilePage { path: Array<{ id: string; name: string }>; data: FileNode[]; total: number; position: number }
 

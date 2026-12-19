@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI, Request, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import __version__, dav, devices, errors, hub, public, web
+from . import __version__, dav, devices, errors, hub, links_page, public, web
 from .accounts import LoginThrottle
 from .api import auth, mail, mailboxes, me, system, users
 from .api import calendar as calendar_api
@@ -112,6 +112,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     v1.include_router(mailboxes.exports_router)
     app.include_router(v1)
     app.include_router(public.router)
+    app.include_router(links_page.router)
     app.include_router(dav.router)
     if settings.hub:
         app.include_router(hub.studio_router(settings, hub.hub_keys(settings), server))

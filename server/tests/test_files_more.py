@@ -45,7 +45,7 @@ def test_sharing_a_folder(owner: Browser, domain: str) -> None:
     # Seeing isn't changing.
     assert _up(kate, listed[0]["id"], "mine.txt", b"x").status_code >= 400
     # Only the owner shares it.
-    assert kate.put(f"/files/nodes/{listed[0]['id']}/sharing", {"people": {}}).status_code == 422
+    assert kate.put(f"/files/nodes/{listed[0]['id']}/sharing", {"people": {}}).status_code == 403
     # Unshared, it's gone.
     sam = sign_in(owner.client, f"sam@{domain}", PW)
     assert sam.put(f"/files/nodes/{folder}/sharing", {"people": {}}).json()["people"] == {}
