@@ -3,6 +3,7 @@
  * shows the first-run screen, the sign-in screen, or the app.
  */
 
+import { Ic } from './icons';
 import { Button, Field, Notice } from '@studioapps/ui';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, onSessionEnded, setCsrfToken, type AuthStatus, type Session } from './api';
@@ -79,7 +80,7 @@ function SignIn({ onDone }: { onDone: (s: Session) => void }) {
         e.preventDefault();
         void run(async () => onDone(await api<Session>('/auth/login', 'POST', { email, password })));
       }}>
-        <h1>✉ <span class="brand__accent">Inbox</span></h1>
+        <h1><Ic name="mail" /> <span class="brand__accent">Inbox</span></h1>
         <Field label="Email" type="email" value={email} onValue={setEmail} autoComplete="username" required />
         <Field label="Password" type="password" value={password} onValue={setPassword} autoComplete="current-password" required />
         {error && <Notice tone="error">{error}</Notice>}

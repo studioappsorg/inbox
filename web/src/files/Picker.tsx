@@ -3,6 +3,7 @@
  * (Attach from Files). A pop-up with the spaces down the side and one folder at a time.
  */
 
+import { Ic } from '../icons';
 import { Button, Modal, Notice } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
 import { api, type FileNode, type FilePage, type Space, type Spaces } from '../api';
@@ -61,7 +62,7 @@ export function FilesPicker({ mode, title, action, busy, error, onPick, onClose 
             {all.map((s) => (
               <li key={s.id}>
                 <button type="button" class={folder?.startsWith(`${s.id}.`) ? 'is-active' : ''} onClick={() => setFolder(`${s.id}.`)}>
-                  {s.kind === 'mine' ? '🗂' : s.kind === 'team' ? '👥' : '🔗'} {s.name}
+                  <Ic name={s.kind === 'mine' ? 'folders' : s.kind === 'team' ? 'users' : 'link'} /> {s.name}
                 </button>
               </li>
             ))}
@@ -78,11 +79,11 @@ export function FilesPicker({ mode, title, action, busy, error, onPick, onClose 
               {shown.map((n) => (
                 <li key={n.id}>
                   {n.folder ? (
-                    <button type="button" class="picker__row" onClick={() => setFolder(n.id)}>📁 {n.name}</button>
+                    <button type="button" class="picker__row" onClick={() => setFolder(n.id)}><Ic name="folder" /> {n.name}</button>
                   ) : (
                     <label class="picker__row">
                       <input type="checkbox" checked={chosen.has(n.id)} onChange={() => flip(n)} />
-                      <span>📄 {n.name}</span> <span class="muted small">{fileSize(n.size)}</span>
+                      <span><Ic name="file" /> {n.name}</span> <span class="muted small">{fileSize(n.size)}</span>
                     </label>
                   )}
                 </li>

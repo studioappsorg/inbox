@@ -528,3 +528,43 @@
 .vault__people { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 4px; }
 .vault__who { border: 0; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; justify-items: start; }
 .vault__who legend { font-weight: 600; font-size: 14px; margin-bottom: 4px; padding: 0; }
+
+/* Contacts (pages/Contacts.tsx): the Notes layout, a list of contacts and the open one */
+.shell--app .content:has(.contacts) { overflow: hidden; padding-bottom: 12px; }
+.contact-card { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.contact-card__form { padding: 18px 28px 30px; max-width: 520px; }
+.contact-card__form h2 { margin: 0 0 6px; font-size: 22px; overflow-wrap: anywhere; }
+.contacts-books { list-style: none; margin: 0; padding: 0; }
+.address__add { margin-left: 6px; font-size: 12.5px; }
+.address + .address::before { content: ", "; }
+.suggest { position: relative; flex: 1; min-width: 0; display: flex; }
+.suggest input { flex: 1; min-width: 0; }
+.suggest__list { position: absolute; z-index: 30; top: calc(100% + 2px); left: 0; right: 0; list-style: none; margin: 0; padding: 4px;
+  background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14); max-height: 260px; overflow-y: auto; }
+.suggest__item { display: grid; width: 100%; padding: 6px 9px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.suggest__item.is-on, .suggest__item:hover { background: var(--ui-surface-hover); }
+.suggest__item small { color: var(--ui-muted); }
+
+/* The toolbar down the right: every icon the same size, one colour, and the words small, both
+   in the highlight colour chosen in Appearance (--ui-accent-text: the accent, kept readable on
+   light and dark backgrounds). The current tool has the soft highlight behind it. */
+.ui-rail__item, .ui-rail__item:hover { color: var(--ui-accent-text); }
+.ui-rail__item { font-size: 10.5px; font-weight: 600; gap: 4px; }
+.ui-rail__icon { width: 24px; height: 24px; font-size: 0; }
+.ui-rail__icon svg { width: 22px; height: 22px; display: block; }
+.shell--app { --rail: 70px; }
+.ui-rail__label { white-space: nowrap; }
+
+/* Icons everywhere (icons.tsx): line drawings, one colour, sized to the words beside them, in the
+   highlight colour chosen in Appearance. Plain buttons show their words in that colour too; a
+   filled (primary) or red (danger) button keeps its own colour for both. */
+.ic { width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em; color: var(--ui-accent-text); }
+.btn .ic, .link-button .ic { color: inherit; }
+.btn:not(.btn--primary):not(.btn--danger):not(.btn--link) { color: var(--ui-accent-text); }
+.app-bar__button { color: var(--ui-accent-text); }
+.app-bar__button .ic { color: inherit; }
+.brand__accent ~ .ic, h1 > .ic { vertical-align: -0.15em; }
+.people__status, .people__status--accepted, .people__status--declined, .people__status--tentative {
+  background: var(--ui-accent-soft); color: var(--ui-accent-text); }
+.people__status .ic { width: 11px; height: 11px; vertical-align: 0; }
+.dns .ic { width: 18px; height: 18px; }

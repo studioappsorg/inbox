@@ -14,6 +14,7 @@
  * The address says where: /notes (your own, all notes), /notes/<mailbox>/<all | folder | deleted>.
  */
 
+import { Ic } from '../icons';
 import { Button, EmptyState, Modal, Notice, type PanelContent } from '@studioapps/ui';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, apiUrl, sizeText, upload, type MyBox, type Uploaded } from '../api';
@@ -158,7 +159,7 @@ function BoxFolders({ box, titled, current, again, onEdit, onDrop }: {
     onDragLeave: () => setOver((o) => (o === id ? null : o)),
     onDrop: (e: DragEvent) => { setOver(null); onDrop(id, e); },
   });
-  const link = (where: string, label: string, extra?: preact.ComponentChildren) => (
+  const link = (where: string, label: preact.ComponentChildren, extra?: preact.ComponentChildren) => (
     <a href="#" class={`folder${current === where ? ' is-active' : ''}${over === where ? ' is-drop-target' : ''}`}
        onClick={(e) => { e.preventDefault(); navigate(notesHref(box.id, where)); }}>
       <span class="folder__name">{label}</span>{extra}
@@ -169,14 +170,14 @@ function BoxFolders({ box, titled, current, again, onEdit, onDrop }: {
       {titled && <h3 class="side-title" title={box.address}>{box.shared ? `${box.name || box.address} (team)` : 'Mine'}</h3>}
       {folders.state === 'error' && <p class="muted small">{folders.error}</p>}
       <ul class="notes-folders">
-        <li>{link('all', '🗒 All notes')}</li>
+        <li>{link('all', <><Ic name="note" /> All notes</>)}</li>
         {all.map((f) => (
           <li key={f.id} style={f.depth ? { paddingLeft: `${Math.min(f.depth, 6) * 14}px` } : undefined} {...target(f.id)}>
-            {link(f.id, `📁 ${f.name}`, f.count > 0 ? <span class="folder__count folder__count--quiet">{f.count}</span> : undefined)}
+            {link(f.id, <><Ic name="folder" /> {f.name}</>, f.count > 0 ? <span class="folder__count folder__count--quiet">{f.count}</span> : undefined)}
             {f.depth > 0 && <button type="button" class="folder__edit" aria-label={`Rename or delete ${f.name}`} onClick={() => onEdit(f)}>⋯</button>}
           </li>
         ))}
-        <li>{link('deleted', '🗑 Recently deleted')}</li>
+        <li>{link('deleted', <><Ic name="trash" /> Recently deleted</>)}</li>
       </ul>
     </section>
   );
@@ -385,7 +386,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
       <section class="notes__list" aria-label="Notes">
         <header class="notes__head">
           <h1>{title}</h1>
-          {!deleted && <Button variant="primary" onClick={() => void fresh()} title="New note">✎ New note</Button>}
+          {!deleted && <Button variant="primary" onClick={() => void fresh()} title="New note"><Ic name="pencil" /> New note</Button>}
         </header>
         <form class="notes__search" role="search" onSubmit={(e) => { e.preventDefault(); setWords(typed.trim()); }}>
           <input type="search" placeholder="Search notes" value={typed} aria-label="Search notes"
@@ -393,7 +394,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
         </form>
         {listError && <Notice tone="error">{listError}</Notice>}
         {shown.some((n) => n.encrypted) && (
-          <p class="notes__sealed muted small">🔒 Your notes are encrypted like your mail, so only you can read them, here in Inbox. Apple Notes can't open them.</p>
+          <p class="notes__sealed muted small"><Ic name="lock" /> Your notes are encrypted like your mail, so only you can read them, here in Inbox. Apple Notes can't open them.</p>
         )}
         {list && !shown.length && (
           <EmptyState title={words ? 'No notes found' : deleted ? 'Nothing deleted' : 'No notes yet'}>
@@ -405,7 +406,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
             <li key={n.uuid}>
               <button type="button" class={`note-row${open?.uuid === n.uuid ? ' is-open' : ''}`} onClick={() => void choose(n)}
                       draggable={!deleted} onDragStart={(e) => e.dataTransfer?.setData(NOTE_DRAG, JSON.stringify({ box: box.id, id: n.id }))}>
-                <span class="note-row__title">{n.pinned && <span aria-label="Pinned">📌 </span>}{n.encrypted || n.locked ? '🔒 ' : ''}{n.title}</span>
+                <span class="note-row__title">{n.pinned && <><Ic name="pin" label="Pinned" /> </>}{n.encrypted || n.locked ? <><Ic name="lock" /> </> : ''}{n.title}</span>
                 <span class="note-row__meta"><time dateTime={n.updated ?? undefined}>{shortWhen(n.updated)}</time> <span class="muted">{n.locked ? 'Locked' : n.encrypted ? 'Encrypted' : n.preview || 'No more text'}</span></span>
               </button>
             </li>
@@ -417,7 +418,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
         {open ? (
           <>
             <div class="notes__tools">
-              <button type="button" class="btn notes__back" onClick={() => void flush().then(() => setOpen(null))} aria-label="Back to the notes">‹ Notes</button>
+              <button type="button" class="btn notes__back" onClick={() => void flush().then(() => setOpen(null))} aria-label="Back to the notes"><Ic name="chevron-left" /> Notes</button>
               {open.deleted ? (
                 <>
                   <Button busy={busy} onClick={() => void restore()}>Put back</Button>
@@ -425,16 +426,16 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
                 </>
               ) : (
                 <>
-                  <Button busy={busy} onClick={() => void pin()} disabled={!open.id} title={open.pinned ? 'Unpin' : 'Pin to the top'}>{open.pinned ? '📌 Unpin' : '📌 Pin'}</Button>
+                  <Button busy={busy} onClick={() => void pin()} disabled={!open.id} title={open.pinned ? 'Unpin' : 'Pin to the top'}><Ic name="pin" /> {open.pinned ? 'Unpin' : 'Pin'}</Button>
                   <select class="notes__move" value={open.folder ?? ''} aria-label="Folder" disabled={busy}
                           onChange={(e) => { const to = e.currentTarget.value; if (to) void moveTo(to); }}>
                     {folders.map((f) => <option key={f.id} value={f.id}>{'  '.repeat(f.depth)}{f.name}</option>)}
                   </select>
                   <Button busy={busy} onClick={() => void toggleLock()} title={open.locked ? 'Keep it readable without the passphrase' : 'Lock it with your mail passphrase'}>
-                    {open.locked ? '🔓 Remove lock' : '🔒 Lock'}
+                    {open.locked ? <><Ic name="unlock" /> Remove lock</> : <><Ic name="lock" /> Lock</>}
                   </Button>
-                  <label class="btn notes__attach" title="Attach a file">📎 Attach<input type="file" multiple hidden onChange={(e) => { void attach(e.currentTarget.files); e.currentTarget.value = ''; }} /></label>
-                  <Button variant="danger" busy={busy} onClick={() => void remove()} title="Delete (to Recently deleted)">🗑 Delete</Button>
+                  <label class="btn notes__attach" title="Attach a file"><Ic name="attach" /> Attach<input type="file" multiple hidden onChange={(e) => { void attach(e.currentTarget.files); e.currentTarget.value = ''; }} /></label>
+                  <Button variant="danger" busy={busy} onClick={() => void remove()} title="Delete (to Recently deleted)"><Ic name="trash" /> Delete</Button>
                 </>
               )}
             </div>
@@ -443,13 +444,13 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
                 Locking a note uses your mail passphrase. Set one up first in My settings › Privacy.
               </Notice>
             )}
-            {open.locked && <p class="notes__lockline muted small">🔒 Locked: only you can read this note, with your mail passphrase. Apple Notes shows only its title.</p>}
+            {open.locked && <p class="notes__lockline muted small"><Ic name="lock" /> Locked: only you can read this note, with your mail passphrase. Apple Notes shows only its title.</p>}
             <NoteEditor key={open.uuid} initial={open.html} readOnly={open.deleted} onChange={(html) => typedNow(html)} onError={setError} />
             {open.attachments.length > 0 && (
               <ul class="attachments notes__files">
                 {open.attachments.map((a) => (
                   <li key={a.blob_id}>
-                    {a.url ? <a href={a.url} download={a.name}>📎 {a.name}</a> : <span>📎 {a.name}</span>} <span class="muted">{sizeText(a.size)}</span>
+                    {a.url ? <a href={a.url} download={a.name}><Ic name="attach" /> {a.name}</a> : <span><Ic name="attach" /> {a.name}</span>} <span class="muted">{sizeText(a.size)}</span>
                     {!open.deleted && <> <button type="button" class="link-button" onClick={() => typedNow(open.html, open.attachments.filter((x) => x !== a))}>Remove</button></>}
                   </li>
                 ))}
@@ -459,7 +460,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
         ) : loading ? null : locked ? (
           <div class="notes__none">
             <div class="notes__locked">
-              <p>🔒 <strong>{locked.title}</strong> is encrypted, like your mail.</p>
+              <p><Ic name="lock" /> <strong>{locked.title}</strong> is encrypted, like your mail.</p>
               <Button variant="primary" onClick={() => void choose(locked)}>Unlock to read</Button>
             </div>
           </div>
@@ -637,12 +638,12 @@ function NoteEditor({ initial, readOnly, onChange, onError }: {
           <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => run('underline')} aria-label="Underline"><u>U</u></button>
           <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => run('strikeThrough')} aria-label="Strikethrough"><s>S</s></button>
           <span class="note-editor__gap" />
-          <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={checklist} aria-label="Checklist">☑ Checklist</button>
+          <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={checklist} aria-label="Checklist"><Ic name="checklist" /> Checklist</button>
           <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => run('insertUnorderedList')} aria-label="Bulleted list">• List</button>
           <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => run('insertOrderedList')} aria-label="Numbered list">1. List</button>
-          <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => block('blockquote')} aria-label="Quote">❝ Quote</button>
+          <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => block('blockquote')} aria-label="Quote"><Ic name="quote" /> Quote</button>
           <span class="note-editor__gap" />
-          <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => picker.current?.click()} aria-label="Picture">🖼 Picture</button>
+          <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => picker.current?.click()} aria-label="Picture"><Ic name="picture" /> Picture</button>
           <input ref={picker} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden
                  onChange={(e) => { void addPictures(picturesIn(e.currentTarget.files)); e.currentTarget.value = ''; }} />
         </div>

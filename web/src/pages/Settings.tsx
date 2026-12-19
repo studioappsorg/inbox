@@ -1,6 +1,7 @@
 /** Settings (owners): the domain, sending, mailboxes, people, DNS and the mail server, and what's
  * happened. Each part is a tab, so nothing has to be scrolled to. */
 
+import { Ic } from '../icons';
 import { PasswordsSettingsPage } from './Passwords';
 import {
   Badge, Button, Card, Checkbox, ConfirmDangerous, Field, Modal, Notice, PageHeader, Select, ServerPages, SettingsGate,
@@ -544,7 +545,7 @@ function DnsTable({ domainId, cloudflare = false }: { domainId: string; cloudfla
           <tbody>
             {check.data.records.map((r) => (
               <tr key={r.type + r.name}>
-                <td>{r.ok ? '✅' : r.advice_only ? 'ℹ️' : '❌'}</td>
+                <td><Ic name={r.ok ? 'check-circle' : r.advice_only ? 'info' : 'x-circle'} label={r.ok ? 'Right' : r.advice_only ? 'Advice' : 'Not right yet'} /></td>
                 <td>{r.type}</td>
                 <td><code>{r.name}</code></td>
                 <td><code>{r.type === 'SRV' ? `0 1 ${r.port} ${r.value}` : r.type === 'MX' ? `${r.priority} ${r.value}` : r.value}</code></td>

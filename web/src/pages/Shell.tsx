@@ -1,6 +1,6 @@
 /** The signed-in layout: the app bar across the top, then the current screen, with what to do
- * next (or the folders, calendars or files of the tool you're in) on the left, and Mail, Calendar
- * and Files on the toolbar down the right. */
+ * next (or the folders, calendars or files of the tool you're in) on the left, and Mail, Contacts,
+ * Calendar, Files, Notes and Passwords on the toolbar down the right. */
 
 import { UnlockHost } from '../crypto/unlock';
 import { PanelButtons, ToolRail, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
@@ -8,7 +8,9 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
+import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, PasswordsIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
+import { ContactsScreen } from './Contacts';
 import { FilesScreen } from './Files';
 import { NotesScreen, quickNote } from './Notes';
 import { PasswordsScreen } from './Passwords';
@@ -28,6 +30,7 @@ export function Shell() {
   if (path === '/mail' || match('/mail/:box', path)) {
     return <MailScreen box={match('/mail/:box', path)?.box ?? null} />;
   }
+  if (path === '/contacts' || path.startsWith('/contacts/')) return <ContactsScreen path={path} />;
   if (path === '/calendar') return <CalendarScreen />;
   if (path === '/files' || path.startsWith('/files/')) return <FilesScreen path={path} />;
   if (path === '/notes' || path.startsWith('/notes/')) return <NotesScreen path={path} />;
@@ -72,11 +75,11 @@ export function AppBar() {
         <>
           <PanelButtons />
           <button type="button" class="app-bar__link app-bar__button" title="A new note" aria-label="New note"
-                  onClick={quickNote}>✎ Note</button>
+                  onClick={quickNote}><Ic name="pencil" /> Note</button>
           {!HUB && <span class="app-bar__who">{session.user.name || session.user.email}</span>}
           <button type="button" class="app-bar__link app-bar__button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
                   aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
-            {theme === 'dark' ? '☀' : '☾'}
+            <Ic name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
           {!HUB && <button type="button" class="app-bar__link app-bar__button" onClick={() => void signOut()}>Sign out</button>}
         </>
@@ -113,10 +116,10 @@ export function setUnread(count: number): void {
 
 /** Where each tool was last left (folder, week, folder of files), so going back lands there. */
 const KEY = 'ib_last_';
-export function rememberPlace(tool: 'mail' | 'calendar' | 'files' | 'notes', address: string): void {
+export function rememberPlace(tool: 'mail' | 'contacts' | 'calendar' | 'files' | 'notes', address: string): void {
   try { sessionStorage.setItem(KEY + tool, address); } catch { /* private mode: no memory */ }
 }
-function lastPlace(tool: 'mail' | 'calendar' | 'files' | 'notes', fallback: string): string {
+function lastPlace(tool: 'mail' | 'contacts' | 'calendar' | 'files' | 'notes', fallback: string): string {
   try { return sessionStorage.getItem(KEY + tool) || fallback; } catch { return fallback; }
 }
 
@@ -131,12 +134,13 @@ function Rail({ path }: { path: string }) {
   }, []);
   const on = (tool: string) => path === `/${tool}` || path.startsWith(`/${tool}/`);
   return (
-    <ToolRail label="Mail, calendar, files, notes and passwords" items={[
-      { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: '✉', count, active: on('mail') },
-      { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: '📅', active: on('calendar') },
-      ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: '📁', active: on('files') }] : []),
-      { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: '📝', active: on('notes') },
-      { href: '/vault', label: 'Passwords', icon: '🔑', active: on('vault') },
+    <ToolRail label="Mail, contacts, calendar, files, notes and passwords" items={[
+      { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: <MailIcon />, count, active: on('mail') },
+      { href: on('contacts') ? '/contacts' : lastPlace('contacts', '/contacts'), label: 'Contacts', icon: <ContactsIcon />, active: on('contacts') },
+      { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: <CalendarIcon />, active: on('calendar') },
+      ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: <FilesIcon />, active: on('files') }] : []),
+      { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: <NotesIcon />, active: on('notes') },
+      { href: '/vault', label: 'Passwords', icon: <PasswordsIcon />, active: on('vault') },
     ]} />
   );
 }

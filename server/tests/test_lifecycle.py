@@ -385,6 +385,10 @@ def test_phones_get_their_own_passwords(owner: Browser, domain: str) -> None:
     caldav = kinds["com.apple.caldav.account"]
     assert caldav["CalDAVUsername"] == f"olive@{domain}" and caldav["CalDAVPassword"] == device["password"]
     assert caldav["CalDAVPrincipalURL"].endswith(f"/dav/pal/olive%40{domain}/")
+    carddav = kinds["com.apple.carddav.account"]
+    assert (
+        carddav["CardDAVUsername"] == f"olive@{domain}" and carddav["CardDAVPassword"] == device["password"]
+    )
     assert "/dav/cal/" in page.text
     # Removing it stops that password.
     assert owner.delete(f"/me/devices/{device['id']}").status_code == 204

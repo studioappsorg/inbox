@@ -145,8 +145,8 @@ def revoke(server: MailServer, conn: sqlite3.Connection, row: sqlite3.Row, devic
 
 
 def mobileconfig(settings: Settings, address: str, name: str, password: str, business: str) -> bytes:
-    """An Apple configuration profile with the mail account and the calendars (CalDAV, through
-    Inbox's /dav/, dav.py) in it, password included, so the phone needs nothing typed. Unsigned:
+    """An Apple configuration profile with the mail account, the calendars (CalDAV) and the
+    contacts (CardDAV), both through Inbox's /dav/ (dav.py), in it, password included, so the phone needs nothing typed. Unsigned:
     the phone says "Not verified", which is normal for profiles like this."""
     host = settings.mail_hostname
     p = settings.ports
@@ -190,16 +190,30 @@ def mobileconfig(settings: Settings, address: str, name: str, password: str, bus
         "CalDAVPassword": password,
         "CalDAVPrincipalURL": f"https://{host}/dav/pal/{quote(address)}/",
     }
+    contacts = {
+        "PayloadType": "com.apple.carddav.account",
+        "PayloadVersion": 1,
+        "PayloadIdentifier": f"inbox.{host}.carddav.{uuid.uuid4()}",
+        "PayloadUUID": str(uuid.uuid4()).upper(),
+        "PayloadDisplayName": f"{business or 'Work'} contacts",
+        "CardDAVAccountDescription": f"{business or 'Work'} contacts",
+        "CardDAVHostName": host,
+        "CardDAVPort": 443,
+        "CardDAVUseSSL": True,
+        "CardDAVUsername": address,
+        "CardDAVPassword": password,
+        "CardDAVPrincipalURL": f"https://{host}/dav/pal/{quote(address)}/",
+    }
     profile = {
         "PayloadType": "Configuration",
         "PayloadVersion": 1,
         "PayloadIdentifier": f"inbox.{host}.{uuid.uuid4()}",
         "PayloadUUID": str(uuid.uuid4()).upper(),
         "PayloadDisplayName": f"{business or 'Work'} email: {address}",
-        "PayloadDescription": "Adds your work email to Mail, and your calendars to Calendar.",
+        "PayloadDescription": "Adds your work email to Mail, your calendars to Calendar, and your contacts to Contacts.",
         "PayloadOrganization": business or host,
         "PayloadRemovalDisallowed": False,
-        "PayloadContent": [account, calendars],
+        "PayloadContent": [account, calendars, contacts],
     }
     return plistlib.dumps(profile)
 

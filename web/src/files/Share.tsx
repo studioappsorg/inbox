@@ -4,6 +4,7 @@
  * is saved as it's made.
  */
 
+import { Ic } from '../icons';
 import { Button, Modal, Notice } from '@studioapps/ui';
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { api, type FileNode } from '../api';
@@ -124,7 +125,7 @@ export function ShareBox({ id, name, onClose }: { id: string; name: string; onCl
 
             <h3 class="share__title">General access</h3>
             <div class="share__access">
-              <span class={`share__globe${shared.link ? ' is-on' : ''}`} aria-hidden="true">{shared.link ? '🌐' : '🔒'}</span>
+              <span class={`share__globe${shared.link ? ' is-on' : ''}`} aria-hidden="true"><Ic name={shared.link ? 'globe' : 'lock'} /></span>
               <div class="share__access-text">
                 <select value={shared.link ? 'link' : 'restricted'} disabled={busy} aria-label="General access"
                         onChange={(e) => void setLink(e.currentTarget.value === 'link')}>
@@ -147,7 +148,7 @@ export function ShareBox({ id, name, onClose }: { id: string; name: string; onCl
       </div>
       <div class="ui-modal__foot">
         {shared?.link
-          ? <Button onClick={() => void copy()}>{copied ? 'Link copied ✓' : '🔗 Copy link'}</Button>
+          ? <Button onClick={() => void copy()}>{copied ? <><Ic name="check" /> Link copied</> : <><Ic name="link" /> Copy link</>}</Button>
           : <span />}
         <Button variant="primary" onClick={() => onClose(changed.current)}>Done</Button>
       </div>

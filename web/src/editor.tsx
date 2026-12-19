@@ -5,6 +5,7 @@
  * Click a picture to make it smaller or larger, link it, or remove it.
  */
 
+import { Ic } from './icons';
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -123,8 +124,8 @@ export function RichEditor({
         <button type="button" class="btn" onClick={() => format('underline')} aria-label="Underline"><u>U</u></button>
         <button type="button" class="btn" onClick={() => format('insertUnorderedList')} aria-label="Bulleted list">• List</button>
         <button type="button" class="btn" onClick={() => format('insertOrderedList')} aria-label="Numbered list">1. List</button>
-        <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={link} aria-label="Link">🔗 Link</button>
-        <button type="button" class="btn" onClick={() => picker.current?.click()} aria-label="Picture">🖼 Picture</button>
+        <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={link} aria-label="Link"><Ic name="link" /> Link</button>
+        <button type="button" class="btn" onClick={() => picker.current?.click()} aria-label="Picture"><Ic name="picture" /> Picture</button>
         <input ref={picker} type="file" accept={TYPES.join(',')} multiple hidden
                onChange={(e) => { void insert(pictures(e.currentTarget.files)); e.currentTarget.value = ''; }} />
         {extra}

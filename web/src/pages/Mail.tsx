@@ -3,16 +3,18 @@
  * in windows docked over the list, as in ProtonMail (windows.tsx): the list stays where it was.
  */
 
+import { Ic, type IconName } from '../icons';
 import { Badge, Button, EmptyState, Field, Modal, Notice, Select, ServerPages, type PanelContent } from '@studioapps/ui';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   api, apiUrl, sizeText, when, who, LABEL_COLOURS,
-  type Attachment, type Folder, type Label, type LabelColour, type MessageDetail, type MessagePage, type MyBox, type Summary,
+  type Attachment, type EmailAddress, type Folder, type Label, type LabelColour, type MessageDetail, type MessagePage, type MyBox, type Summary,
 } from '../api';
 import { navigate, usePath } from '../router';
 import { useSession } from '../session';
 import { describe, useAction, useLoad } from '../ui';
 import { Compose, type ComposeStart } from './Compose';
+import { forgetContacts } from './Contacts';
 import { InvitationCard } from '../calendar/InvitationCard';
 import { SaveToFiles } from '../files/Save';
 import { openSealed } from '../crypto/unlock';
@@ -27,6 +29,24 @@ const TO_SEND = 'ib_email_files';
 export function emailFiles(ids: string[]): void {
   try { sessionStorage.setItem(TO_SEND, JSON.stringify(ids)); } catch { /* private mode: nothing to keep */ }
   navigate('/mail');
+}
+
+const TO_WRITE = 'ib_write_to';
+
+/** Write to someone, from Contacts: the mail screen opens a new message to them. */
+export function emailTo(box: string, to: string): void {
+  try { sessionStorage.setItem(TO_WRITE, JSON.stringify({ box, to })); } catch { /* private mode */ }
+  navigate(`/mail/${encodeURIComponent(box)}`);
+}
+
+function takeWriteTo(): { box: string; to: string } | null {
+  try {
+    const raw = sessionStorage.getItem(TO_WRITE);
+    sessionStorage.removeItem(TO_WRITE);
+    const got: unknown = raw ? JSON.parse(raw) : null;
+    if (got && typeof got === 'object' && typeof (got as { to?: unknown }).to === 'string') return got as { box: string; to: string };
+  } catch { /* nothing waiting */ }
+  return null;
 }
 
 function takeFilesToSend(): string[] {
@@ -98,6 +118,8 @@ export function MailScreen({ box }: { box: string | null }) {
     if (!current) return;
     const waiting = takeFilesToSend();
     if (waiting.length) setComposing({ box: current.id, files: waiting });
+    const writeTo = takeWriteTo();
+    if (writeTo) setComposing({ box: all.some((b) => b.id === writeTo.box) ? writeTo.box : current.id, to: writeTo.to });
   }, [current?.id]);
   const params = new URLSearchParams(location.search);
   const folderParam = params.get('folder');
@@ -118,7 +140,7 @@ export function MailScreen({ box }: { box: string | null }) {
     count: unread,
     body: (
       <div class="folders">
-        <Button variant="primary" onClick={() => current && setComposing({ box: current.id })} disabled={!current}>✎ New message</Button>
+        <Button variant="primary" onClick={() => current && setComposing({ box: current.id })} disabled={!current}><Ic name="pencil" /> New message</Button>
         {all.map((b) => (
           <section key={b.id} class="folders__box">
             {all.length > 1 && <h3 class="side-title" title={b.address}>{b.shared ? `${b.name || b.address} (shared)` : 'Mine'}</h3>}
@@ -210,8 +232,9 @@ export function MailScreen({ box }: { box: string | null }) {
   );
 }
 
-function folderIcon(role: string | null): string {
-  return ({ inbox: '📥', drafts: '📝', sent: '📤', archive: '🗄', junk: '🚫', trash: '🗑' } as Record<string, string>)[role ?? ''] ?? '📁';
+function folderIcon(role: string | null) {
+  const name = ({ inbox: 'inbox', drafts: 'drafts', sent: 'sent', archive: 'archive', junk: 'junk', trash: 'trash' } as Record<string, IconName>)[role ?? ''] ?? 'folder';
+  return <Ic name={name} />;
 }
 
 /** New mail as it arrives: the mail server's change notices, or every 30 seconds without them. */
@@ -328,7 +351,7 @@ function MessageList({ box, folder, label, again, onChanged, onCompose, onRead }
           <>
             <Button busy={busy} onClick={() => void act({ seen: true })}>Mark read</Button>
             <Button busy={busy} onClick={() => void act({ seen: false })}>Mark unread</Button>
-            <Button busy={busy} onClick={() => void act({ flagged: true })}>★ Star</Button>
+            <Button busy={busy} onClick={() => void act({ flagged: true })}><Ic name="star" /> Star</Button>
             <select class="mail__move" value="" aria-label="Move to" onChange={(e) => { const to = e.currentTarget.value; if (to) void act({ move_to: to }); }}>
               <option value="">Move to…</option>
               {moveTargets.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
@@ -379,7 +402,7 @@ function MessageList({ box, folder, label, again, onChanged, onCompose, onRead }
                 <input type="checkbox" checked={selected.has(m.id)} onChange={() => toggle(m.id)} aria-label={`Select ${m.subject || 'message'}`} />
                 <button type="button" class={`star${m.flagged ? ' is-on' : ''}`} aria-label={m.flagged ? 'Remove star' : 'Star'}
                         onClick={() => void run(async () => { await api(`/mail/${box.id}/messages/change`, 'POST', { ids: [m.id], flagged: !m.flagged }); onChanged(); })}>
-                  {m.flagged ? '★' : '☆'}
+                  <Ic name="star" filled={m.flagged} />
                 </button>
                 <button type="button" class="message-row__open" onClick={() => {
                   if (m.draft) onCompose({ box: box.id, draft: m.id });
@@ -394,8 +417,8 @@ function MessageList({ box, folder, label, again, onChanged, onCompose, onRead }
                   </span>
                   <span class="message-row__meta">
                     {m.draft && <Badge tone="warning">Draft</Badge>}
-                    {m.answered && <span title="Replied" aria-label="Replied">↩</span>}
-                    {m.attachments && <span title="Has attachments" aria-label="Has attachments">📎</span>}
+                    {m.answered && <span title="Replied" aria-label="Replied"><Ic name="reply" /></span>}
+                    {m.attachments && <span title="Has attachments" aria-label="Has attachments"><Ic name="attach" /></span>}
                     <time dateTime={m.received_at}>{when(m.received_at)}</time>
                   </span>
                 </button>
@@ -436,6 +459,22 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
       onChanged();
     });
   const inJunk = Boolean(m && junkFolder && m.folders.includes(junkFolder.id));
+  // Contacts: which of the message's addresses are already in this mailbox's contacts (or its own).
+  const [known, setKnown] = useState<Set<string> | null>(null);
+  const everyone = m ? [...m.from, ...m.to, ...m.cc].map((a) => a.email.toLowerCase()) : [];
+  useEffect(() => {
+    if (!m) return;
+    let current = true;
+    const own = new Set((box.addresses ?? [box.address]).map((a) => a.toLowerCase()));
+    api<{ known: string[] }>(`/contacts/${box.id}/known`, 'POST', { emails: everyone })
+      .then((r) => current && setKnown(new Set([...r.known, ...own])))
+      .catch(() => current && setKnown(null));
+    return () => { current = false; };
+  }, [m?.id, box.id]);
+  const addedContact = (email: string) => {
+    forgetContacts(box.id);
+    setKnown((k) => new Set([...(k ?? []), email.toLowerCase()]));
+  };
   // Only I can read my mail: an encrypted message is decrypted here, in the browser.
   const [opened, setOpened] = useState<{ id: string; data: Opened | null; error: string | null } | null>(null);
   const [tries, setTries] = useState(0);
@@ -459,24 +498,24 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
         {m && (
           <>
             <div class="reader__actions">
-              <Button variant="primary" disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'reply' })}>↩ Reply</Button>
+              <Button variant="primary" disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'reply' })}><Ic name="reply" /> Reply</Button>
               {m.to.length + m.cc.length > 1 && <Button disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'all' })}>Reply all</Button>}
-              <Button disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'forward' })}>Forward ➜</Button>
-              <Button busy={busy} disabled={stale} onClick={() => void change({ flagged: !m.flagged }, false)}>{m.flagged ? '★ Starred' : '☆ Star'}</Button>
+              <Button disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'forward' })}><Ic name="forward" /> Forward</Button>
+              <Button busy={busy} disabled={stale} onClick={() => void change({ flagged: !m.flagged }, false)}>{m.flagged ? <><Ic name="star" filled /> Starred</> : <><Ic name="star" /> Star</>}</Button>
               <Button busy={busy} disabled={stale} onClick={() => void change({ seen: false })}>Mark unread</Button>
               <Button busy={busy} disabled={stale} onClick={() => void change({ junk: !inJunk })}>{inJunk ? 'Not junk' : 'Junk'}</Button>
               <Button variant="danger" busy={busy} disabled={stale} onClick={() => void change({ trash: true })}>Delete</Button>
               <span class="reader__nav">
-                <button type="button" class="btn" disabled={at <= 0} onClick={() => onOpen(order[at - 1]!)} aria-label="Newer">‹</button>
-                <button type="button" class="btn" disabled={at < 0 || at >= order.length - 1} onClick={() => onOpen(order[at + 1]!)} aria-label="Older">›</button>
+                <button type="button" class="btn" disabled={at <= 0} onClick={() => onOpen(order[at - 1]!)} aria-label="Newer"><Ic name="chevron-left" /></button>
+                <button type="button" class="btn" disabled={at < 0 || at >= order.length - 1} onClick={() => onOpen(order[at + 1]!)} aria-label="Older"><Ic name="chevron-right" /></button>
               </span>
             </div>
             {error && <Notice tone="error">{error}</Notice>}
             {m.invitation && <InvitationCard key={m.id} box={box.id} messageId={m.id} />}
             <dl class="reader__head">
-              <div><dt>From</dt><dd>{m.from.map((a) => <span key={a.email} class="address">{a.name ? <>{a.name} <span class="muted">&lt;{a.email}&gt;</span></> : a.email}</span>)}</dd></div>
-              <div><dt>To</dt><dd>{who(m.to)}</dd></div>
-              {m.cc.length > 0 && <div><dt>Cc</dt><dd>{who(m.cc)}</dd></div>}
+              <div><dt>From</dt><dd><Addresses box={box} list={m.from} known={known} onAdded={addedContact} /></dd></div>
+              <div><dt>To</dt><dd><Addresses box={box} list={m.to} known={known} onAdded={addedContact} /></dd></div>
+              {m.cc.length > 0 && <div><dt>Cc</dt><dd><Addresses box={box} list={m.cc} known={known} onAdded={addedContact} /></dd></div>}
               <div><dt>Date</dt><dd>{new Date(m.received_at).toLocaleString()}</dd></div>
               {box.labels.length > 0 && (
                 <div><dt>Labels</dt><dd class="reader__labels">
@@ -505,7 +544,7 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
             {inJunk && <Notice tone="warning">This was put in Junk. If it's from someone you know, press Not junk.</Notice>}
             {m.encrypted && !plain ? (
               <div class="reader__sealed">
-                <p>🔒 Encrypted, so only you can read it.</p>
+                <p><Ic name="lock" /> Encrypted, so only you can read it.</p>
                 {sealedError && <Notice tone="error">{sealedError === 'locked' ? 'Unlock it with your mail passphrase to read it.' : sealedError}</Notice>}
                 {(sealedError || opened?.id === m.id) && <Button variant="primary" onClick={() => setTries((n) => n + 1)}>Unlock to read</Button>}
               </div>
@@ -517,14 +556,14 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
             {plain && plain.attachments.length > 0 && (
               <ul class="attachments">
                 {plain.attachments.map((a) => (
-                  <li key={a.url}><a href={a.url} download={a.name}>📎 {a.name}</a> <span class="muted">{sizeText(a.size)}</span></li>
+                  <li key={a.url}><a href={a.url} download={a.name}><Ic name="attach" /> {a.name}</a> <span class="muted">{sizeText(a.size)}</span></li>
                 ))}
               </ul>
             )}
             {m.attachments.filter((a) => !a.inline).length > 0 && (
               <ul class="attachments">
                 {m.attachments.filter((a) => !a.inline).map((a) => (
-                  <li key={a.url}><a href={a.url} download={a.name}>📎 {a.name}</a> <span class="muted">{sizeText(a.size)}</span>{' '}
+                  <li key={a.url}><a href={a.url} download={a.name}><Ic name="attach" /> {a.name}</a> <span class="muted">{sizeText(a.size)}</span>{' '}
                     <button type="button" class="link-button" onClick={() => setSaving(a)}>Save to Files</button></li>
                 ))}
               </ul>
@@ -626,5 +665,41 @@ function LabelBox({ box, label, onClose }: { box: MyBox; label?: Label; onClose:
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** A message's addresses, each with "+ Contact" when it isn't one of the mailbox's contacts yet:
+ * one press adds it, with the name the message gave. */
+function Addresses({ box, list, known, onAdded }: {
+  box: MyBox; list: EmailAddress[]; known: Set<string> | null; onAdded: (email: string) => void;
+}) {
+  const [adding, setAdding] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const add = (a: EmailAddress) => {
+    setAdding(a.email);
+    setProblem(null);
+    api(`/contacts/${box.id}`, 'POST', { name: a.name ?? '', email: a.email })
+      .then(() => onAdded(a.email))
+      .catch((e: unknown) => {
+        // Already there (added elsewhere meanwhile) counts as added.
+        if (e && typeof e === 'object' && (e as { status?: number }).status === 409) onAdded(a.email);
+        else setProblem(describe(e));
+      })
+      .finally(() => setAdding(null));
+  };
+  return (
+    <>
+      {list.map((a) => (
+        <span key={a.email} class="address">
+          {a.name ? <>{a.name} <span class="muted">&lt;{a.email}&gt;</span></> : a.email}
+          {known && !known.has(a.email.toLowerCase()) && (
+            <button type="button" class="link-button address__add" disabled={adding === a.email}
+                    title={`Add ${a.email} to ${box.shared ? `${box.name || box.address}'s` : 'your'} contacts`}
+                    onClick={() => add(a)}>{adding === a.email ? 'Adding…' : '+ Contact'}</button>
+          )}
+        </span>
+      ))}
+      {problem && <span class="danger small"> {problem}</span>}
+    </>
   );
 }

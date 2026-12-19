@@ -8,6 +8,7 @@
  * The address says where: /files/<space>/<folder> (or /files for the top of My files).
  */
 
+import { Ic, type IconName } from '../icons';
 import { Button, EmptyState, Modal, Notice, ServerPages, type PanelContent } from '@studioapps/ui';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
@@ -30,19 +31,21 @@ export function sizeText(n: number | null | undefined): string {
   return `${Math.round((n / k ** 3) * 10) / 10} GB`;
 }
 
-function icon(n: FileNode): string {
-  if (n.folder) return '📁';
+function iconName(n: FileNode): IconName {
+  if (n.folder) return 'folder';
   const t = n.type ?? '';
-  if (t.startsWith('image/')) return '🖼';
-  if (t === 'application/pdf') return '📕';
-  if (t.startsWith('video/')) return '🎞';
-  if (t.startsWith('audio/')) return '🎵';
-  if (/sheet|excel|csv/.test(t)) return '📊';
-  if (/presentation|powerpoint/.test(t)) return '📽';
-  if (/word|document|text/.test(t)) return '📄';
-  if (/zip|compressed|tar/.test(t)) return '🗜';
-  return '📄';
+  if (t.startsWith('image/')) return 'picture';
+  if (t === 'application/pdf') return 'file-pdf';
+  if (t.startsWith('video/')) return 'film';
+  if (t.startsWith('audio/')) return 'music';
+  if (/sheet|excel|csv/.test(t)) return 'sheet';
+  if (/presentation|powerpoint/.test(t)) return 'slides';
+  if (/word|document|text/.test(t)) return 'file-text';
+  if (/zip|compressed|tar/.test(t)) return 'zip';
+  return 'file';
 }
+
+const icon = (n: FileNode) => <Ic name={iconName(n)} />;
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
@@ -171,7 +174,7 @@ export function FilesScreen({ path }: { path: string }) {
     body: (
       <div class="files-side">
         <div class="files-side__buttons">
-          <Button variant="primary" disabled={!writable} onClick={() => picker.current?.click()}>⇪ Upload</Button>
+          <Button variant="primary" disabled={!writable} onClick={() => picker.current?.click()}><Ic name="upload" /> Upload</Button>
           <Button disabled={!writable} onClick={() => setMaking(true)}>+ New folder</Button>
           <input ref={picker} type="file" multiple hidden onChange={(e) => {
             const list = Array.from(e.currentTarget.files ?? []);
@@ -273,8 +276,8 @@ export function FilesScreen({ path }: { path: string }) {
                       <td>
                         <button type="button" class="files__name" onClick={() => (n.folder ? navigate(folderHref(n.id)) : setOpened(n))}>
                           <span aria-hidden="true">{icon(n)}</span> {n.name}
-                          {n.shared && <span class="files__mark" title="Shared with people" aria-label="Shared with people">👥</span>}
-                          {n.link && <span class="files__mark" title="Anyone with the link can open it" aria-label="Anyone with the link">🔗</span>}
+                          {n.shared && <span class="files__mark" title="Shared with people" aria-label="Shared with people"><Ic name="users" /></span>}
+                          {n.link && <span class="files__mark" title="Anyone with the link can open it" aria-label="Anyone with the link"><Ic name="link" /></span>}
                         </button>
                         {n.where && sharedWithMe && <div class="muted small">{n.where}</div>}
                       </td>
@@ -393,7 +396,7 @@ function SpaceTree({ space, current, trail, again }: { space: Space; current: st
             {kids ? (isOpen(f.id) ? '▾' : '▸') : ''}
           </button>
           <a href="#" class={`folder${current === f.id ? ' is-active' : ''}`} onClick={(e) => { e.preventDefault(); navigate(folderHref(f.id)); }}>
-            <span class="folder__name">📁 {f.name}</span>
+            <span class="folder__name"><Ic name="folder" /> {f.name}</span>
           </a>
         </li>,
         ...(isOpen(f.id) ? rows(f.id, depth + 1) : []),
@@ -404,7 +407,7 @@ function SpaceTree({ space, current, trail, again }: { space: Space; current: st
       <div class="tree__top">
         <button type="button" class="tree__arrow" aria-label={open ? `Close ${space.name}` : `Open ${space.name}`} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'}</button>
         <a href="#" class={`folder${current === top ? ' is-active' : ''}`} onClick={(e) => { e.preventDefault(); setOpen(true); navigate(folderHref(top)); }}>
-          <span class="folder__name">{space.kind === 'mine' ? '🗂' : space.kind === 'team' ? '👥' : '🔗'} {space.name}</span>
+          <span class="folder__name"><Ic name={space.kind === 'mine' ? 'folders' : space.kind === 'team' ? 'users' : 'link'} /> {space.name}</span>
         </a>
       </div>
       {open && <ul class="tree__list">{rows(top, 1)}</ul>}

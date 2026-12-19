@@ -4,9 +4,11 @@
  * Drafts save when you close it, so nothing typed is lost.
  */
 
+import { Ic } from '../icons';
 import { Button, Notice } from '@studioapps/ui';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, upload, sizeText, who, type DraftBody, type MessageDetail, type MyBox, type Prefs, type Uploaded } from '../api';
+import { api, upload, sizeText, who, type Contact, type DraftBody, type MessageDetail, type MyBox, type Prefs, type Uploaded } from '../api';
+import { contactsOf } from './Contacts';
 import { useSession } from '../session';
 import { RichEditor } from '../editor';
 import { addressesText, describe, parseAddresses } from '../ui';
@@ -21,6 +23,8 @@ export interface ComposeStart {
   draft?: string;
   /** Files to attach to start with (Email it, from Files). */
   files?: string[];
+  /** Who it's to, to start with (Write, from Contacts). */
+  to?: string;
 }
 
 function escape(text: string): string {
@@ -96,7 +100,7 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
       return { ...blank, html: `<p><br></p>${signed}`, error: describe(e) };
     }
   }
-  if (!m) return { ...blank, html: `<p><br></p>${signed}` };
+  if (!m) return { ...blank, to: start.to ?? '', html: `<p><br></p>${signed}` };
   // A reply or forward is From the address the message came to, when that's one of this mailbox's.
   const fromAddress = oneOf(box, [...m.to, ...m.cc]);
   if (start.mode === 'forward') return { ...blank, fromAddress, subject: prefix(m.subject, 'Fwd:'), html: `<p><br></p>${signed}${forwarded(m)}` };
@@ -245,24 +249,24 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
                 </select>
               </label>
             ) : <p class="compose__row"><span>From</span><span class="muted">{sender?.address}</span></p>}
-            <label class="compose__row"><span>To</span><input value={to} onInput={(e) => setTo(e.currentTarget.value)} autoFocus={!start.reply || start.mode === 'forward'} placeholder="name@example.com, …" /></label>
+            <label class="compose__row"><span>To</span><AddressInput box={from} value={to} onValue={setTo} autoFocus={!start.reply || start.mode === 'forward'} placeholder="name@example.com, …" /></label>
             {showCc ? (
               <>
-                <label class="compose__row"><span>Cc</span><input value={cc} onInput={(e) => setCc(e.currentTarget.value)} /></label>
-                <label class="compose__row"><span>Bcc</span><input value={bcc} onInput={(e) => setBcc(e.currentTarget.value)} /></label>
+                <label class="compose__row"><span>Cc</span><AddressInput box={from} value={cc} onValue={setCc} /></label>
+                <label class="compose__row"><span>Bcc</span><AddressInput box={from} value={bcc} onValue={setBcc} /></label>
               </>
             ) : <button type="button" class="link-button compose__cc" onClick={() => setShowCc(true)}>Cc / Bcc</button>}
             <label class="compose__row"><span>Subject</span><input value={subject} onInput={(e) => setSubject(e.currentTarget.value)} /></label>
           </div>
           <RichEditor editor={editor} label="Message" initial={ready.html} onChange={() => { changed.current = true; }} onError={setError}
                       extra={<>
-                        <label class="btn compose__attach">📎 Attach<input type="file" multiple hidden onChange={(e) => void attach(e.currentTarget.files)} /></label>
-                        <button type="button" class="btn compose__attach" onClick={() => setFromFiles(true)}>🗂 From Files</button>
+                        <label class="btn compose__attach"><Ic name="attach" /> Attach<input type="file" multiple hidden onChange={(e) => void attach(e.currentTarget.files)} /></label>
+                        <button type="button" class="btn compose__attach" onClick={() => setFromFiles(true)}><Ic name="folders" /> From Files</button>
                       </>} />
           {files.length > 0 && (
             <ul class="attachments">
               {files.map((f) => (
-                <li key={f.blob_id}>📎 {f.name} <span class="muted">{sizeText(f.size)}</span>{' '}
+                <li key={f.blob_id}><Ic name="attach" /> {f.name} <span class="muted">{sizeText(f.size)}</span>{' '}
                   <button type="button" class="link-button" onClick={() => setFiles(files.filter((x) => x !== f))}>Remove</button></li>
               ))}
             </ul>
@@ -271,7 +275,7 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
         </div>
         <div class="ui-modal__foot">
           <Button variant="primary" type="submit" busy={busy === 'send'} disabled={busy !== '' && busy !== 'send'}>Send</Button>
-          <Button busy={busy === 'save'} disabled={busy === 'send'} onClick={() => void save(false)}>{draftId ? 'Saved ✓ Save again' : 'Save draft'}</Button>
+          <Button busy={busy === 'save'} disabled={busy === 'send'} onClick={() => void save(false)}>{draftId ? <><Ic name="check" /> Saved · Save again</> : 'Save draft'}</Button>
           {busy === 'upload' && <span class="muted">Attaching…</span>}
           <Button variant="danger" disabled={busy !== ''} onClick={() => {
             if (draftId) void api(`/mail/${from}/messages/change`, 'POST', { ids: [draftId], trash: true }).finally(() => onClose(true));
@@ -291,5 +295,62 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
                      }} />
       )}
     </MailWindow>
+  );
+}
+
+/** Who a message is to, as typed ("Ada <ada@x.com>, bo@y.com"), with the mailbox's contacts
+ * suggested for the address being typed: by name or address, chosen with a click, Enter or Tab. */
+function AddressInput({ box, value, onValue, placeholder, autoFocus }: {
+  box: string; value: string; onValue: (v: string) => void; placeholder?: string; autoFocus?: boolean;
+}) {
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    void contactsOf(box).then((c) => current && setContacts(c));
+    return () => { current = false; };
+  }, [box]);
+  const cut = value.lastIndexOf(',');
+  const typing = value.slice(cut + 1).trim().toLowerCase();
+  const already = new Set(value.toLowerCase().match(/[^\s<>,;"]+@[^\s<>,;"]+/g) ?? []);
+  const found = typing.length < 1 ? [] : contacts
+    .filter((c) => !already.has(c.email.toLowerCase()) || c.email.toLowerCase() === typing)
+    .filter((c) => `${c.name} ${c.emails.join(' ')}`.toLowerCase().includes(typing))
+    .slice(0, 8);
+  const shown = open && found.length > 0 && !(found.length === 1 && found[0]!.email.toLowerCase() === typing);
+  const choose = (c: Contact) => {
+    const before = cut >= 0 ? `${value.slice(0, cut + 1)} ` : '';
+    const name = c.name && !/[,<>"]/.test(c.name) ? `${c.name} <${c.email}>` : c.email;
+    onValue(`${before}${name}, `.replace(/^\s+/, ''));
+    setOpen(false);
+    setAt(0);
+  };
+  return (
+    <span class="suggest">
+      <input value={value} placeholder={placeholder} autoFocus={autoFocus} autoComplete="off" role="combobox"
+             aria-expanded={shown} aria-autocomplete="list"
+             onInput={(e) => { onValue(e.currentTarget.value); setOpen(true); setAt(0); }}
+             onBlur={() => setTimeout(() => setOpen(false), 150)}
+             onKeyDown={(e) => {
+               if (!shown) return;
+               if (e.key === 'ArrowDown') { e.preventDefault(); setAt((at + 1) % found.length); }
+               else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((at - 1 + found.length) % found.length); }
+               else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(found[at] ?? found[0]!); }
+               else if (e.key === 'Escape') { e.preventDefault(); setOpen(false); }
+             }} />
+      {shown && (
+        <ul class="suggest__list" role="listbox">
+          {found.map((c, i) => (
+            <li key={c.id} role="option" aria-selected={i === at}>
+              <button type="button" class={`suggest__item${i === at ? ' is-on' : ''}`}
+                      onMouseDown={(e) => { e.preventDefault(); choose(c); }}>
+                <span>{c.name || c.email}</span>{c.name && <small>{c.email}</small>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
   );
 }

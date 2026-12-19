@@ -8,6 +8,7 @@
  * vault itself is in the apps, or the web vault at <Inbox's address>/passwords.
  */
 
+import { Ic } from '../icons';
 import { Button, Card, Notice } from '@studioapps/ui';
 import { useState } from 'preact/hooks';
 import { api } from '../api';
@@ -75,7 +76,7 @@ export function PasswordsScreen() {
             under <em>Logging in on</em>) and enter this server address:</p>
           <div class="vault__address">
             <input readOnly value={m.server} aria-label="Server address" onFocus={(e) => e.currentTarget.select()} />
-            <Button onClick={() => void copy(m.server)}>{copied ? 'Copied ✓' : 'Copy'}</Button>
+            <Button onClick={() => void copy(m.server)}>{copied ? <><Ic name="check" /> Copied</> : 'Copy'}</Button>
           </div>
           <p class="muted small">The apps come from Bitwarden through the app stores, so the code that opens your vault
             never comes from this server: the safest way to use it. Get them at{' '}
