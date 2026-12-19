@@ -519,3 +519,12 @@
 .note-editor__text img { max-width: 100%; height: auto; border-radius: 6px; }
 .note-row[draggable="true"] { -webkit-user-drag: element; }
 .notes__lockline { margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--ui-border); background: var(--ui-surface-hover); }
+
+/* Passwords (pages/Passwords.tsx) */
+.vault { display: grid; gap: 14px; }
+.vault__steps { margin: 0 0 10px; padding-left: 22px; display: grid; gap: 6px; line-height: 1.55; }
+.vault__address { display: flex; gap: 8px; margin: 8px 0; }
+.vault__address input { flex: 1; min-width: 0; padding: 8px 11px; border: 1px solid var(--ui-input-border); border-radius: 9px; background: var(--ui-surface-hover); color: var(--ui-text); font: inherit; }
+.vault__people { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 4px; }
+.vault__who { border: 0; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; justify-items: start; }
+.vault__who legend { font-weight: 600; font-size: 14px; margin-bottom: 4px; padding: 0; }

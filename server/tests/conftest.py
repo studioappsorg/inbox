@@ -142,6 +142,9 @@ def settings(tmp_path: Path, mail_server: MailServer) -> Settings:
         mail_host="mail.example.test",
         stalwart_url=shared.jmap_url,
         stalwart_admin=f"admin:{admin_password(shared)}",
+        # Passwords (test_passwords.py): a Vaultwarden to run, when there is one.
+        vaultwarden_bin=os.environ.get("INBOX_TEST_VAULTWARDEN_BIN", ""),
+        vaultwarden_web=os.environ.get("INBOX_TEST_VAULTWARDEN_WEB", ""),
     )
 
 

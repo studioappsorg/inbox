@@ -69,6 +69,8 @@ def make(settings: Settings, server: MailServer, target: Path | None = None) -> 
             for name in ("config.json", ".store-version"):  # which Stalwart layout the data is in
                 if (stalwart / name).exists():
                     shutil.copy2(stalwart / name, staging / "stalwart" / name)
+        for folder in _password_folders(settings):
+            _passwords_into(folder, staging / "passwords" / folder.relative_to(settings.data_dir))
         secrets_dir = settings.secrets_dir
         if secrets_dir.exists():
             # Without the key, the mailbox credentials in the databases can't be read.
@@ -83,6 +85,38 @@ def make(settings: Settings, server: MailServer, target: Path | None = None) -> 
             plain.unlink(missing_ok=True)
     log.info("Backup written to %s (mail server stopped %.1fs)", target, stopped)
     return target, stopped
+
+
+def _password_folders(settings: Settings) -> list[Path]:
+    if settings.hub:
+        return sorted(p for p in settings.data_dir.glob("*/inbox/passwords") if p.is_dir())
+    folder = settings.data_dir / "passwords"
+    return [folder] if folder.is_dir() else []
+
+
+def _passwords_into(source: Path, target: Path) -> None:
+    """Passwords' data (passwords.py): its database copied safely while it runs (SQLite's own
+    backup), and its keys and attachments as they are. Every password in it is already encrypted
+    by the person's own device; the backup is encrypted again as a whole."""
+    if not source.exists():
+        return
+    target.mkdir(parents=True, exist_ok=True)
+    for item in source.iterdir():
+        if item.name.startswith("db.sqlite3") or item.suffix == ".log":
+            continue
+        if item.is_dir():
+            shutil.copytree(item, target / item.name, dirs_exist_ok=True)
+        elif item.is_file():
+            shutil.copy2(item, target / item.name)
+    database = source / "db.sqlite3"
+    if database.exists():
+        source_db = sqlite3.connect(database)
+        copy = sqlite3.connect(target / "db.sqlite3")
+        try:
+            source_db.backup(copy)
+        finally:
+            copy.close()
+            source_db.close()
 
 
 def keep_newest(settings: Settings, keep: int) -> int:
@@ -130,3 +164,11 @@ def _restore(settings: Settings, archive: Path) -> None:
                 marker.unlink(missing_ok=True)
         if (staging / "secrets").exists():
             shutil.copytree(staging / "secrets", settings.secrets_dir, dirs_exist_ok=True)
+        if (staging / "passwords").exists():
+            for kept in [p for p in (staging / "passwords").rglob("passwords") if p.is_dir()] or [
+                staging / "passwords" / "passwords"
+            ]:
+                place = settings.data_dir / kept.relative_to(staging / "passwords")
+                if kept.exists():
+                    shutil.rmtree(place, ignore_errors=True)
+                    shutil.copytree(kept, place)

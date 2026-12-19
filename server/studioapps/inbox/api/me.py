@@ -272,3 +272,21 @@ def privacy_existing(request: Request, conn: Db, person: UserPrincipal) -> dict[
         return privacy.start_existing(conn, b)
     except (JmapError, MailServerDown) as exc:
         raise mailboxes.problem_from(exc) from None
+
+
+@router.get("/passwords", summary="Passwords: is it on for me, and the address the apps use")
+def my_passwords(request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    from .. import passwords
+    from ..repositories import settings as stored
+
+    settings = request.app.state.settings
+    chosen = stored.get_group(conn, "passwords", stored.Passwords)
+    own = mailboxes.of_user(conn, person.id)
+    address = mailboxes.address_of(conn, own) if own else ""
+    return {
+        "installed": passwords.Vaults().available(settings),
+        "enabled": chosen.enabled,
+        "for_me": bool(address) and chosen.for_address(address),
+        "email": address,
+        "server": f"{settings.public_url}/passwords",
+    }
