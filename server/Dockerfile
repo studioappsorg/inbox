@@ -54,6 +54,11 @@ RUN set -eu; \
     printf 'stalwart-migrate %s, unmodified.\nSource: https://github.com/stalwartlabs/stalwart-migrate/tree/v%s\n' \
       "${MIGRATE_VERSION}" "${MIGRATE_VERSION}" > /licence/SOURCE
 
+# 2c. Vaultwarden, unmodified (AGPL-3.0), for Passwords (studioapps/inbox/passwords.py): its own
+#     release image, whose program is built for musl and needs nothing else, and Bitwarden's web
+#     vault as Vaultwarden ships it.
+FROM docker.io/vaultwarden/server:1.37.5-alpine@sha256:bbe684a02d6b0db54256ff88eac9754f4519284a7b26314afc241fd7d0918191 AS vaultwarden
+
 # 3. The Inbox server, serving the API and the web app, and running Stalwart
 FROM python:3.12-slim
 
@@ -61,7 +66,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     INBOX_DATA_DIR=/data \
     INBOX_WEB_DIR=/app/web \
-    INBOX_STALWART_BIN=/usr/local/bin/stalwart
+    INBOX_STALWART_BIN=/usr/local/bin/stalwart \
+    INBOX_VAULTWARDEN_BIN=/usr/local/bin/vaultwarden \
+    INBOX_VAULTWARDEN_WEB=/usr/share/vaultwarden/web-vault
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home-dir /app inbox
@@ -75,6 +82,9 @@ COPY --from=stalwart /usr/local/bin/stalwart /usr/local/bin/stalwart
 COPY --from=stalwart /licence /usr/share/doc/stalwart
 COPY --from=migrate /usr/local/bin/stalwart-migrate /usr/local/bin/stalwart-migrate
 COPY --from=migrate /licence /usr/share/doc/stalwart-migrate
+COPY --from=vaultwarden /vaultwarden /usr/local/bin/vaultwarden
+COPY --from=vaultwarden /web-vault /usr/share/vaultwarden/web-vault
+RUN mkdir -p /usr/share/doc/vaultwarden && printf 'Vaultwarden 1.37.5, unmodified (AGPL-3.0).\nSource: https://github.com/dani-garcia/vaultwarden/tree/1.37.5\nWeb vault: https://github.com/dani-garcia/bw_web_builds (GPL-3.0)\n' > /usr/share/doc/vaultwarden/SOURCE
 
 USER inbox
 VOLUME ["/data"]

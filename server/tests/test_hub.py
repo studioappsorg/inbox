@@ -119,7 +119,11 @@ def app(behind: Settings) -> Iterator[TestClient]:
 def test_manifest_asks_for_the_hubs_sending(app: TestClient) -> None:
     found = app.get("/_studio/manifest").json()
     assert found["slug"] == "inbox" and found["default_role"] == "user"
-    assert found["uses_settings"] == ["profile", "sending"] and found["public_paths"] == ["/p/", "/s/"]
+    assert found["uses_settings"] == ["profile", "sending"] and found["public_paths"] == [
+        "/p/",
+        "/s/",
+        "/passwords/",
+    ]
     assert app.get("/_studio/health").json()["mail_server"]["answering"]
 
 

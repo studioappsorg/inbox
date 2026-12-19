@@ -11,6 +11,7 @@ import { useSession } from '../session';
 import { CalendarScreen } from './Calendar';
 import { FilesScreen } from './Files';
 import { NotesScreen, quickNote } from './Notes';
+import { PasswordsScreen } from './Passwords';
 import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
@@ -30,6 +31,7 @@ export function Shell() {
   if (path === '/calendar') return <CalendarScreen />;
   if (path === '/files' || path.startsWith('/files/')) return <FilesScreen path={path} />;
   if (path === '/notes' || path.startsWith('/notes/')) return <NotesScreen path={path} />;
+  if (path === '/vault') return <PasswordsScreen />;
   if (path.startsWith('/settings')) {
     return <SettingsScreen path={path} address={path + query} />;
   }
@@ -129,11 +131,12 @@ function Rail({ path }: { path: string }) {
   }, []);
   const on = (tool: string) => path === `/${tool}` || path.startsWith(`/${tool}/`);
   return (
-    <ToolRail label="Mail, calendar, files and notes" items={[
+    <ToolRail label="Mail, calendar, files, notes and passwords" items={[
       { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: '✉', count, active: on('mail') },
       { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: '📅', active: on('calendar') },
       ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: '📁', active: on('files') }] : []),
       { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: '📝', active: on('notes') },
+      { href: '/vault', label: 'Passwords', icon: '🔑', active: on('vault') },
     ]} />
   );
 }

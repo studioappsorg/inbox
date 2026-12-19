@@ -68,7 +68,8 @@ MANIFEST: dict[str, Any] = {
     "port": 8080,
     # A phone's set-up page (the QR code) opens without signing in; its link is random and short-lived.
     # /s/: files shared with "anyone with the link" (links.py); the link is random, off when turned off.
-    "public_paths": ["/p/", "/s/"],
+    # /passwords/: Vaultwarden, with the Bitwarden apps' own sign-in (passwords_proxy.py).
+    "public_paths": ["/p/", "/s/", "/passwords/"],
     # Sending comes from the hub's Business settings, so mail is set up in one place.
     "uses_settings": ["profile", "sending"],
     "stats": [

@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI, Request, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import __version__, dav, devices, errors, hub, links_page, public, web
+from . import __version__, dav, devices, errors, hub, links_page, passwords, passwords_mail, public, web
 from .accounts import LoginThrottle
 from .api import auth, mail, mailboxes, me, system, users
 from .api import calendar as calendar_api
@@ -19,6 +19,7 @@ from .api import notes as notes_api
 from .api import settings as settings_api
 from .config import Settings
 from .db import migrate
+from .passwords_proxy import PasswordsProxy
 from .server import MailServer
 from .worker import Worker
 
@@ -75,6 +76,8 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
             thread = threading.Thread(target=runner.run, args=(stop,), name="inbox-worker", daemon=True)
             thread.start()
         yield
+        app.state.vaults.stop()
+        passwords_mail.stop()
         stop.set()
         if thread is not None:
             thread.join(timeout=30)
@@ -93,6 +96,8 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     app.state.mail = server
     app.state.login_throttle = LoginThrottle()
     app.state.setup_links = devices.SetupLinks()
+    app.state.vaults = passwords.Vaults()
+    passwords_mail.use(server)
     errors.install(app)
 
     @app.middleware("http")
@@ -129,6 +134,8 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     if settings.hub:
         app.include_router(hub.studio_router(settings, hub.hub_keys(settings), server))
     app.include_router(web.router)  # last: it answers every other GET with the web app
+    # /passwords/…: Vaultwarden (inside the hub's scope, so it's the right account's).
+    app.add_middleware(PasswordsProxy, settings=settings, vaults=app.state.vaults)
     if settings.hub:
         app.add_middleware(hub.HubScope, settings=settings, server=server)
     if settings.base_path:

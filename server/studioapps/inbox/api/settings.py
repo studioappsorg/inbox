@@ -318,3 +318,27 @@ def set_file_limit(
             conn, "settings.files", f"The biggest file that can be uploaded is now {body.max_file_mb} MB"
         )
     return _file_limit_view(request, settings)
+
+
+# ---------------------------------------------------------------------------- passwords
+
+
+@router.get("/passwords", summary="Passwords: on or off, and for whom")
+def get_passwords(request: Request, conn: Db, person: OwnerPrincipal) -> dict[str, Any]:
+    from .. import passwords
+
+    found = stored.get_group(conn, "passwords", stored.Passwords).model_dump(mode="json")
+    found["installed"] = passwords.Vaults().available(request.app.state.settings)
+    found["address"] = f"{request.app.state.settings.public_url}/passwords"
+    return found
+
+
+@router.put("/passwords", summary="Turn Passwords on or off, for everyone or the people chosen")
+def put_passwords(
+    body: stored.Passwords, request: Request, conn: Db, person: OwnerPrincipal
+) -> dict[str, Any]:
+    with transaction(conn):
+        stored.put_group(conn, "passwords", body)
+    if not body.enabled:
+        request.app.state.vaults.stop(request.app.state.settings)
+    return get_passwords(request, conn, person)
