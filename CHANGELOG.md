@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.21.0 (19 Dec 2026)
+
+**Locked notes.**
+
+- **🔒 Lock** a note with your mail passphrase (from My settings › Privacy). Its words, pictures
+  and files are encrypted in your browser with your own key, so nobody else can read them: not
+  the owner, not whoever runs the server. Only its title stays readable, in the list and in
+  Apple Notes.
+- Opening a locked note asks for the passphrase once per visit; it saves as you type, locked.
+- **🔓 Remove lock** makes it an ordinary note again.
+- Without a mail passphrase yet, Lock says where to set one up.
+
 ## 0.20.0 (19 Dec 2026)
 
 Notes, more.

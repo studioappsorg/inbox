@@ -33,6 +33,9 @@ TYPE_HEADER = "X-Uniform-Type-Identifier"
 NOTE_TYPE = "com.apple.mail-note"
 UUID_HEADER = "X-Universally-Unique-Identifier"
 PINNED = "$notepinned"
+LOCKED = "$notelocked"
+"""A locked note: its words are in an attachment encrypted to the person's own key, which only
+their browser can open (with the mail passphrase); the note's text only says it's locked."""
 PROPERTIES = [
     "id", "mailboxIds", "keywords", "subject", "preview", "receivedAt", "bodyStructure",
     f"header:{UUID_HEADER}:asText", f"header:{TYPE_HEADER}:asText",
@@ -210,9 +213,10 @@ def _summary(e: dict[str, Any], trash: str | None) -> dict[str, Any]:
         "id": e["id"],
         "uuid": str(e.get(f"header:{UUID_HEADER}:asText") or "").strip() or e["id"],
         "title": title or "New note",
-        "preview": "" if sealed or preview.startswith("OpenPGP/MIME") else rest[:160],
+        "preview": "" if sealed or keywords.get(LOCKED) or preview.startswith("OpenPGP/MIME") else rest[:160],
         "updated": e.get("receivedAt"),
         "pinned": bool(keywords.get(PINNED)),
+        "locked": bool(keywords.get(LOCKED)),
         "folder": folders_[0] if folders_ else trash,
         "deleted": bool(trash and trash in (e.get("mailboxIds") or {})),
         "encrypted": sealed,
@@ -349,7 +353,7 @@ class Attached:
 
 def save(
     b: Box, html: str, *, note_uuid: str | None = None, folder: str | None = None, pinned: bool = False,
-    replaces: str | None = None, attachments: list[Attached] | None = None,
+    replaces: str | None = None, attachments: list[Attached] | None = None, locked: bool = False,
 ) -> dict[str, Any]:  # fmt: skip
     """Store the note as it is now; the copy it replaces (the one the editor opened, with the same
     lasting id) goes. A copy changed elsewhere meanwhile stays, and the list keeps the newest.
@@ -400,7 +404,11 @@ def save(
         }  # fmt: skip
     email = {
         "mailboxIds": {folder: True},
-        "keywords": {"$seen": True, **({PINNED: True} if pinned else {})},
+        "keywords": {
+            "$seen": True,
+            **({PINNED: True} if pinned else {}),
+            **({LOCKED: True} if locked else {}),
+        },
         "from": [{"email": b.address}],
         "subject": title or "New note",
         "messageId": [make_msgid(domain=b.address.rsplit("@", 1)[-1]).strip("<>")],
