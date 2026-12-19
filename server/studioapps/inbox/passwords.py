@@ -72,6 +72,29 @@ def _ports(settings: Settings) -> Ports:
     return Ports(known[name], known[name] + 1)
 
 
+def _all_domains(settings: Settings) -> list[str]:
+    """Every domain here (domains.py): people's mailboxes can be on any of them."""
+    import sqlite3
+
+    from .db import connect
+
+    try:
+        conn = connect(settings.database_path)
+    except sqlite3.Error:
+        return []
+    try:
+        return [str(r["name"]) for r in conn.execute("SELECT name FROM domains ORDER BY name")]
+    except sqlite3.Error:
+        return []
+    finally:
+        conn.close()
+
+
+def domains_changed(settings: Settings) -> None:
+    """A domain was added or removed: the vault starts again with the new list when next used."""
+    VAULTS.stop(settings)
+
+
 def environment(settings: Settings, ports: Ports, domain: str, business: str) -> dict[str, str]:
     """Vaultwarden's settings: everything above, by its own environment variables."""
     folder = vault_dir(settings)
@@ -86,7 +109,7 @@ def environment(settings: Settings, ports: Ports, domain: str, business: str) ->
         # Who can make a vault: people with a mailbox here, once they've confirmed it by email.
         "SIGNUPS_ALLOWED": "true",
         "SIGNUPS_VERIFY": "true",
-        "SIGNUPS_DOMAINS_WHITELIST": domain,
+        "SIGNUPS_DOMAINS_WHITELIST": ",".join(dict.fromkeys([domain, *_all_domains(settings)])),
         "INVITATIONS_ALLOWED": "false",
         "EMAIL_CHANGE_ALLOWED": "false",
         "PASSWORD_HINTS_ALLOWED": "false",

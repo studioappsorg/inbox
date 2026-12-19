@@ -20,7 +20,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import addresses, secretbox
+from . import addresses, domains, secretbox
 from .db import now, transaction
 from .errors import ProblemError, not_found
 from .ids import new_id
@@ -53,9 +53,37 @@ def problem_from(exc: Exception) -> ProblemError:
     raise exc
 
 
+def _domain_id(conn: sqlite3.Connection, row: sqlite3.Row) -> str | None:
+    if "domain_id" in row.keys():  # noqa: SIM118 — a Row's `in` looks at its values
+        return row["domain_id"]  # type: ignore[no-any-return]
+    found = conn.execute("SELECT domain_id FROM mailboxes WHERE id = ?", (row["id"],)).fetchone()
+    return found["domain_id"] if found else None
+
+
 def address_of(conn: sqlite3.Connection, row: sqlite3.Row) -> str:
-    mail = stored.get_group(conn, "mail", stored.MailDomain)
-    return f"{row['local_part']}@{mail.domain}"
+    return f"{row['local_part']}@{domains.name_of(conn, _domain_id(conn, row))}"
+
+
+def send_from(conn: sqlite3.Connection, row: sqlite3.Row) -> tuple[str, ...]:
+    """The aliases offered as From addresses: all but postmaster@ and abuse@, which are for
+    other mail servers to write to."""
+    return tuple(
+        a for a in addresses_of(conn, row)[1:] if a.partition("@")[0] not in domains.RESERVED_ALIASES
+    )
+
+
+def addresses_of(conn: sqlite3.Connection, row: sqlite3.Row) -> list[str]:
+    """Every address that arrives in the mailbox, its own first: what it can send From."""
+    found = [address_of(conn, row)]
+    for a in conn.execute(
+        "SELECT a.local_part, d.name FROM aliases a LEFT JOIN domains d ON d.id = a.domain_id"
+        " WHERE a.mailbox_id = ? ORDER BY d.is_default DESC, d.name, a.local_part",
+        (row["id"],),
+    ):
+        address = f"{a['local_part']}@{a['name'] or domains.name_of(conn, None)}"
+        if address not in found:
+            found.append(address)
+    return found
 
 
 def get(conn: sqlite3.Connection, mailbox_id: str) -> sqlite3.Row:
@@ -79,13 +107,8 @@ def login(server: MailServer, conn: sqlite3.Connection, row: sqlite3.Row) -> Jma
 
 
 def public(conn: sqlite3.Connection, row: sqlite3.Row, used: dict[str, int] | None = None) -> dict[str, Any]:
-    mail = stored.get_group(conn, "mail", stored.MailDomain)
-    aliases = [
-        f"{a['local_part']}@{mail.domain}"
-        for a in conn.execute(
-            "SELECT local_part FROM aliases WHERE mailbox_id = ? ORDER BY local_part", (row["id"],)
-        ).fetchall()
-    ]
+    domain = domains.name_of(conn, row["domain_id"])
+    aliases = addresses_of(conn, row)[1:]
     person = None
     if row["user_id"]:
         user = conn.execute(
@@ -108,16 +131,16 @@ def public(conn: sqlite3.Connection, row: sqlite3.Row, used: dict[str, int] | No
     ]
     forward = None
     if row["forward_to"]:
-        target = conn.execute(
-            "SELECT local_part FROM mailboxes WHERE id = ?", (row["forward_to"],)
-        ).fetchone()
-        forward = f"{target['local_part']}@{mail.domain}" if target else None
+        target = conn.execute("SELECT * FROM mailboxes WHERE id = ?", (row["forward_to"],)).fetchone()
+        forward = address_of(conn, target) if target else None
     devices = conn.execute("SELECT COUNT(*) FROM devices WHERE mailbox_id = ?", (row["id"],)).fetchone()[0]
     return {
         "id": row["id"],
         "kind": row["kind"],
-        "address": f"{row['local_part']}@{mail.domain}" if mail.domain else row["local_part"],
+        "address": f"{row['local_part']}@{domain}" if domain else row["local_part"],
         "local_part": row["local_part"],
+        "domain_id": row["domain_id"],
+        "domain": domain,
         "name": row["display_name"],
         "status": row["status"],
         "quota_gb": row["quota_gb"],
@@ -142,6 +165,7 @@ def _record(
     kind: str,
     user_id: str | None,
     local: str,
+    domain_id: str,
     name: str,
     quota: float,
     server_id: str,
@@ -150,42 +174,49 @@ def _record(
     mailbox_id = new_id("mailbox")
     moment = now()
     conn.execute(
-        "INSERT INTO mailboxes (id, kind, user_id, local_part, display_name, server_id, credential, quota_gb,"
-        " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (mailbox_id, kind, user_id, local, name, server_id, credential, quota, moment, moment),
+        "INSERT INTO mailboxes (id, kind, user_id, local_part, domain_id, display_name, server_id,"
+        " credential, quota_gb, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (mailbox_id, kind, user_id, local, domain_id, name, server_id, credential, quota, moment, moment),
     )
     return mailbox_id
 
 
-def _check_free(conn: sqlite3.Connection, local: str, ignore: str = "") -> None:
+def _check_free(conn: sqlite3.Connection, local: str, domain_id: str, ignore: str = "") -> None:
     why = addresses.problem(local)
     if why:
         raise ProblemError(422, "bad-address", "That address can't be used", why)
-    clash = addresses.taken(conn, local, ignore_mailbox=ignore)
+    clash = addresses.taken(conn, local, domain_id, ignore_mailbox=ignore)
     if clash:
-        raise ProblemError(409, "address-taken", "That address is taken", f"{local}@ is {clash}.")
+        at = domains.name_of(conn, domain_id)
+        raise ProblemError(409, "address-taken", "That address is taken", f"{local}@{at} is {clash}.")
 
 
 def create_person(
-    server: MailServer, conn: sqlite3.Connection, user_id: str, local: str | None = None
+    server: MailServer,
+    conn: sqlite3.Connection,
+    user_id: str,
+    local: str | None = None,
+    domain: str | None = None,
 ) -> str:
-    """The person's mailbox, at `local` or the suggested address. Returns its id. Does nothing
-    (and returns the existing id) when they already have one."""
+    """The person's mailbox, at `local` or the suggested address, on `domain` (an id or name) or
+    the default. Returns its id. Does nothing (and returns the existing id) when they already
+    have one."""
     existing = of_user(conn, user_id)
     if existing:
         return str(existing["id"])
     user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     if user is None:
         raise not_found("Person", user_id)
-    local = (local or addresses.suggest(conn, user["name"], user["email"]).local).lower()
-    _check_free(conn, local)
+    domain_id = domains.resolve(conn, domain)
+    local = (local or addresses.suggest(conn, user["name"], user["email"], domain_id).local).lower()
+    _check_free(conn, local, domain_id)
     options = stored.get_group(conn, "mailboxes", stored.Mailboxes)
     try:
-        _domain, domain_id = server.domain_for(conn)
+        _domain, server_domain = server.domain_for(conn, domain_id)
         password = secretbox.new_password()
         server_id = server_admin.create_user(
             server.admin(),
-            domain_id,
+            server_domain,
             local,
             user["name"],
             password,
@@ -199,6 +230,7 @@ def create_person(
             kind="person",
             user_id=user_id,
             local=local,
+            domain_id=domain_id,
             name=user["name"],
             quota=options.default_quota_gb,
             server_id=server_id,
@@ -210,23 +242,31 @@ def create_person(
             and user["role"] == "owner"
         )
     if first_owner:
-        # Mail servers are expected to have postmaster@ and abuse@: the first owner gets them.
-        for reserved in ("postmaster", "abuse"):
-            _add_alias(server, conn, mailbox_id, reserved, check=False)
+        # Mail servers are expected to have postmaster@ and abuse@ on every domain: the first
+        # owner gets them.
+        for d in domains.all_rows(conn):
+            for reserved in domains.RESERVED_ALIASES:
+                add_reserved_alias(server, conn, mailbox_id, reserved, str(d["id"]))
     sync_groups(server, conn, user_id)
     return mailbox_id
 
 
 def create_shared(
-    server: MailServer, conn: sqlite3.Connection, local: str, name: str, member_ids: list[str]
+    server: MailServer,
+    conn: sqlite3.Connection,
+    local: str,
+    name: str,
+    member_ids: list[str],
+    domain: str | None = None,
 ) -> str:
     local = local.strip().lower()
-    _check_free(conn, local)
+    domain_id = domains.resolve(conn, domain)
+    _check_free(conn, local, domain_id)
     options = stored.get_group(conn, "mailboxes", stored.Mailboxes)
     try:
-        _domain, domain_id = server.domain_for(conn)
+        _domain, server_domain = server.domain_for(conn, domain_id)
         server_id = server_admin.create_group(
-            server.admin(), domain_id, local, name, server_admin.Quota(options.default_quota_gb)
+            server.admin(), server_domain, local, name, server_admin.Quota(options.default_quota_gb)
         )
     except (NotReady, JmapError, MailServerDown) as exc:
         raise problem_from(exc) from None
@@ -236,6 +276,7 @@ def create_shared(
             kind="shared",
             user_id=None,
             local=local,
+            domain_id=domain_id,
             name=name,
             quota=options.default_quota_gb,
             server_id=server_id,
@@ -249,86 +290,158 @@ def create_shared(
 # ---------------------------------------------------------------------------- changes
 
 
-def rename(server: MailServer, conn: sqlite3.Connection, mailbox_id: str, new_local: str) -> None:
-    """A new address. The old one keeps working as an alias, so nothing sent to it is lost."""
+def rename(
+    server: MailServer,
+    conn: sqlite3.Connection,
+    mailbox_id: str,
+    new_local: str,
+    domain: str | None = None,
+) -> None:
+    """A new address (and perhaps domain). The old one keeps working as an alias, so nothing
+    sent to it is lost."""
     row = get(conn, mailbox_id)
     new_local = new_local.strip().lower()
-    if new_local == row["local_part"]:
+    old_domain = row["domain_id"]
+    new_domain = domains.resolve(conn, domain) if domain else old_domain
+    if new_local == row["local_part"] and new_domain == old_domain:
         return
     own_alias = conn.execute(
-        "SELECT id FROM aliases WHERE mailbox_id = ? AND local_part = ?", (mailbox_id, new_local)
+        "SELECT id FROM aliases WHERE mailbox_id = ? AND local_part = ? AND domain_id IS ?",
+        (mailbox_id, new_local, new_domain),
     ).fetchone()
-    _check_free(conn, new_local, ignore=mailbox_id)
+    _check_free(conn, new_local, new_domain, ignore=mailbox_id)
     old = row["local_part"]
     old_address = address_of(conn, row)
     with transaction(conn):
         if own_alias:
             conn.execute("DELETE FROM aliases WHERE id = ?", (own_alias["id"],))
         conn.execute(
-            "INSERT INTO aliases (id, mailbox_id, local_part, created_at) VALUES (?, ?, ?, ?)",
-            (new_id("alias"), mailbox_id, old, now()),
+            "INSERT INTO aliases (id, mailbox_id, local_part, domain_id, created_at) VALUES (?, ?, ?, ?, ?)",
+            (new_id("alias"), mailbox_id, old, old_domain, now()),
         )
         conn.execute(
-            "UPDATE mailboxes SET local_part = ?, updated_at = ? WHERE id = ?", (new_local, now(), mailbox_id)
+            "UPDATE mailboxes SET local_part = ?, domain_id = ?, updated_at = ? WHERE id = ?",
+            (new_local, new_domain, now(), mailbox_id),
         )
-        stored.event(conn, "mailbox.renamed", f"{old}@ is now {new_local}@ (the old address still works)")
+        new_address = address_of(conn, get(conn, mailbox_id))
+        stored.event(
+            conn, "mailbox.renamed", f"{old_address} is now {new_address} (the old address still works)"
+        )
     try:
-        server_admin.rename(server.admin(), row["server_id"], new_local)
-        _push_aliases(server, conn, mailbox_id)
+        if new_domain == old_domain:
+            server_admin.rename(server.admin(), row["server_id"], new_local)
+        else:
+            _name, server_domain = server.domain_for(conn, new_domain)
+            server_admin.move(server.admin(), row["server_id"], new_local, server_domain)
+        push_aliases(server, conn, mailbox_id)
     except (NotReady, JmapError, MailServerDown) as exc:
         with transaction(conn):  # put it back as it was
-            conn.execute("DELETE FROM aliases WHERE mailbox_id = ? AND local_part = ?", (mailbox_id, old))
-            conn.execute("UPDATE mailboxes SET local_part = ? WHERE id = ?", (old, mailbox_id))
+            conn.execute(
+                "DELETE FROM aliases WHERE mailbox_id = ? AND local_part = ? AND domain_id IS ?",
+                (mailbox_id, old, old_domain),
+            )
+            conn.execute(
+                "UPDATE mailboxes SET local_part = ?, domain_id = ? WHERE id = ?",
+                (old, old_domain, mailbox_id),
+            )
         raise problem_from(exc) from None
     server.forget(old_address)
+    domains.refresh_catch_alls(server, conn, mailbox_id)
 
 
-def _push_aliases(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> None:
+def push_aliases(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> None:
+    """The mailbox's aliases, each on its own domain, to the mail server."""
     row = get(conn, mailbox_id)
-    _domain, domain_id = server.domain_for(conn)
-    locals_ = [
-        a["local_part"]
-        for a in conn.execute("SELECT local_part FROM aliases WHERE mailbox_id = ?", (mailbox_id,)).fetchall()
-    ]
-    server_admin.set_aliases(server.admin(), row["server_id"], domain_id, locals_)
+    wanted: list[tuple[str, str]] = []
+    for a in conn.execute("SELECT local_part, domain_id FROM aliases WHERE mailbox_id = ?", (mailbox_id,)):
+        _name, server_domain = server.domain_for(conn, a["domain_id"])
+        wanted.append((str(a["local_part"]), server_domain))
+    server_admin.set_aliases(server.admin(), row["server_id"], wanted)
 
 
 def _add_alias(
-    server: MailServer, conn: sqlite3.Connection, mailbox_id: str, local: str, *, check: bool = True
+    server: MailServer,
+    conn: sqlite3.Connection,
+    mailbox_id: str,
+    local: str,
+    domain_id: str,
+    *,
+    check: bool = True,
 ) -> None:
     if check:
-        _check_free(conn, local)
+        _check_free(conn, local, domain_id)
     with transaction(conn):
-        conn.execute(
-            "INSERT OR IGNORE INTO aliases (id, mailbox_id, local_part, created_at) VALUES (?, ?, ?, ?)",
-            (new_id("alias"), mailbox_id, local, now()),
-        )
+        added = conn.execute(
+            "INSERT OR IGNORE INTO aliases (id, mailbox_id, local_part, domain_id, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (new_id("alias"), mailbox_id, local, domain_id, now()),
+        ).rowcount
+    if not added:
+        return
     try:
-        _push_aliases(server, conn, mailbox_id)
+        push_aliases(server, conn, mailbox_id)
     except (NotReady, JmapError, MailServerDown) as exc:
         with transaction(conn):
-            conn.execute("DELETE FROM aliases WHERE mailbox_id = ? AND local_part = ?", (mailbox_id, local))
+            conn.execute(
+                "DELETE FROM aliases WHERE mailbox_id = ? AND local_part = ? AND domain_id IS ?",
+                (mailbox_id, local, domain_id),
+            )
         raise problem_from(exc) from None
 
 
-def add_alias(server: MailServer, conn: sqlite3.Connection, mailbox_id: str, local: str) -> None:
-    get(conn, mailbox_id)
-    _add_alias(server, conn, mailbox_id, local.strip().lower())
+def add_reserved_alias(
+    server: MailServer, conn: sqlite3.Connection, mailbox_id: str, local: str, domain_id: str
+) -> None:
+    """postmaster@ or abuse@ on a domain, unless something already has it (best effort)."""
+    if conn.execute(
+        "SELECT 1 FROM aliases WHERE local_part = ? AND domain_id IS ?", (local, domain_id)
+    ).fetchone():
+        return
+    try:
+        _add_alias(server, conn, mailbox_id, local, domain_id, check=False)
+    except ProblemError as exc:
+        log.warning("Couldn't give %s@ on a domain: %s", local, exc.detail or exc.title)
+
+
+def _split(conn: sqlite3.Connection, address: str, domain: str | None) -> tuple[str, str]:
+    """(local part, domain id) from `jane`, `jane` and a domain, or `jane@yourbakery.com.au`."""
+    local, _at, given = address.strip().lower().partition("@")
+    return local, domains.resolve(conn, given or domain)
+
+
+def add_alias(
+    server: MailServer, conn: sqlite3.Connection, mailbox_id: str, address: str, domain: str | None = None
+) -> None:
+    row = get(conn, mailbox_id)
+    local, domain_id = _split(conn, address, domain)
+    _add_alias(server, conn, mailbox_id, local, domain_id)
     with transaction(conn):
-        stored.event(conn, "alias.added", f"{local}@ now arrives in {get(conn, mailbox_id)['local_part']}@")
+        stored.event(
+            conn,
+            "alias.added",
+            f"{local}@{domains.name_of(conn, domain_id)} now arrives in {address_of(conn, row)}",
+        )
 
 
-def remove_alias(server: MailServer, conn: sqlite3.Connection, mailbox_id: str, local: str) -> None:
+def remove_alias(
+    server: MailServer, conn: sqlite3.Connection, mailbox_id: str, address: str, domain: str | None = None
+) -> None:
+    local, domain_id = _split(conn, address, domain)
     with transaction(conn):
         removed = conn.execute(
-            "DELETE FROM aliases WHERE mailbox_id = ? AND local_part = ?", (mailbox_id, local)
+            "DELETE FROM aliases WHERE mailbox_id = ? AND local_part = ? AND domain_id IS ?",
+            (mailbox_id, local, domain_id),
         ).rowcount
         if removed:
-            stored.event(conn, "alias.removed", f"{local}@ no longer arrives anywhere")
+            stored.event(
+                conn,
+                "alias.removed",
+                f"{local}@{domains.name_of(conn, domain_id)} no longer arrives anywhere",
+            )
     if not removed:
-        raise not_found("Alias", local)
+        raise not_found("Alias", address)
     try:
-        _push_aliases(server, conn, mailbox_id)
+        push_aliases(server, conn, mailbox_id)
     except (NotReady, JmapError, MailServerDown) as exc:
         raise problem_from(exc) from None
 
@@ -588,6 +701,10 @@ def delete(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> Non
         stored.event(conn, "mailbox.deleted", f"{address} deleted")
     for user_id in members:
         sync_groups(server, conn, user_id)
+    try:
+        domains.refresh_catch_alls(server, conn, mailbox_id)
+    except ProblemError as exc:
+        log.warning("Couldn't switch off a catch-all to %s: %s", address, exc.detail or exc.title)
 
 
 def due(

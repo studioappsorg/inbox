@@ -7,7 +7,9 @@ import {
   StatusDot, Tabs, formatDate,
 } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
-import { api, apiUrl, sizeText, type AllSettings, type DnsRecord, type Export, type Mailbox, type User } from '../api';
+import {
+  api, apiUrl, sizeText, type AllSettings, type DnsRecord, type Domain, type DomainList, type Export, type Mailbox, type User,
+} from '../api';
 import { HUB, navigate } from '../router';
 import { useSession } from '../session';
 import { describe, useAction, useLoad } from '../ui';
@@ -24,7 +26,7 @@ export function SettingsScreen({ path, address }: { path: string; address: strin
         {settings.state === 'error' && <Notice tone="error">{settings.error}</Notice>}
         {settings.state === 'ready' && (
           <Tabs label="Settings" address={address} tabs={[
-            ['/settings/domain', 'Domain', () => <Domain s={settings.data} onSaved={reload} />],
+            ['/settings/domain', 'Domains', () => <Domains s={settings.data} onSaved={reload} />],
             ['/settings/sending', 'Sending', () => <Sending s={settings.data} onSaved={reload} />],
             ['/settings/mailboxes', 'Mailboxes', () => <Mailboxes s={settings.data} />],
             ...(HUB ? [] : [['/settings/people', 'People', () => <People s={settings.data} />] as [string, string, () => preact.ComponentChildren]]),
@@ -55,17 +57,38 @@ function Attention({ s }: { s: AllSettings }) {
 
 // ---------------------------------------------------------------------------- Domain
 
-function Domain({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
+/** The business's domains, primary first. */
+export function useDomains() {
+  return useLoad(() => api<DomainList>('/domains'), []);
+}
+
+/** A domain list beside an address, when there's more than one domain. `value` is a domain id. */
+function DomainSelect({ domains, value, onValue }: { domains: Domain[]; value: string; onValue: (id: string) => void }) {
+  if (domains.length < 2) return null;
+  return <Select label="Domain" value={value} onValue={onValue} options={domains.map((d) => [d.id, `@${d.name}`] as [string, string])} />;
+}
+
+function primaryId(domains: Domain[]): string {
+  return domains.find((d) => d.default)?.id ?? '';
+}
+
+function Domains({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
   const { refresh } = useSession();
   const [domain, setDomain] = useState(s.mail.domain);
   const [business, setBusiness] = useState(s.business.name);
   const [busy, error, run] = useAction();
   const [done, setDone] = useState('');
+  const [list, reloadList] = useDomains();
   const fixed = Boolean(s.mail.domain);
+  const domainHint = s.mail.from_hub
+    ? "Set in StudioHub's Business settings. Every Studio app uses it."
+    : fixed
+      ? "Mailboxes use it, so it can't change here. Add another domain below and make it the primary instead."
+      : "What comes after the @ in everyone's address. You must own it.";
   return (
     <>
       <Attention s={s} />
-      <Card title="Your email domain">
+      <Card title="Your business">
         <form class="form" onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
@@ -74,17 +97,89 @@ function Domain({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
             await refresh();
             setDone(fixed ? 'Saved.' : `Saved. Your mailbox is ready, and everyone you add gets one @${domain}.`);
             onSaved();
+            reloadList();
           });
         }}>
           <Field label="Business name" value={business} onValue={setBusiness} hint="Shown on phones' set-up and in notices." />
-          <Field label="Domain" value={domain} onValue={(v) => setDomain(v.trim().toLowerCase().replace(/^@/, ''))} placeholder="yourbakery.com.au"
-                 disabled={fixed && s.mail.domain !== ''} required
-                 hint={fixed ? "Mailboxes use it, so it can't change here." : 'What comes after the @ in everyone\'s address. You must own it.'} />
+          <Field label="Primary domain" value={domain} onValue={(v) => setDomain(v.trim().toLowerCase().replace(/^@/, ''))} placeholder="yourbakery.com.au"
+                 disabled={fixed || s.mail.from_hub} required hint={domainHint} />
           {error && <Notice tone="error">{error}</Notice>}
           {done && <Notice tone="success">{done}</Notice>}
           <div class="actions"><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
         </form>
       </Card>
+      {fixed && list.state === 'error' && <Notice tone="error">{list.error}</Notice>}
+      {fixed && list.state === 'ready' && <DomainCards list={list.data} onChanged={() => { reloadList(); onSaved(); }} />}
+    </>
+  );
+}
+
+function DomainCards({ list, onChanged }: { list: DomainList; onChanged: () => void }) {
+  const [name, setName] = useState('');
+  const [busy, error, run] = useAction();
+  const [note, setNote] = useState('');
+  const [dnsFor, setDnsFor] = useState<Domain | null>(null);
+  const [removing, setRemoving] = useState<Domain | null>(null);
+  const [boxes] = useLoad(() => api<{ data: Mailbox[] }>('/mailboxes?limit=200'), []);
+  const targets = boxes.state === 'ready' ? boxes.data.data.filter((m) => m.status === 'active') : [];
+  const act = (work: () => Promise<unknown>, said: string) => run(async () => { await work(); setNote(said); onChanged(); });
+  return (
+    <>
+      <Card title="Domains">
+        <p class="muted">
+          Mail for every domain comes in through the same mail server, <strong>{list.mail_host}</strong>. Anyone's address,
+          or an extra address for them, can be on any of these domains. Your sending provider must have each domain set up too.
+        </p>
+        <table class="table">
+          <thead><tr><th>Domain</th><th>Mail to unknown addresses</th><th /></tr></thead>
+          <tbody>
+            {list.data.map((d) => (
+              <tr key={d.id}>
+                <td>
+                  <strong>{d.name}</strong> {d.default && <Badge tone="success">Primary</Badge>}
+                  <br /><span class="muted">{d.used_by === 1 ? '1 address' : `${d.used_by} addresses`}</span>
+                </td>
+                <td>
+                  <Select label="Catch-all" value={d.catch_all?.mailbox_id ?? ''}
+                          onValue={(v) => void act(() => api(`/domains/${d.id}/catch-all`, 'PUT', { mailbox_id: v || null }),
+                                                   v ? `Mail to unknown addresses at ${d.name} now arrives in ${targets.find((t) => t.id === v)?.address ?? 'that mailbox'}.`
+                                                     : `Mail to unknown addresses at ${d.name} is returned to the sender.`)}
+                          options={[['', 'Returned to the sender'], ...targets.map((t) => [t.id, `Goes to ${t.address}`] as [string, string])]} />
+                </td>
+                <td class="table__actions">
+                  <Button onClick={() => setDnsFor(d)}>DNS</Button>
+                  {!d.default && !list.primary_from_hub && (
+                    <Button busy={busy} onClick={() => void act(() => api(`/domains/${d.id}/primary`, 'POST'), `${d.name} is now the primary domain: new people get their address there.`)}>Make primary</Button>
+                  )}
+                  {!d.default && <Button variant="danger" onClick={() => setRemoving(d)}>Remove</Button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {list.primary_from_hub && <p class="muted">The primary domain is set in StudioHub's Business settings.</p>}
+        <form class="inline-form" onSubmit={(e) => {
+          e.preventDefault();
+          void act(async () => { await api('/domains', 'POST', { name }); setName(''); }, `${name} added. Add its DNS records next (the DNS button).`);
+        }}>
+          <Field label="Add a domain" value={name} onValue={(v) => setName(v.trim().toLowerCase().replace(/^@/, ''))} placeholder="yourotherbusiness.com" />
+          <Button type="submit" busy={busy}>Add</Button>
+        </form>
+        {error && <Notice tone="error">{error}</Notice>}
+        {note && !error && <Notice tone="success">{note}</Notice>}
+      </Card>
+      {dnsFor && (
+        <Modal title={`DNS for ${dnsFor.name}`} intro="Add these at whoever looks after the domain's DNS." onClose={() => setDnsFor(null)}>
+          <div class="ui-modal__body"><DnsTable domainId={dnsFor.id} /></div>
+        </Modal>
+      )}
+      {removing && (
+        <ConfirmDangerous title={`Remove ${removing.name}?`} confirmText={removing.name} action="Remove it" busy={busy} error={error}
+                          onCancel={() => setRemoving(null)}
+                          onConfirm={() => void act(async () => { await api(`/domains/${removing.id}`, 'DELETE'); setRemoving(null); }, `${removing.name} removed.`)}>
+          <p>Mail to {removing.name} stops arriving. Every address on it has to be changed or removed first.</p>
+        </ConfirmDangerous>
+      )}
     </>
   );
 }
@@ -146,7 +241,7 @@ function Mailboxes({ s }: { s: AllSettings }) {
   const [adding, setAdding] = useState(false);
   const [exports, reloadExports] = useLoad(() => api<{ data: Export[] }>('/exports'), [again]);
   const changed = () => setAgain((n) => n + 1);
-  if (!s.mail.domain) return <Notice>Choose your domain first (the Domain tab).</Notice>;
+  if (!s.mail.domain) return <Notice>Choose your domain first (the Domains tab).</Notice>;
   return (
     <>
       <div class="toolbar">
@@ -211,15 +306,20 @@ function Members({ chosen, onChange }: { chosen: string[]; onChange: (ids: strin
 }
 
 function SharedBox({ onClose }: { onClose: () => void }) {
+  const [list] = useDomains();
+  const domains = list.state === 'ready' ? list.data.data : [];
+  const [chosen, setChosen] = useState('');
+  const domain = chosen || primaryId(domains);
   const [address, setAddress] = useState('');
   const [name, setName] = useState('');
   const [members, setMembers] = useState<string[]>([]);
   const [busy, error, run] = useAction();
   return (
     <Modal title="New shared mailbox" intro="An address several people read, like info@ or accounts@." onClose={onClose}>
-      <form class="ui-modal__form" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api('/mailboxes', 'POST', { address, name, members }); onClose(); }); }}>
+      <form class="ui-modal__form" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api('/mailboxes', 'POST', { address, name, members, domain }); onClose(); }); }}>
         <div class="ui-modal__body">
           <Field label="Address (before the @)" value={address} onValue={(v) => setAddress(v.trim().toLowerCase())} placeholder="info" required />
+          <DomainSelect domains={domains} value={domain} onValue={setChosen} />
           <Field label="Name" value={name} onValue={setName} placeholder="Acme Bakery" hint="The name people see on mail sent from it." />
           <Members chosen={members} onChange={setMembers} />
           {error && <Notice tone="error">{error}</Notice>}
@@ -235,13 +335,18 @@ function MailboxBox({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => voi
   const [local, setLocal] = useState(m.local_part);
   const [quota, setQuota] = useState(String(m.quota_gb));
   const [alias, setAlias] = useState('');
+  const [list] = useDomains();
+  const domains = list.state === 'ready' ? list.data.data : [];
+  const [domainId, setDomainId] = useState(m.domain_id ?? '');
+  const [aliasDomain, setAliasDomain] = useState('');
   const [members, setMembers] = useState(m.members.map((x) => x.id));
   const [forwardTo, setForwardTo] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, error, run] = useAction();
   const [note, setNote] = useState('');
   const [all] = useLoad(() => api<{ data: Mailbox[] }>('/mailboxes?limit=200&kind=person'), []);
-  const domain = m.address.split('@')[1] ?? '';
+  const domain = domains.find((d) => d.id === domainId)?.name ?? m.domain;
+  const moved = Boolean(domainId) && domainId !== m.domain_id;
   const act = (work: () => Promise<Mailbox | void>, said = 'Saved.') =>
     run(async () => {
       const got = await work();
@@ -254,11 +359,12 @@ function MailboxBox({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => voi
       <div class="ui-modal__body mailbox-box">
         <div class="form-grid">
           <Field label="Address" value={local} onValue={(v) => setLocal(v.trim().toLowerCase())} hint={`@${domain}. The old one keeps working.`} />
+          <DomainSelect domains={domains} value={domainId} onValue={setDomainId} />
           <Field label="Size (GB)" type="number" value={quota} onValue={setQuota} hint={m.used_bytes !== null ? `${sizeText(m.used_bytes)} used` : ''} />
         </div>
         <div class="actions">
           <Button variant="primary" busy={busy} onClick={() => void act(() => api<Mailbox>(`/mailboxes/${m.id}`, 'PATCH', {
-            ...(local !== m.local_part ? { address: local } : {}),
+            ...(local !== m.local_part || moved ? { address: local, ...(moved ? { domain: domainId } : {}) } : {}),
             ...(Number(quota) !== m.quota_gb ? { quota_gb: Number(quota) } : {}),
             ...(m.kind === 'shared' ? { members } : {}),
           }))}>Save</Button>
@@ -271,8 +377,9 @@ function MailboxBox({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => voi
           ))}
           {!m.aliases.length && <li class="muted">None.</li>}
         </ul>
-        <form class="inline-form" onSubmit={(e) => { e.preventDefault(); void act(() => api<Mailbox>(`/mailboxes/${m.id}/aliases`, 'POST', { address: alias })).then(() => setAlias('')); }}>
+        <form class="inline-form" onSubmit={(e) => { e.preventDefault(); void act(() => api<Mailbox>(`/mailboxes/${m.id}/aliases`, 'POST', { address: alias, domain: aliasDomain || primaryId(domains) })).then(() => setAlias('')); }}>
           <Field label="Add an address" value={alias} onValue={(v) => setAlias(v.trim().toLowerCase())} placeholder="sales" />
+          <DomainSelect domains={domains} value={aliasDomain || primaryId(domains)} onValue={setAliasDomain} />
           <Button type="submit" busy={busy}>Add</Button>
         </form>
         {m.kind === 'person' && (
@@ -327,7 +434,7 @@ function People({ s }: { s: AllSettings }) {
   const [people, reload] = usePeople();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<User | null>(null);
-  if (!s.mail.domain) return <Notice>Choose your domain first (the Domain tab), so people's addresses can be made.</Notice>;
+  if (!s.mail.domain) return <Notice>Choose your domain first (the Domains tab), so people's addresses can be made.</Notice>;
   return (
     <>
       <div class="toolbar"><Button variant="primary" onClick={() => setAdding(true)}>Add a person</Button></div>
@@ -348,13 +455,18 @@ function People({ s }: { s: AllSettings }) {
           </tbody>
         </table>
       )}
-      {adding && <AddPerson domain={s.mail.domain} onClose={() => { setAdding(false); reload(); }} />}
+      {adding && <AddPerson onClose={() => { setAdding(false); reload(); }} />}
       {removing && <RemovePerson person={removing} people={people.state === 'ready' ? people.data.data : []} onClose={() => { setRemoving(null); reload(); }} />}
     </>
   );
 }
 
-function AddPerson({ domain, onClose }: { domain: string; onClose: () => void }) {
+function AddPerson({ onClose }: { onClose: () => void }) {
+  const [list] = useDomains();
+  const domains = list.state === 'ready' ? list.data.data : [];
+  const [chosen, setChosen] = useState('');
+  const domainId = chosen || primaryId(domains);
+  const domain = domains.find((d) => d.id === domainId)?.name ?? '';
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [touched, setTouched] = useState(false);
@@ -366,21 +478,22 @@ function AddPerson({ domain, onClose }: { domain: string; onClose: () => void })
   useEffect(() => {
     if (!name.trim() || touched) return;
     const timer = setTimeout(() => {
-      void api<{ local_part: string; clash: string }>(`/users/suggest-address?name=${encodeURIComponent(name)}`)
+      void api<{ local_part: string; clash: string }>(`/users/suggest-address?name=${encodeURIComponent(name)}&domain=${encodeURIComponent(domainId)}`)
         .then((s) => { setAddress(s.local_part); setClash(s.clash); }).catch(() => undefined);
     }, 250);
     return () => clearTimeout(timer);
-  }, [name, touched]);
+  }, [name, touched, domainId]);
   return (
     <Modal title="Add a person" intro="They get a mailbox straight away." onClose={onClose}>
       <form class="ui-modal__form" onSubmit={(e) => {
         e.preventDefault();
-        void run(async () => { await api('/users', 'POST', { name, address, email: email || null, password, role }); onClose(); });
+        void run(async () => { await api('/users', 'POST', { name, address, domain: domainId, email: email || null, password, role }); onClose(); });
       }}>
         <div class="ui-modal__body">
           <Field label="Name" value={name} onValue={setName} required />
           <Field label="Address" value={address} onValue={(v) => { setTouched(true); setClash(''); setAddress(v.trim().toLowerCase()); }}
                  hint={clash ? `${clash}, so this is suggested instead. @${domain}` : `@${domain}`} required />
+          <DomainSelect domains={domains} value={domainId} onValue={setChosen} />
           <Field label="Signs in with (optional)" type="email" value={email} onValue={setEmail} hint={`Empty: their new address, ${address || 'name'}@${domain}.`} />
           <Field label="Starting password" type="password" value={password} onValue={setPassword} autoComplete="new-password" required hint="Tell them; they can change it." />
           <Select label="Role" value={role} onValue={setRole} options={[['user', 'User: reads and sends their mail'], ['owner', 'Owner: also manages Inbox']]} />
@@ -417,45 +530,64 @@ function RemovePerson({ person, people, onClose }: { person: User; people: User[
 
 // ---------------------------------------------------------------------------- DNS & server
 
-function Dns({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
-  const [check, recheck] = useLoad(() => api<{ records: DnsRecord[]; ok: boolean }>('/settings/dns-check'), []);
-  const [token, setToken] = useState('');
+/** One domain's DNS records, checked now, and added through Cloudflare when there's a token. */
+function DnsTable({ domainId, cloudflare = false }: { domainId: string; cloudflare?: boolean }) {
+  const [check, recheck] = useLoad(() => api<{ records: DnsRecord[]; ok: boolean }>(`/domains/${domainId}/dns-check`), [domainId]);
   const [busy, error, run] = useAction();
   const [note, setNote] = useState('');
   return (
     <>
+      {check.state === 'error' && <Notice tone="error">{check.error}</Notice>}
+      {check.state === 'ready' && (
+        <table class="table dns">
+          <thead><tr><th /><th>Type</th><th>Name</th><th>Value</th><th>For</th></tr></thead>
+          <tbody>
+            {check.data.records.map((r) => (
+              <tr key={r.type + r.name}>
+                <td>{r.ok ? '✅' : r.advice_only ? 'ℹ️' : '❌'}</td>
+                <td>{r.type}</td>
+                <td><code>{r.name}</code></td>
+                <td><code>{r.type === 'SRV' ? `0 1 ${r.port} ${r.value}` : r.type === 'MX' ? `${r.priority} ${r.value}` : r.value}</code></td>
+                <td class="muted">{r.why}{!r.ok && r.found.length > 0 && <><br />Found: {r.found.join(', ')}</>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div class="actions">
+        <Button onClick={recheck}>Check again</Button>
+        {cloudflare && <Button variant="primary" busy={busy} onClick={() => void run(async () => {
+          const done = await api<{ done: string[] }>(`/domains/${domainId}/dns-apply`, 'POST');
+          setNote(done.done.length ? done.done.join('. ') + '.' : 'They were already right.');
+          recheck();
+        })}>Add them through Cloudflare</Button>}
+      </div>
+      {error && <Notice tone="error">{error}</Notice>}
+      {note && !error && <Notice tone="success">{note}</Notice>}
+    </>
+  );
+}
+
+function Dns({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
+  const [list] = useDomains();
+  const [chosen, setChosen] = useState('');
+  const [token, setToken] = useState('');
+  const [busy, error, run] = useAction();
+  const [note, setNote] = useState('');
+  const domains = list.state === 'ready' ? list.data.data : [];
+  const domainId = chosen || primaryId(domains);
+  return (
+    <>
       <Card title="DNS records">
         {!s.mail.domain && <Notice>Choose your domain first.</Notice>}
-        {check.state === 'error' && <Notice tone="error">{check.error}</Notice>}
-        {check.state === 'ready' && (
-          <table class="table dns">
-            <thead><tr><th /><th>Type</th><th>Name</th><th>Value</th><th>For</th></tr></thead>
-            <tbody>
-              {check.data.records.map((r) => (
-                <tr key={r.type + r.name}>
-                  <td>{r.ok ? '✅' : r.advice_only ? 'ℹ️' : '❌'}</td>
-                  <td>{r.type}</td>
-                  <td><code>{r.name}</code></td>
-                  <td><code>{r.type === 'SRV' ? `0 1 ${r.port} ${r.value}` : r.type === 'MX' ? `${r.priority} ${r.value}` : r.value}</code></td>
-                  <td class="muted">{r.why}{!r.ok && r.found.length > 0 && <><br />Found: {r.found.join(', ')}</>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <div class="actions">
-          <Button onClick={recheck}>Check again</Button>
-          {s.dns.cloudflare_token_set && <Button variant="primary" busy={busy} onClick={() => void run(async () => {
-            const done = await api<{ done: string[] }>('/settings/dns-apply', 'POST');
-            setNote(done.done.length ? done.done.join('. ') + '.' : 'They were already right.');
-            recheck();
-          })}>Add them through Cloudflare</Button>}
-        </div>
+        {list.state === 'error' && <Notice tone="error">{list.error}</Notice>}
+        <DomainSelect domains={domains} value={domainId} onValue={setChosen} />
+        {domainId && <DnsTable key={domainId} domainId={domainId} cloudflare={s.dns.cloudflare_token_set} />}
       </Card>
       <Card title="Cloudflare (optional)">
         <form class="inline-form" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api('/settings/dns', 'PUT', { cloudflare_token: token, keep_token: true }); setToken(''); setNote('Saved.'); onSaved(); }); }}>
           <Field label="API token" type="password" value={token} onValue={setToken} autoComplete="off"
-                 hint={s.dns.cloudflare_token_set ? 'Saved. Paste a new one to replace it.' : 'A token with "Edit zone DNS" for your domain. Inbox then adds the records itself.'} />
+                 hint={s.dns.cloudflare_token_set ? 'Saved. Paste a new one to replace it.' : 'A token with "Edit zone DNS" for your domains. Inbox then adds the records itself.'} />
           <Button type="submit" busy={busy}>Save</Button>
         </form>
       </Card>

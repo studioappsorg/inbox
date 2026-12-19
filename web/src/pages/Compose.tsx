@@ -49,14 +49,27 @@ interface Ready {
   html: string;
   attachments: Uploaded[];
   error: string | null;
+  /** The address it's From, when it isn't the mailbox's own: a draft's, or the one a reply was sent to. */
+  fromAddress: string;
+}
+
+/** Of the box's addresses, the first that `list` has (case ignored), or "". */
+function oneOf(box: MyBox | undefined, list: Array<{ email: string }>): string {
+  const mine = new Map((box?.addresses ?? [box?.address ?? '']).map((a) => [a.toLowerCase(), a]));
+  for (const a of list) {
+    const found = mine.get(a.email.toLowerCase());
+    if (found) return found;
+  }
+  return '';
 }
 
 async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
-  const blank: Ready = { to: '', cc: '', bcc: '', subject: '', html: '<p><br></p>', attachments: [], error: null };
+  const blank: Ready = { to: '', cc: '', bcc: '', subject: '', html: '<p><br></p>', attachments: [], error: null, fromAddress: '' };
+  const box = boxes.find((b) => b.id === start.box);
   if (start.draft) {
     try {
       const d = await api<MessageDetail>(`/mail/${start.box}/messages/${start.draft}?keep_unread=1`);
-      const base = { ...blank, to: addressesText(d.to), cc: addressesText(d.cc), bcc: addressesText(d.bcc), subject: d.subject };
+      const base = { ...blank, to: addressesText(d.to), cc: addressesText(d.cc), bcc: addressesText(d.bcc), subject: d.subject, fromAddress: oneOf(box, d.from) };
       if (!d.encrypted) return { ...base, html: d.html };
       // Only I can read my mail: the draft is opened here, and its attachments put back.
       const opened = await openSealed(d.encrypted.url);
@@ -84,13 +97,15 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
     }
   }
   if (!m) return { ...blank, html: `<p><br></p>${signed}` };
-  if (start.mode === 'forward') return { ...blank, subject: prefix(m.subject, 'Fwd:'), html: `<p><br></p>${signed}${forwarded(m)}` };
-  const mine = boxes.find((b) => b.id === start.box)?.address.toLowerCase();
+  // A reply or forward is From the address the message came to, when that's one of this mailbox's.
+  const fromAddress = oneOf(box, [...m.to, ...m.cc]);
+  if (start.mode === 'forward') return { ...blank, fromAddress, subject: prefix(m.subject, 'Fwd:'), html: `<p><br></p>${signed}${forwarded(m)}` };
+  const mine = new Set((box?.addresses ?? [box?.address ?? '']).map((a) => a.toLowerCase()));
   const replyTo = m.reply_to.length ? m.reply_to : m.from;
   const others = start.mode === 'all'
-    ? [...m.to, ...m.cc].filter((a) => a.email.toLowerCase() !== mine && !replyTo.some((r) => r.email === a.email))
+    ? [...m.to, ...m.cc].filter((a) => !mine.has(a.email.toLowerCase()) && !replyTo.some((r) => r.email === a.email))
     : [];
-  return { ...blank, to: addressesText(replyTo), cc: addressesText(others), subject: prefix(m.subject, 'Re:'), html: `<p><br></p>${signed}${quoted(m)}` };
+  return { ...blank, fromAddress, to: addressesText(replyTo), cc: addressesText(others), subject: prefix(m.subject, 'Re:'), html: `<p><br></p>${signed}${quoted(m)}` };
 }
 
 interface Docked { place: Place; onFront: () => void }
@@ -111,6 +126,7 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
 } & Docked) {
   const { session } = useSession();
   const [from, setFrom] = useState(start.box);
+  const [fromAddress, setFromAddress] = useState(ready.fromAddress);
   const [to, setTo] = useState(ready.to);
   const [cc, setCc] = useState(ready.cc);
   const [bcc, setBcc] = useState(ready.bcc);
@@ -139,6 +155,7 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
       in_reply_to: start.reply && start.mode !== 'forward' ? start.reply.id : null,
       forward_of: start.reply && start.mode === 'forward' ? start.reply.id : null,
       draft_id: draftId,
+      from_address: fromAddress || null,
     };
   };
 
@@ -200,17 +217,31 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
 
   const title = start.mode === 'forward' ? 'Forward' : start.reply ? 'Reply' : start.draft ? 'Draft' : 'New message';
   const sender = boxes.find((b) => b.id === from);
+  // Every address of every mailbox they can send as: `<box id>|<address>`.
+  const choices = boxes.flatMap((b) => (b.addresses?.length ? b.addresses : [b.address]).map((a) => ({
+    value: `${b.id}|${a}`,
+    label: b.shared ? `${b.name || b.address} <${a}>` : `${session.user.name} <${a}>`,
+    box: b.id,
+  })));
+  const chosen = `${from}|${fromAddress || sender?.address || ''}`;
   return (
     <MailWindow title={subject.trim() || title} place={place} onFront={onFront} onClose={close}>
       <form class="ui-modal__form compose" onSubmit={(e) => { e.preventDefault(); void send(); }}
             onInput={() => { changed.current = true; }}>
         <div class="ui-modal__body">
           <div class="compose__fields">
-            {boxes.length > 1 ? (
+            {choices.length > 1 ? (
               <label class="compose__row"><span>From</span>
-                <select value={from} onChange={(e) => setFrom(e.currentTarget.value)} disabled={files.length > 0}
-                        title={files.length > 0 ? 'Remove the attachments to send from another address' : undefined}>
-                  {boxes.map((b) => <option key={b.id} value={b.id}>{b.shared ? `${b.name || b.address} <${b.address}>` : `${session.user.name} <${b.address}>`}</option>)}
+                <select value={chosen} onChange={(e) => {
+                  const [box, address] = e.currentTarget.value.split('|') as [string, string];
+                  setFrom(box);
+                  setFromAddress(address === boxes.find((b) => b.id === box)?.address ? '' : address);
+                  changed.current = true;
+                }}>
+                  {choices.map((c) => (
+                    // Attachments belong to one mailbox: its other addresses stay open, other mailboxes don't.
+                    <option key={c.value} value={c.value} disabled={files.length > 0 && c.box !== from}>{c.label}</option>
+                  ))}
                 </select>
               </label>
             ) : <p class="compose__row"><span>From</span><span class="muted">{sender?.address}</span></p>}

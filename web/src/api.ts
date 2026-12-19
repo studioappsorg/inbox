@@ -110,6 +110,8 @@ export interface Mailbox {
   kind: 'person' | 'shared';
   address: string;
   local_part: string;
+  domain_id: string | null;
+  domain: string;
   name: string;
   status: MailboxStatus;
   quota_gb: number;
@@ -136,7 +138,24 @@ export const LABEL_COLOURS = ['grey', 'red', 'orange', 'yellow', 'green', 'teal'
 export type LabelColour = (typeof LABEL_COLOURS)[number];
 export interface Label { id: string; name: string; colour: LabelColour }
 
-export interface MyBox { id: string; address: string; name: string; shared: boolean; folders: Folder[]; labels: Label[] }
+export interface MyBox {
+  id: string; address: string; name: string; shared: boolean; folders: Folder[]; labels: Label[];
+  /** Every address it can send From: its own first, then its aliases on any domain. */
+  addresses: string[];
+}
+
+/** A domain the business receives mail for (docs/Domains-Design.md). */
+export interface Domain {
+  id: string;
+  name: string;
+  /** The primary: new people's addresses. Under StudioHub, the hub's. */
+  default: boolean;
+  catch_all: { mailbox_id: string; address: string; name: string } | null;
+  used_by: number;
+  created_at: string;
+}
+
+export interface DomainList { data: Domain[]; primary_from_hub: boolean; mail_host: string }
 
 export interface EmailAddress { name: string | null; email: string }
 
@@ -191,6 +210,8 @@ export interface DraftBody {
   in_reply_to?: string | null;
   forward_of?: string | null;
   draft_id?: string | null;
+  /** One of the mailbox's addresses (MyBox.addresses). Empty: its own address. */
+  from_address?: string | null;
 }
 
 export interface AttentionItem { key: string; text: string; link: string; level: 'high' | 'normal' }
@@ -208,7 +229,7 @@ export interface ServerStatus {
 
 export interface AllSettings {
   business: { name: string };
-  mail: { domain: string };
+  mail: { domain: string; from_hub: boolean };
   relay: { host: string; port: number; security: 'starttls' | 'tls' | 'none'; username: string; password_set: boolean; from_hub: boolean };
   mailboxes: { default_quota_gb: number; forward_days: number; phones: boolean };
   dns: { cloudflare_token_set: boolean };

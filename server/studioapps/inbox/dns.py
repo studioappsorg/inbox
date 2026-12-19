@@ -10,6 +10,10 @@ Records for receiving and for phones:
 | CNAME autoconfig.<domain>, autodiscover.  | mail.<domain>         | mail apps setting themselves up |
 | SRV _imaps._tcp, _submission._tcp        | mail.<domain>         | the same, the standard way |
 
+Other domains (domains.py) use the same mail server: MX and the SRV records, plus
+`_autodiscover._tcp` pointing at Inbox's own address for Outlook, instead of autoconfig. and
+autodiscover. host names, which would each need a site and certificate of their own.
+
 SPF and DKIM stay as the sending provider requires (it sends; Inbox doesn't), so they're only
 checked, never written.
 """
@@ -21,6 +25,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import dns.exception
 import dns.resolver
@@ -48,9 +53,20 @@ class Record:
         }
 
 
-def wanted(settings: Settings, domain: str, server_ip: str) -> list[Record]:
+def wanted(settings: Settings, domain: str, server_ip: str, *, primary: bool = True) -> list[Record]:
     host = settings.mail_hostname
     p = settings.ports
+    if not primary:
+        web = urlsplit(settings.public_url).hostname or host
+        return [
+            Record("MX", domain, host, priority=10, why="Mail for these addresses comes here"),
+            Record("SRV", f"_imaps._tcp.{domain}", host, priority=0, port=p.public_imaps,
+                   why="Phones find where to read mail"),
+            Record("SRV", f"_submission._tcp.{domain}", host, priority=0, port=p.public_submission,
+                   why="Phones find where to send"),
+            Record("SRV", f"_autodiscover._tcp.{domain}", web, priority=0, port=443,
+                   why="Outlook finds its settings"),
+        ]  # fmt: skip
     found = [
         Record("MX", domain, host, priority=10, why="Mail for your addresses comes here"),
         Record("A", host, server_ip or "(this server's IP address)", why="Where the mail server is"),
@@ -92,11 +108,11 @@ def _answers(name: str, kind: str) -> list[str]:
         return []
 
 
-def check(settings: Settings, domain: str, server_ip: str) -> list[dict[str, Any]]:
+def check(settings: Settings, domain: str, server_ip: str, *, primary: bool = True) -> list[dict[str, Any]]:
     """Each wanted record, with whether it's right now and what was found instead."""
     results = []
     host = settings.mail_hostname
-    for record in wanted(settings, domain, server_ip):
+    for record in wanted(settings, domain, server_ip, primary=primary):
         found: list[str] = []
         ok = False
         if record.kind == "MX":
@@ -112,7 +128,7 @@ def check(settings: Settings, domain: str, server_ip: str) -> list[dict[str, Any
             raw = _answers(record.name, "SRV")
             found = raw
             ok = any(
-                a.split()[-1] == host and a.split()[-2] == str(record.port)
+                a.split()[-1] == record.value and a.split()[-2] == str(record.port)
                 for a in raw
                 if len(a.split()) == 4
             )
@@ -162,7 +178,9 @@ def _cloudflare(token: str, method: str, path: str, body: dict[str, Any] | None 
     return data
 
 
-def cloudflare_apply(token: str, settings: Settings, domain: str, server_ip: str) -> list[str]:
+def cloudflare_apply(
+    token: str, settings: Settings, domain: str, server_ip: str, *, primary: bool = True
+) -> list[str]:
     """Add (or correct) the records in the domain's Cloudflare zone. Returns what was done.
     Never touches SPF, DKIM or anything else that's there."""
     zones = _cloudflare(token, "GET", f"/zones?name={domain}")["result"]
@@ -170,7 +188,7 @@ def cloudflare_apply(token: str, settings: Settings, domain: str, server_ip: str
         raise DnsApiError(f"{domain} isn't in this Cloudflare account (or the token can't see it)")
     zone = zones[0]["id"]
     done = []
-    for record in wanted(settings, domain, server_ip):
+    for record in wanted(settings, domain, server_ip, primary=primary):
         if record.kind == "A" and not server_ip:
             continue
         existing = _cloudflare(

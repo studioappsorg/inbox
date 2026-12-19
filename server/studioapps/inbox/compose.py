@@ -61,16 +61,34 @@ class Draft(BaseModel):
     forward_of: str | None = Field(default=None, max_length=100)
     draft_id: str | None = Field(default=None, max_length=100)
     """The draft this replaces, removed once the new one is saved or sent."""
+    from_address: EmailStr | None = None
+    """Which of the mailbox's addresses it's From (its own, or an alias on any of the
+    business's domains). Empty: the mailbox's own address."""
 
 
-def identity(b: Box, name: str) -> str:
-    """The sending identity for the mailbox's address, made the first time."""
+def sender(b: Box, draft: Draft) -> str:
+    """The From address: the one chosen, when it's one of the mailbox's, or its own."""
+    if not draft.from_address:
+        return b.address
+    wanted = str(draft.from_address).lower()
+    for address in (b.address, *b.aliases):
+        if address.lower() == wanted:
+            return address
+    raise ProblemError(
+        422, "not-your-address", "You can't send from that address",
+        f"{draft.from_address} isn't one of this mailbox's addresses.",
+    )  # fmt: skip
+
+
+def identity(b: Box, name: str, address: str = "") -> str:
+    """The sending identity for one of the mailbox's addresses, made the first time."""
+    address = address or b.address
     found = b.jmap.one("Identity/get", {"accountId": b.account})["list"]
     for item in found:
-        if str(item.get("email", "")).lower() == b.address.lower():
+        if str(item.get("email", "")).lower() == address.lower():
             return str(item["id"])
     answer = b.jmap.one(
-        "Identity/set", {"accountId": b.account, "create": {"i": {"name": name, "email": b.address}}}
+        "Identity/set", {"accountId": b.account, "create": {"i": {"name": name, "email": address}}}
     )
     return str(set_result(answer, "i")["id"])
 
@@ -184,7 +202,7 @@ def _email(b: Box, draft: Draft, sender_name: str, drafts_id: str) -> dict[str, 
     email: dict[str, Any] = {
         "mailboxIds": {drafts_id: True},
         "keywords": {"$draft": True, "$seen": True},
-        "from": [{"name": sender_name or None, "email": b.address}],
+        "from": [{"name": sender_name or None, "email": sender(b, draft)}],
         "to": _addresses(draft.to),
         "cc": _addresses(draft.cc),
         "bcc": _addresses(draft.bcc),
@@ -248,7 +266,7 @@ def send(b: Box, draft: Draft, sender_name: str) -> dict[str, Any]:
         raise ProblemError(422, "no-recipients", "Who is it to?", "Add at least one address.")
     drafts_id = folder_by_role(b, "drafts")
     sent_id = folder_by_role(b, "sent")
-    identity_id = identity(b, sender_name)
+    identity_id = identity(b, sender_name, sender(b, draft))
     create: dict[str, Any] = {
         "accountId": b.account,
         "create": {"m": _email(b, draft, sender_name, drafts_id)},

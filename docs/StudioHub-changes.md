@@ -70,6 +70,17 @@ and shows it locked ("set in StudioHub"). The hub sends sending's secrets only t
 Until then, owners can enter the SMTP details in Inbox's own Settings > Sending (every app must
 also run standalone, so this stays available).
 
+## 4. Send Inbox the business's email domain
+
+Inbox's primary domain under StudioHub is the hub's (Domains-Design.md §4), and every Studio app
+uses only that one. Add a **Domain** field to the hub's Business settings (`profile.domain` in
+studioapps-common's `Profile` section) and include it in what the hub sends
+(`PUT /_studio/accounts/{a}/settings`). Inbox then makes it the primary and locks it.
+
+Until the field exists, Inbox uses the domain of `sending.from_email`, when there is one.
+
+Other domains are Inbox's own, added in its Settings › Domains; the hub needn't know about them.
+
 ## Also
 
 - Add Inbox to `studio-checks` (`addresses.json`): `getstudioapps.com/inbox`,

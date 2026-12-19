@@ -43,8 +43,13 @@ def get_mailbox(mailbox_id: str, request: Request, conn: Db, _: OwnerPrincipal) 
     return mailboxes.public(conn, row, mailboxes.usage(request.app.state.mail, conn))
 
 
+Domain = Annotated[str, Field(max_length=253)]
+
+
 class SharedCreate(Strict):
     address: Local
+    domain: Domain = ""
+    """One of the business's domains (id or name). Empty: the primary."""
     name: Annotated[str, Field(max_length=200)] = ""
     members: list[str] = Field(default_factory=list, max_length=500)
 
@@ -52,7 +57,12 @@ class SharedCreate(Strict):
 @router.post("", status_code=201, summary="Add a shared mailbox (info@, accounts@)")
 def create_shared(body: SharedCreate, request: Request, conn: Db, _: OwnerPrincipal) -> dict[str, Any]:
     mailbox_id = mailboxes.create_shared(
-        request.app.state.mail, conn, body.address, body.name or body.address, body.members
+        request.app.state.mail,
+        conn,
+        body.address,
+        body.name or body.address,
+        body.members,
+        body.domain or None,
     )
     return mailboxes.public(conn, mailboxes.get(conn, mailbox_id))
 
@@ -60,6 +70,8 @@ def create_shared(body: SharedCreate, request: Request, conn: Db, _: OwnerPrinci
 class MailboxUpdate(Strict):
     address: Local | None = None
     """A new address (before the @). The old one keeps working as an alias."""
+    domain: Domain | None = None
+    """With `address`: a new domain for it too (id or name)."""
     name: Annotated[str, Field(max_length=200)] | None = None
     quota_gb: Annotated[float, Field(ge=0.5, le=1000)] | None = None
     members: list[str] | None = Field(default=None, max_length=500)
@@ -72,7 +84,7 @@ def update_mailbox(
     server = request.app.state.mail
     mailboxes.get(conn, mailbox_id)
     if body.address is not None:
-        mailboxes.rename(server, conn, mailbox_id, body.address)
+        mailboxes.rename(server, conn, mailbox_id, body.address, body.domain or None)
     if body.name is not None:
         mailboxes.set_name(conn, server, mailbox_id, body.name)
     if body.quota_gb is not None:
@@ -83,22 +95,27 @@ def update_mailbox(
 
 
 class AliasIn(Strict):
-    address: Local
+    address: Annotated[str, Field(min_length=1, max_length=318)]
+    """`sales`, or a whole address on one of the business's domains (sales@other.com)."""
+    domain: Domain = ""
+    """For an address without @: its domain (id or name). Empty: the primary."""
 
 
 @router.post("/{mailbox_id}/aliases", summary="Another address that arrives here")
 def add_alias(
     mailbox_id: str, body: AliasIn, request: Request, conn: Db, _: OwnerPrincipal
 ) -> dict[str, Any]:
-    mailboxes.add_alias(request.app.state.mail, conn, mailbox_id, body.address)
+    mailboxes.add_alias(request.app.state.mail, conn, mailbox_id, body.address, body.domain or None)
     return mailboxes.public(conn, mailboxes.get(conn, mailbox_id))
 
 
-@router.delete("/{mailbox_id}/aliases/{local}", summary="Stop an alias")
+@router.delete(
+    "/{mailbox_id}/aliases/{address}", summary="Stop an alias (sales@other.com, or sales on the primary)"
+)
 def remove_alias(
-    mailbox_id: str, local: str, request: Request, conn: Db, _: OwnerPrincipal
+    mailbox_id: str, address: str, request: Request, conn: Db, _: OwnerPrincipal
 ) -> dict[str, Any]:
-    mailboxes.remove_alias(request.app.state.mail, conn, mailbox_id, local.partition("@")[0])
+    mailboxes.remove_alias(request.app.state.mail, conn, mailbox_id, address)
     return mailboxes.public(conn, mailboxes.get(conn, mailbox_id))
 
 

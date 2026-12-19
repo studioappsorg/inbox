@@ -43,6 +43,8 @@ class Box:
     address: str
     name: str
     shared: bool
+    aliases: tuple[str, ...] = ()
+    """Its other addresses, on any of the business's domains: it can send From these too."""
 
 
 def boxes(server: MailServer, conn: sqlite3.Connection, user_id: str) -> list[Box]:
@@ -52,7 +54,15 @@ def boxes(server: MailServer, conn: sqlite3.Connection, user_id: str) -> list[Bo
         raise ProblemError(404, "no-mailbox", "You don't have a mailbox yet", "Ask an owner to make you one.")
     jmap = mailboxes.login(server, conn, own)
     found = [
-        Box(own["id"], jmap, jmap.account_id, mailboxes.address_of(conn, own), own["display_name"], False)
+        Box(
+            own["id"],
+            jmap,
+            jmap.account_id,
+            mailboxes.address_of(conn, own),
+            own["display_name"],
+            False,
+            mailboxes.send_from(conn, own),
+        )
     ]
     shared = conn.execute(
         "SELECT m.* FROM shared_members s JOIN mailboxes m ON m.id = s.mailbox_id"
@@ -71,7 +81,8 @@ def boxes(server: MailServer, conn: sqlite3.Connection, user_id: str) -> list[Bo
             address = mailboxes.address_of(conn, row)
             account = by_address.get(address.lower())
             if account:
-                found.append(Box(row["id"], jmap, account, address, row["display_name"], True))
+                aliases = mailboxes.send_from(conn, row)
+                found.append(Box(row["id"], jmap, account, address, row["display_name"], True, aliases))
     return found
 
 

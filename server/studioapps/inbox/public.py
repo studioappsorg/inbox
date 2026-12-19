@@ -70,8 +70,11 @@ def _domain(request: Request) -> str:
     if settings.hub:  # one domain per account: the account's, from the address asked about
         given = request.query_params.get("emailaddress", "")
         return given.partition("@")[2].lower() or settings.mail_hostname.partition(".")[2]
+    given = request.query_params.get("emailaddress", "").partition("@")[2].lower()
     conn = connect(settings.database_path)
     try:
+        if given and conn.execute("SELECT 1 FROM domains WHERE name = ?", (given,)).fetchone():
+            return given  # one of the other domains (docs/Domains-Design.md)
         return (
             stored.get_group(conn, "mail", stored.MailDomain).domain
             or settings.mail_hostname.partition(".")[2]

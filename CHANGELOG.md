@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.24.0 (19 Dec 2026)
+
+**More than one domain** (design: docs/Domains-Design.md).
+
+- **Settings › Domains**: add other domains beside the primary one. Every domain's mail comes in
+  through the same mail server, `mail.<primary domain>`; each shows the DNS records it needs
+  (MX and SRV records), checked and, with a Cloudflare token, added by Inbox.
+- **Addresses on any domain**: a person's or shared mailbox's address, and its other addresses,
+  can be on any of the domains, so jane@ on two domains both arrive in Jane's mailbox. The same
+  name can be two different people on two domains. Adding a person or shared mailbox has a
+  domain list beside the address.
+- **Choose the From address** on each message: the mailbox's own address or any of its others.
+  A reply starts From the address the message was sent to.
+- **Catch-all**, per domain: mail to an address nobody has goes to a mailbox you choose (off,
+  returned to the sender, by default).
+- **The primary domain** is where new people get their address. On its own, Inbox can make
+  another domain the primary. **Under StudioHub it's the hub's**, from its Business settings
+  (`profile.domain`, or the domain of the sending From address), and locked in Inbox; every
+  other Studio app uses only that one.
+- A domain can be removed once no address uses it. The first owner gets `postmaster@` and
+  `abuse@` on every domain, as mail servers are expected to have.
+- Passwords: people can make a vault with an address on any of the domains.
+- Upgrading moves an install's domain into the new list as its primary (migration 005).
+
 ## 0.23.0 (19 Dec 2026)
 
 Passwords: when someone goes.
