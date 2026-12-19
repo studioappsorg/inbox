@@ -142,6 +142,8 @@ export interface MyBox {
   id: string; address: string; name: string; shared: boolean; folders: Folder[]; labels: Label[];
   /** Every address it can send From: its own first, then its aliases on any domain. */
   addresses: string[];
+  /** The name people see on mail from each address (changed in My settings → Names). */
+  sender_names?: Record<string, string>;
 }
 
 /** A domain the business receives mail for (docs/Domains-Design.md). */

@@ -81,11 +81,14 @@ def sender(b: Box, draft: Draft) -> str:
 
 
 def identity(b: Box, name: str, address: str = "") -> str:
-    """The sending identity for one of the mailbox's addresses, made the first time."""
+    """The sending identity for one of the mailbox's addresses, made the first time and given the
+    name it's sent with now (it can be changed in My settings)."""
     address = address or b.address
     found = b.jmap.one("Identity/get", {"accountId": b.account})["list"]
     for item in found:
         if str(item.get("email", "")).lower() == address.lower():
+            if name and item.get("name") != name:  # the name was changed since: keep the server's in step
+                b.jmap.one("Identity/set", {"accountId": b.account, "update": {item["id"]: {"name": name}}})
             return str(item["id"])
     answer = b.jmap.one(
         "Identity/set", {"accountId": b.account, "create": {"i": {"name": name, "email": address}}}

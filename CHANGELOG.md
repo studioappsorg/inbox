@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.26.0 (20 Dec 2026)
+
+**A name for each address.** Someone with addresses on more than one domain can show a different
+name on each, such as their own on one and a business name on another.
+
+- **My settings → Names** lists every address you can send From, with the name people see. Click
+  one to change it; the window shows how mail will look. **Use …** goes back to the usual name
+  (your own, or a shared mailbox's).
+- Writing: the From list shows each address with its own name, and mail goes out with it. The
+  mail server's sending identity follows, so Sent and phones that use it agree.
+- A shared mailbox's names are changed by an Owner.
+
 ## 0.25.0 (19 Dec 2026)
 
 **Contacts**, on the toolbar under Mail (design: docs/Contacts-Design.md).
