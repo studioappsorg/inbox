@@ -17,7 +17,7 @@ import { navigate } from '../router';
 import { describe, useAction, useLoad } from '../ui';
 import { Screen, rememberPlace } from './Shell';
 import { emailFiles } from './Mail';
-import { ShareWith } from './Calendar';
+import { ShareBox } from '../files/Share';
 
 const ROW = 41;
 
@@ -73,6 +73,7 @@ export function FilesScreen({ path }: { path: string }) {
   const [crumbs, setCrumbs] = useState<FilePage['path']>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [shownFolders, setShownFolders] = useState<Set<string>>(new Set());
+  const [nameOf, setNameOf] = useState<Map<string, string>>(new Map());
   useEffect(() => setSelected(new Set()), [folder]);
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<FileNode[] | null>(null);
@@ -88,7 +89,7 @@ export function FilesScreen({ path }: { path: string }) {
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [clash, setClash] = useState<{ pending: Pending[]; name: string; into: string } | null>(null);
   const [sort, setSort] = useState<'name' | 'size' | 'modified'>('name');
-  const [sharing, setSharing] = useState(false);
+  const [sharing, setSharing] = useState<{ id: string; name: string } | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -147,6 +148,8 @@ export function FilesScreen({ path }: { path: string }) {
   const writable = space?.can_write ?? false;
   const of = `${folder}|${again}|${sort}`;
   const mineHere = space?.kind === 'mine' && folder !== null && !folder.endsWith('.');
+  const mineSpace = space?.kind === 'mine';
+  const sharedWithMe = space?.id === '~shared';
   const ids = [...selected];
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const remove = () =>
@@ -204,7 +207,7 @@ export function FilesScreen({ path }: { path: string }) {
             ))}
           </nav>
           <div class="files__tools">
-          {mineHere && <Button onClick={() => setSharing(true)}>Share…</Button>}
+          {mineHere && folder && <Button onClick={() => setSharing({ id: folder, name: crumbs[crumbs.length - 1]?.name ?? 'this folder' })}>Share…</Button>}
           <form class="files__search" role="search" onSubmit={(e) => { e.preventDefault(); void doSearch(); }}>
             <input type="search" placeholder={`Find by name in ${space?.name ?? "Files"}`} value={search}
                    onInput={(e) => { setSearch(e.currentTarget.value); if (!e.currentTarget.value) setFound(null); }} />
@@ -235,6 +238,7 @@ export function FilesScreen({ path }: { path: string }) {
               const got = await api<FilePage>(`/files/list/${encodeURIComponent(folder)}?position=${offset}&limit=${Math.min(limit, 200)}&sort=${sort}`);
               setCrumbs(got.path);
               setShownFolders(new Set(got.data.filter((n) => n.folder).map((n) => n.id)));
+              setNameOf(new Map(got.data.map((n) => [n.id, n.name])));
               return got;
             }}
             problem={describe}
@@ -269,7 +273,10 @@ export function FilesScreen({ path }: { path: string }) {
                       <td>
                         <button type="button" class="files__name" onClick={() => (n.folder ? navigate(folderHref(n.id)) : setOpened(n))}>
                           <span aria-hidden="true">{icon(n)}</span> {n.name}
+                          {n.shared && <span class="files__mark" title="Shared with people" aria-label="Shared with people">👥</span>}
+                          {n.link && <span class="files__mark" title="Anyone with the link can open it" aria-label="Anyone with the link">🔗</span>}
                         </button>
+                        {n.where && sharedWithMe && <div class="muted small">{n.where}</div>}
                       </td>
                       <td class="files__size">{n.folder ? '' : sizeText(n.size)}</td>
                       <td class="files__when">{when(n.modified)}</td>
@@ -283,9 +290,12 @@ export function FilesScreen({ path }: { path: string }) {
         {selected.size > 0 && (
           <div class="actions files__actions">
             <span class="muted">{selected.size} chosen</span>
+            {mineSpace && selected.size === 1 && (
+              <Button onClick={() => { const id = ids[0]!; setSharing({ id, name: nameOf.get(id) ?? 'this' }); }}>Share…</Button>
+            )}
             {writable && <Button onClick={() => setMoving(ids)}>Move…</Button>}
             <a class="btn" href={filesUrl(`/files/zip?ids=${encodeURIComponent(ids.join(','))}`)} download>Download</a>
-            {selected.size <= 20 && (
+            {selected.size <= 20 && !sharedWithMe && (
               <Button disabled={ids.some((id) => shownFolders.has(id))} title={ids.some((id) => shownFolders.has(id)) ? 'Folders can’t be emailed: download them as a zip' : undefined}
                       onClick={() => emailFiles(ids)}>Email</Button>
             )}
@@ -297,19 +307,16 @@ export function FilesScreen({ path }: { path: string }) {
         {asking && <Notice tone="warning">Delete {selected.size === 1 ? 'this' : `these ${selected.size}`}, and everything in any folders? There's no bin: it's gone for good.</Notice>}
         {dragging && !dropOn && <div class="files__drop" aria-hidden="true">Drop to upload to {crumbs[crumbs.length - 1]?.name ?? space?.name}</div>}
       </div>
-      {sharing && folder && (
-        <Modal title={`Share ${crumbs[crumbs.length - 1]?.name ?? 'this folder'}`} intro="Everything in it, folders too." onClose={() => setSharing(false)}>
-          <div class="ui-modal__body"><ShareWith url={`/files/nodes/${encodeURIComponent(folder)}/sharing`} /></div>
-          <div class="ui-modal__foot"><Button variant="primary" onClick={() => setSharing(false)}>Done</Button></div>
-        </Modal>
-      )}
+      {sharing && <ShareBox id={sharing.id} name={sharing.name} onClose={(changed) => { setSharing(null); if (changed) refresh(); }} />}
       {making && folder && (
         <NameBox title="New folder" label="Name" initial="" onClose={() => setMaking(false)}
                  save={async (name) => { const r = await api<{ id: string }>('/files/folders', 'POST', { parent: folder, name }); refresh(); navigate(folderHref(r.id)); }} />
       )}
       {opened && (
         <FileBox node={opened} writable={writable} onClose={() => setOpened(null)} onChanged={refresh}
-                 onMove={() => { setMoving([opened.id]); setOpened(null); }} />
+                 onMove={() => { setMoving([opened.id]); setOpened(null); }}
+                 onShare={mineSpace && !sharedWithMe ? () => { setSharing({ id: opened.id, name: opened.name }); setOpened(null); } : undefined}
+                 canEmail={!sharedWithMe} />
       )}
       {moving && space && (
         <MoveBox space={space} ids={moving} onClose={(moved) => { setMoving(null); if (moved) { setSelected(new Set()); refresh(); } }} />
@@ -435,7 +442,10 @@ function NameBox({ title, label, initial, save, onClose }: { title: string; labe
 
 const PREVIEW = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/plain', 'text/csv'];
 
-function FileBox({ node, writable, onClose, onChanged, onMove }: { node: FileNode; writable: boolean; onClose: () => void; onChanged: () => void; onMove: () => void }) {
+function FileBox({ node, writable, onClose, onChanged, onMove, onShare, canEmail }: {
+  node: FileNode; writable: boolean; onClose: () => void; onChanged: () => void; onMove: () => void;
+  onShare?: () => void; canEmail: boolean;
+}) {
   const [renaming, setRenaming] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, error, run] = useAction();
@@ -461,7 +471,8 @@ function FileBox({ node, writable, onClose, onChanged, onMove }: { node: FileNod
       </div>
       <div class="ui-modal__foot">
         <a class="btn btn--primary" href={url} download={node.name}>Download</a>
-        <Button onClick={() => emailFiles([node.id])}>Email it</Button>
+        {onShare && <Button onClick={onShare}>Share…</Button>}
+        {canEmail && <Button onClick={() => emailFiles([node.id])}>Email it</Button>}
         {writable && node.can_change && <Button onClick={() => setRenaming(true)}>Rename</Button>}
         {writable && node.can_change && <Button onClick={onMove}>Move…</Button>}
         {writable && node.can_change && (asking

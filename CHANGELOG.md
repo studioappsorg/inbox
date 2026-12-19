@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.18.0 (19 Dec 2026)
+
+Sharing in Files works like Google Drive.
+
+- **Share…** on any file or folder of your own: in the folder's header, in a file's box, or with
+  one thing ticked. Add people by name or email, each as a **Viewer**, or for a folder an
+  **Editor** (who can add, change and delete things in it). Change or remove anyone's access in
+  the list.
+- **General access: Restricted or Anyone with the link.** With the link, anyone can open the file
+  or folder and download it without signing in: a file shows its name, size and a picture's
+  preview; a folder shows what's in it, its folders to open, and **Download all** as a zip. Only
+  what you shared can be reached through the link. Set it back to Restricted and the link stops
+  working. **Copy link** puts it on the clipboard.
+- A single file shared with someone appears in their **Shared with me** (the mail server shares
+  folders, so Inbox looks after single files itself), to view and download.
+- Things you've shared show 👥 (people) and 🔗 (link) in the list. Deleting something turns off
+  its link and its sharing.
+- **The name in the top left**: the envelope now sits to the left of *Inbox*, at the size of the
+  letters.
+- **My settings > Privacy** uses the full width of its panel, and **Turn on encryption** sits on
+  the right.
+
 ## 0.17.0 (19 Dec 2026)
 
 - **My settings > Privacy** reads better. The points under *Only I can read my mail* were

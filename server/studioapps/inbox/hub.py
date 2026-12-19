@@ -67,7 +67,8 @@ MANIFEST: dict[str, Any] = {
     "default_role": "user",
     "port": 8080,
     # A phone's set-up page (the QR code) opens without signing in; its link is random and short-lived.
-    "public_paths": ["/p/"],
+    # /s/: files shared with "anyone with the link" (links.py); the link is random, off when turned off.
+    "public_paths": ["/p/", "/s/"],
     # Sending comes from the hub's Business settings, so mail is set up in one place.
     "uses_settings": ["profile", "sending"],
     "stats": [

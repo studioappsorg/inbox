@@ -3,7 +3,7 @@
  * and Files on the toolbar down the right. */
 
 import { UnlockHost } from '../crypto/unlock';
-import { Brand, PanelButtons, ToolRail, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
+import { PanelButtons, ToolRail, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { HUB, Link, match, navigate, usePath } from '../router';
@@ -37,6 +37,19 @@ export function Shell() {
   return <Screen path={path}><div class="empty"><h2>Not found</h2><p><Link href="/mail">Go to your mail</Link></p></div></Screen>;
 }
 
+/** The app's name, with its envelope to the left at the size of the letters. */
+function InboxBrand() {
+  return (
+    <Link href="/mail" class="brand brand--link inbox-brand" aria-label="Inbox: home">
+      <svg class="inbox-brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+        <path d="m3.5 7 8.5 6.5L20.5 7" />
+      </svg>
+      Inbox
+    </Link>
+  );
+}
+
 export function AppBar() {
   const path = usePath();
   const { session, signOut } = useSession();
@@ -48,7 +61,7 @@ export function AppBar() {
   ];
   return (
     <Toolbar
-      brand={<Brand name="Inbox" accent="✉" href="/mail" />}
+      brand={<InboxBrand />}
       items={items}
       path={path}
       end={

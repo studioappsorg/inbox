@@ -37,7 +37,18 @@ RESERVED = {
     *(f"COM{i}" for i in range(10)),
     *(f"LPT{i}" for i in range(10)),
 }
-PROPERTIES = ["id", "parentId", "@type", "name", "size", "mediaType", "modified", "blobId", "myRights"]
+PROPERTIES = [
+    "id",
+    "parentId",
+    "@type",
+    "name",
+    "size",
+    "mediaType",
+    "modified",
+    "blobId",
+    "myRights",
+    "shareWith",
+]
 MAX_ZIP_BYTES = 1_000_000_000
 
 
@@ -118,6 +129,15 @@ def max_upload(b: Box) -> int:
     return int(core.get("maxSizeUpload") or 50_000_000)
 
 
+def size_text_any(n: int) -> str:
+    """A size as people read it: 820 KB, 3.4 MB."""
+    for unit, step in (("GB", 1024**3), ("MB", 1024**2), ("KB", 1024)):
+        if n >= step:
+            value = n / step
+            return f"{value:.1f} {unit}".replace(".0 ", " ") if value < 10 else f"{round(value)} {unit}"
+    return f"{n} bytes"
+
+
 def size_text(n: int) -> str:
     return f"{n / 1_000_000_000:g} GB" if n >= 1_000_000_000 else f"{n // 1_000_000} MB"
 
@@ -174,6 +194,7 @@ def public(space: str, n: dict[str, Any]) -> dict[str, Any]:
         "type": None if folder else (n.get("mediaType") or "application/octet-stream"),
         "modified": n.get("modified"),
         "can_change": bool(rights.get("mayRename", True)) and bool(rights.get("mayDelete", True)),
+        "shared": bool(n.get("shareWith")),
     }
 
 
@@ -227,7 +248,10 @@ def listing(
     if item:
         children = _all(b, space, {"parentId": item})
     else:
-        children = [n for n in _all(b, space) if not n.get("parentId")]
+        # The top: in someone else's space, what's shared with this person, wherever it sits there.
+        everything = _all(b, space)
+        seen = {n["id"] for n in everything}
+        children = [n for n in everything if not n.get("parentId") or n["parentId"] not in seen]
     children.sort(key=lambda n: _order(n, sort))
     if sort == "modified":
         folders = [n for n in children if n.get("@type") == "Directory"]
@@ -532,10 +556,10 @@ WRITE = {
 
 
 def sharing(b: Box, node_id: str) -> dict[str, str]:
-    """Address → "see" or "change", for the people a folder is shared with."""
+    """Address → "see" or "change", for the people a file or folder is shared with."""
     space, item = split(node_id)
     if not item:
-        raise FilesProblem("Share a folder in it, not the whole space")
+        raise FilesProblem("Share a file or folder in it, not the whole space")
     got = b.jmap.call(
         [
             ("FileNode/get", {"accountId": space, "ids": [item], "properties": ["shareWith"]}, "n"),
@@ -546,20 +570,22 @@ def sharing(b: Box, node_id: str) -> dict[str, str]:
     shared = ((got[0][1].get("list") or [{}])[0] or {}).get("shareWith") or {}
     emails = {p["id"]: str(p.get("email") or "").lower() for p in got[1][1].get("list") or []}
     return {
-        emails[p]: "change" if (rights or {}).get("mayAddChildren") else "see"
+        emails[p]: "change"
+        if (rights or {}).get("mayModifyContent") or (rights or {}).get("mayAddChildren")
+        else "see"
         for p, rights in shared.items()
         if p in emails
     }
 
 
 def share(b: Box, node_id: str, people: dict[str, Literal["see", "change"]]) -> None:
-    """Who else may see the folder (and everything in it), or change it too. Anyone left out no
-    longer sees it. Only its owner shares it."""
+    """Who else may see the file or folder (and everything in a folder), or change it too. Anyone
+    left out no longer sees it. Only its owner shares it."""
     space, item = split(node_id)
     if not item:
-        raise FilesProblem("Share a folder in it, not the whole space")
+        raise FilesProblem("Share a file or folder in it, not the whole space")
     if space != b.account:
-        raise FilesProblem("Only the folder's owner can share it")
+        raise FilesProblem("Only its owner can share it")
     found = b.jmap.one("Principal/get", {"accountId": space}, (*USING, PRINCIPALS))["list"]
     by_address = {str(p.get("email") or "").lower(): p["id"] for p in found}
     share_with: dict[str, Any] = {}
@@ -573,6 +599,26 @@ def share(b: Box, node_id: str, people: dict[str, Literal["see", "change"]]) -> 
 
 
 # ---------------------------------------------------------------------------- with mail
+
+
+def node(b: Box, node_id: str) -> dict[str, Any]:
+    """One file or folder, as the list shows it."""
+    space, item = split(node_id)
+    if not item:
+        raise FilesProblem("That's a whole space, not a file or folder")
+    return public(space, _node(b, space, item))
+
+
+def inside(b: Box, space: str, item: str, root: str) -> bool:
+    """Is `item` the folder `root`, or somewhere inside it?"""
+    current: str | None = item
+    for _ in range(64):
+        if current is None:
+            return False
+        if current == root:
+            return True
+        current = _node(b, space, current, ["id", "parentId"]).get("parentId")
+    return False
 
 
 def save_from_mail(
