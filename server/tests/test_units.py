@@ -154,3 +154,21 @@ def test_relay_from_the_hubs_sending() -> None:
         "tls",
         True,
     )
+
+
+def test_passwords_ports_are_kept_in_inboxs_own_folder_behind_studiohub(tmp_path: Path) -> None:
+    """Behind StudioHub the data folder's top level is the hub's and Inbox can't write there: each
+    account's Vaultwarden ports are kept in <data>/_apps/inbox/ (a write to <data>/ failed, so
+    Passwords answered 500 for every account)."""
+    from studioapps.inbox import passwords
+
+    settings = Settings(data_dir=tmp_path, hub=True)
+    with account("acme"):
+        first = passwords._ports(settings)
+    with account("bakery"):
+        second = passwords._ports(settings)
+    with account("acme"):
+        again = passwords._ports(settings)
+    assert first == again and second.web == first.web + 2
+    assert (settings.install_dir / "passwords-ports.json").is_file()
+    assert not (tmp_path / "passwords-ports.json").exists()

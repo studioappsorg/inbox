@@ -60,7 +60,9 @@ def _ports(settings: Settings) -> Ports:
     """This account's two ports, kept so they stay the same from start to start."""
     if not settings.hub:
         return Ports(FIRST_PORT, FIRST_PORT + 1)
-    book = settings.data_dir / "passwords-ports.json"
+    # Behind StudioHub the data folder's top level is the hub's: Inbox may only write in its own.
+    book = settings.install_dir / "passwords-ports.json"
+    book.parent.mkdir(parents=True, exist_ok=True)
     try:
         known: dict[str, int] = json.loads(book.read_text()) if book.exists() else {}
     except (OSError, ValueError):
