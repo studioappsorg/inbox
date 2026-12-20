@@ -317,6 +317,16 @@ def add_my_address(body: OwnAddressIn, request: Request, conn: Db, person: UserP
     return own_addresses.summary(conn, person.id)
 
 
+@router.put("/addresses/{address}", summary="Change an address I added")
+def change_my_address(
+    address: str, body: OwnAddressIn, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, Any]:
+    own_addresses.change_address(
+        request.app.state.mail, conn, person.id, address, body.address, body.domain or None
+    )
+    return own_addresses.summary(conn, person.id)
+
+
 @router.delete("/addresses/{address}", summary="Remove an address I added")
 def remove_my_address(address: str, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     own_addresses.remove_address(request.app.state.mail, conn, person.id, address)

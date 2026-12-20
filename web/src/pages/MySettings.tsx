@@ -14,6 +14,11 @@ import { DnsTable } from './Settings';
 export function MySettings({ address }: { address: string }) {
   const { session } = useSession();
   const [prefs, reload] = useLoad(() => api<Prefs>('/me/prefs'), []);
+  const [mine] = useLoad(() => api<MyAddresses>('/me/addresses'), []);
+  // Addresses: for people an Owner lets add their own (or who still have some they added).
+  const ownAddresses =
+    mine.state === 'ready' &&
+    (mine.data.limits.addresses > 0 || mine.data.limits.domains > 0 || mine.data.added.length > 0 || mine.data.domains.length > 0);
   if (!session.mailbox) {
     return <EmptyState title="No mailbox yet"><p>Once your mailbox is made, its settings are here.</p></EmptyState>;
   }
@@ -21,10 +26,10 @@ export function MySettings({ address }: { address: string }) {
     <>
       <PageHeader title="My settings" intro={session.mailbox.address} />
       {prefs.state === 'error' && <Notice tone="error">{prefs.error}</Notice>}
-      {prefs.state === 'ready' && (
+      {prefs.state === 'ready' && mine.state !== 'loading' && (
         <Tabs label="My settings" address={address} tabs={[
           ['/me/signature', 'Signature', () => <Signature prefs={prefs.data} onSaved={reload} />],
-          ['/me/addresses', 'Addresses', () => <OwnAddresses />],
+          ...(ownAddresses ? [['/me/addresses', 'Addresses', () => <OwnAddresses />] as Parameters<typeof Tabs>[0]['tabs'][number]] : []),
           ['/me/names', 'Names', () => <SenderNames />],
           ['/me/away', 'Out of office', () => <Away prefs={prefs.data} onSaved={reload} />],
           ['/me/rules', 'Rules', () => <Rules prefs={prefs.data} onSaved={reload} />],
@@ -82,6 +87,7 @@ function Signature({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
 function OwnAddresses() {
   const [mine, reload] = useLoad(() => api<MyAddresses>('/me/addresses'), []);
   const [adding, setAdding] = useState<'address' | 'domain' | null>(null);
+  const [changing, setChanging] = useState<string | null>(null);
   const [dnsFor, setDnsFor] = useState<Domain | null>(null);
   const [busy, error, run] = useAction();
   if (mine.state === 'error') return <Notice tone="error">{mine.error}</Notice>;
@@ -99,7 +105,10 @@ function OwnAddresses() {
             {m.other_addresses.map((a) => <tr key={a}><td>{a}</td><td class="muted small">Also arrives here</td><td /></tr>)}
             {m.added.map((a) => (
               <tr key={a}><td>{a}</td><td class="muted small">Added by you</td>
-                <td class="table__actions"><Button busy={busy} onClick={() => void remove(`/me/addresses/${encodeURIComponent(a)}`)}>Remove</Button></td></tr>
+                <td class="table__actions">
+                  <Button onClick={() => setChanging(a)}>Change</Button>
+                  <Button busy={busy} onClick={() => void remove(`/me/addresses/${encodeURIComponent(a)}`)}>Remove</Button>
+                </td></tr>
             ))}
           </tbody>
         </table>
@@ -132,6 +141,7 @@ function OwnAddresses() {
       )}
       {error && <Notice tone="error">{error}</Notice>}
       {adding === 'address' && <AddOwnAddress mine={m} onClose={(done) => { setAdding(null); if (done) reload(); }} />}
+      {changing && <AddOwnAddress mine={m} old={changing} onClose={(done) => { setChanging(null); if (done) reload(); }} />}
       {adding === 'domain' && <AddOwnDomain onClose={(added) => { setAdding(null); if (added) { reload(); setDnsFor(added); } }} />}
       {dnsFor && (
         <Modal title={`DNS for ${dnsFor.name}`} intro="Add these where the domain's DNS is looked after." onClose={() => setDnsFor(null)}>
@@ -142,15 +152,22 @@ function OwnAddresses() {
   );
 }
 
-function AddOwnAddress({ mine, onClose }: { mine: MyAddresses; onClose: (done: boolean) => void }) {
+/** Add an address, or change `old` (one the person added) to another. */
+function AddOwnAddress({ mine, old, onClose }: { mine: MyAddresses; old?: string; onClose: (done: boolean) => void }) {
   const choices = [...mine.business_domains, ...mine.domains.map((d) => d.name)];
-  const [local, setLocal] = useState('');
-  const [domain, setDomain] = useState(choices[0] ?? '');
+  const [oldLocal, oldDomain] = old ? old.split('@') : ['', ''];
+  const [local, setLocal] = useState(oldLocal);
+  const [domain, setDomain] = useState(old && choices.includes(oldDomain) ? oldDomain : (choices[0] ?? ''));
   const [busy, error, run] = useAction();
+  const verb = old ? 'Change to' : 'Add';
   return (
-    <Modal title="Add an address" intro="It arrives in your mailbox, and you can send from it." onClose={() => onClose(false)}>
+    <Modal title={old ? `Change ${old}` : 'Add an address'}
+           intro={old ? 'Mail to the old address stops arriving once it\'s changed.' : 'It arrives in your mailbox, and you can send from it.'}
+           onClose={() => onClose(false)}>
       <form class="ui-modal__form" onSubmit={(e) => { e.preventDefault(); void run(async () => {
-        await api('/me/addresses', 'POST', { address: local, domain }); onClose(true);
+        if (old) await api(`/me/addresses/${encodeURIComponent(old)}`, 'PUT', { address: local, domain });
+        else await api('/me/addresses', 'POST', { address: local, domain });
+        onClose(true);
       }); }}>
         <div class="ui-modal__body">
           {error && <Notice tone="error">{error}</Notice>}
@@ -160,7 +177,7 @@ function AddOwnAddress({ mine, onClose }: { mine: MyAddresses; onClose: (done: b
             <Select label="Domain" value={domain} onValue={setDomain} options={choices.map((c) => [c, `@${c}`] as [string, string])} />
           </div>
         </div>
-        <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy}>Add {local ? `${local}@${domain}` : 'it'}</Button></div>
+        <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy} disabled={!!old && `${local}@${domain}` === old}>{verb} {local ? `${local}@${domain}` : 'it'}</Button></div>
       </form>
     </Modal>
   );

@@ -37,7 +37,9 @@ const TO_WRITE = 'ib_write_to';
 export function emailTo(box: string, to: string): void {
   try { sessionStorage.setItem(TO_WRITE, JSON.stringify({ box, to })); } catch { /* private mode */ }
   navigate(`/mail/${encodeURIComponent(box)}`);
+  writeListeners.forEach((l) => l()); // the mail screen may be open already, under Contacts
 }
+const writeListeners = new Set<() => void>();
 
 function takeWriteTo(): { box: string; to: string } | null {
   try {
@@ -114,13 +116,19 @@ export function MailScreen({ box }: { box: string | null }) {
   const all = boxes.state === 'ready' ? boxes.data.data : [];
   const current = all.find((b) => b.id === box) ?? all[0] ?? null;
   // Email it, from Files: the files wait here until the mail screen is ready to write.
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    const l = () => setAsked((n) => n + 1);
+    writeListeners.add(l);
+    return () => { writeListeners.delete(l); };
+  }, []);
   useEffect(() => {
     if (!current) return;
     const waiting = takeFilesToSend();
     if (waiting.length) setComposing({ box: current.id, files: waiting });
     const writeTo = takeWriteTo();
     if (writeTo) setComposing({ box: all.some((b) => b.id === writeTo.box) ? writeTo.box : current.id, to: writeTo.to });
-  }, [current?.id]);
+  }, [current?.id, asked]);
   const params = new URLSearchParams(location.search);
   const folderParam = params.get('folder');
   const label = current?.labels.find((l) => l.id === params.get('label')) ?? null;

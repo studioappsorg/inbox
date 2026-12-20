@@ -119,6 +119,21 @@ def remove_address(server: MailServer, conn: sqlite3.Connection, user_id: str, a
     mailboxes.remove_alias(server, conn, box["id"], address)
 
 
+def change_address(
+    server: MailServer, conn: sqlite3.Connection, user_id: str, old: str, address: str, domain: str | None
+) -> str:
+    """Swap an address the person added for another. If the new one can't be had, the old one stays."""
+    box = _box(conn, user_id)
+    local, _at, given = old.strip().lower().partition("@")
+    old_domain = domains.resolve(conn, given or None)
+    remove_address(server, conn, user_id, old)
+    try:
+        return add_address(server, conn, user_id, address, domain)
+    except Exception:
+        mailboxes.add_alias(server, conn, box["id"], local, old_domain, added_by=user_id)
+        raise
+
+
 def set_limits(conn: sqlite3.Connection, mailbox_id: str, *, own_domains: int, own_addresses: int) -> None:
     """Call inside a transaction."""
     conn.execute(
