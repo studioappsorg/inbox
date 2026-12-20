@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.1 (20 Dec 2026)
+
+- **Passwords works behind StudioHub.** Opening Passwords answered "Something went wrong" (500)
+  for every account: Inbox kept each account's Vaultwarden ports in the hub's own top-level data
+  folder, where it isn't allowed to write. They're kept in Inbox's own folder (`_apps/inbox/`).
+
 ## 0.26.0 (20 Dec 2026)
 
 **A name for each address.** Someone with addresses on more than one domain can show a different
