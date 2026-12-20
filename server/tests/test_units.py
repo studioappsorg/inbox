@@ -172,3 +172,32 @@ def test_passwords_ports_are_kept_in_inboxs_own_folder_behind_studiohub(tmp_path
     assert first == again and second.web == first.web + 2
     assert (settings.install_dir / "passwords-ports.json").is_file()
     assert not (tmp_path / "passwords-ports.json").exists()
+
+
+def test_notices_are_in_the_business_look(conn: sqlite3.Connection) -> None:
+    from studioapps.settings import SettingsStore
+
+    from studioapps.inbox import emaillook
+    from studioapps.inbox.repositories import settings as stored
+
+    with transaction(conn):
+        stored.put_group(conn, "business", stored.Business(name="Northbeam"))
+    plain = emaillook.page(emaillook.look(conn), "Your mailbox is 80% full.")
+    assert f"border-top:4px solid {emaillook.DEFAULT_ACCENT}" in plain and ">Northbeam</p>" in plain
+
+    store = SettingsStore(conn)
+    store.create()
+    with transaction(conn):
+        store.apply_from_hub(
+            {
+                "branding": {"accent": "#c2410c", "logo_light": "https://hub.example.com/b/logo.png",
+                             "email_footer": "Thanks."},
+                "profile": {"business_name": "Northbeam Studio", "address": {"line1": "12 Hay St", "city": "Perth"}},
+            },
+            version=3,
+        )  # fmt: skip
+    page = emaillook.page(emaillook.look(conn), "Your mailbox is 80% full.\n\nEmpty <Deleted>.")
+    assert "border-top:4px solid #c2410c" in page
+    assert 'src="https://hub.example.com/b/logo.png"' in page
+    assert "Thanks.<br>Northbeam Studio<br>12 Hay St<br>Perth" in page
+    assert "Empty &lt;Deleted&gt;." in page

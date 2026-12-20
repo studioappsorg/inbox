@@ -506,6 +506,13 @@ def test_mailbox_fullness_warnings(owner: Browser, settings, server: MailServer,
         subjects = [m["subject"] for m in owner.get(f"/mail/{box}/messages").json()["data"]]
         time.sleep(0.5)
     assert any(s.startswith("Your mailbox is") and s.endswith("% full") for s in subjects), subjects
+    notice = next(
+        m
+        for m in owner.get(f"/mail/{box}/messages").json()["data"]
+        if m["subject"].startswith("Your mailbox is")
+    )
+    shown = owner.get(f"/mail/{box}/messages/{notice['id']}").json()
+    assert "border-top:4px solid" in (shown.get("html") or ""), shown.keys()  # in the business's look
 
 
 def test_backup_stops_the_mail_server_briefly(mail_server: MailServer, tmp_path: Path) -> None:

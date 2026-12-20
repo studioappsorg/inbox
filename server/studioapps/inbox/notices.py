@@ -2,7 +2,8 @@
 
 Inbox's own notices (a mailbox nearly full, a mailbox about to be deleted, an export ready)
 don't need sending: Inbox places them in the mailbox directly (JMAP Email/import), from
-postmaster@ the business's domain. So they arrive even before sending is set up.
+postmaster@ the business's domain. So they arrive even before sending is set up. They're in
+the business's look, like the rest of Studio Apps' email (emaillook.py), with the plain text kept.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import sqlite3
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
-from . import mailboxes
+from . import emaillook, mailboxes
 from .repositories import settings as stored
 from .server import MailServer, NotReady
 from .stalwart.client import JmapError, MailServerDown
@@ -31,6 +32,7 @@ def deliver(server: MailServer, conn: sqlite3.Connection, row: sqlite3.Row, subj
     message["Message-ID"] = make_msgid(domain=mail.domain or "localhost")
     message["Auto-Submitted"] = "auto-generated"
     message.set_content(text)
+    message.add_alternative(emaillook.page(emaillook.look(conn), text), subtype="html")
     try:
         jmap = mailboxes.login(server, conn, row)
         account = jmap.account_id
