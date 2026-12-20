@@ -1,26 +1,39 @@
 """Passwords (passwords.py): Vaultwarden behind Inbox, spoken to as the Bitwarden apps do.
 
 Needs a Vaultwarden to run: INBOX_TEST_VAULTWARDEN_BIN (and INBOX_TEST_VAULTWARDEN_WEB, its web
-vault). The test makes a vault the way the apps do (the key made from the master password here,
-on "the device"), saves a login in it, and checks that the server only ever held it encrypted.
+vault). A vault is made by signing in with Inbox (passwords_sso.py) and choosing a master password,
+as the web vault does (the key made from it here, on "the device"); a login is saved in it, and the
+server only ever held it encrypted. A vault made the old way, by email sign-up, is linked to its
+person the first time they sign in with Inbox, and opens with the same master password.
 """
 
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import hmac
 import os
 import re
+import secrets
+import socket
+import threading
 import time
 import uuid
+from collections.abc import Iterator
 from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
+import uvicorn
 from cryptography.hazmat.primitives import hashes, padding, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDFExpand
+from fastapi import FastAPI
+
+from studioapps.inbox import passwords, passwords_sso
+from studioapps.inbox.api import passwords_sso as sso_api
 
 from .conftest import Browser, my_box
 
@@ -72,7 +85,8 @@ class Device:
         self.user_key = os.urandom(64)
         self.enc, self.mac = self.user_key[:32], self.user_key[32:]
 
-    def registration(self, token: str) -> dict[str, Any]:
+    def keys(self) -> tuple[str, dict[str, str]]:
+        """The user key sealed with the master key, and the key pair: made on the device."""
         enc, mac = stretch(self.key)
         private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         public_der = private.public_key().public_bytes(
@@ -81,25 +95,117 @@ class Device:
         private_der = private.private_bytes(
             serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
         )
-        return {
-            "email": self.email,
-            "emailVerificationToken": token,
-            "masterPasswordHash": self.hash,
-            "masterPasswordHint": None,
-            "userSymmetricKey": enc_string(self.user_key, enc, mac),
-            "userAsymmetricKeys": {
-                "publicKey": base64.b64encode(public_der).decode(),
-                "encryptedPrivateKey": enc_string(private_der, self.enc, self.mac),
-            },
-            "kdf": 0,
-            "kdfIterations": ITERATIONS,
+        return enc_string(self.user_key, enc, mac), {
+            "publicKey": base64.b64encode(public_der).decode(),
+            "encryptedPrivateKey": enc_string(private_der, self.enc, self.mac),
         }
+
+    def registration(self, token: str) -> dict[str, Any]:
+        sealed, pair = self.keys()
+        return {
+            "email": self.email, "emailVerificationToken": token, "masterPasswordHash": self.hash,
+            "masterPasswordHint": None, "userSymmetricKey": sealed, "userAsymmetricKeys": pair,
+            "kdf": 0, "kdfIterations": ITERATIONS,
+        }  # fmt: skip
+
+    def set_password(self) -> dict[str, Any]:
+        """What the web vault sends when a person signed in with Inbox chooses their master password."""
+        sealed, pair = self.keys()
+        return {
+            "masterPasswordHash": self.hash, "masterPasswordHint": None, "key": sealed, "keys": pair,
+            "kdf": 0, "kdfIterations": ITERATIONS, "orgIdentifier": passwords_sso.IDENTIFIER,
+        }  # fmt: skip
 
     def seal(self, text: str) -> str:
         return enc_string(text.encode(), self.enc, self.mac)
 
 
-# ---------------------------------------------------------------------------- the test
+# ---------------------------------------------------------------------------- Inbox, listening
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.fixture
+def settings(settings: Any) -> Iterator[Any]:
+    """Inbox listening on a real port, as in the container: the vault calls it to sign people in."""
+    live = dataclasses.replace(settings, port=_free_port())
+    app = FastAPI()
+    app.state.settings = live
+    app.include_router(sso_api.internal)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=live.port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    yield live
+    server.should_exit = True
+    thread.join(timeout=5)
+    passwords.VAULTS.stop(live)
+
+
+# ---------------------------------------------------------------------------- the device's half, signing in
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def sign_in_with_inbox(client: Any) -> dict[str, Any]:
+    """As the web vault does: Vaultwarden's authorize, Inbox's (with the Inbox session), back to the
+    vault, then the vault's token for the code. Returns the vault's answer."""
+    verifier = secrets.token_urlsafe(48)
+    state = secrets.token_urlsafe(16)
+    connector = "https://inbox.example.test/passwords/sso-connector.html"
+    step = client.get(
+        "/passwords/identity/connect/authorize",
+        params={
+            "client_id": "web", "redirect_uri": connector, "response_type": "code",
+            "scope": "api offline_access", "state": state, "response_mode": "query",
+            "domain_hint": passwords_sso.IDENTIFIER,
+            "code_challenge": _b64(hashlib.sha256(verifier.encode()).digest()), "code_challenge_method": "S256",
+        },
+        follow_redirects=False,
+    )  # fmt: skip
+    assert step.status_code in (302, 303, 307), step.text
+    to_inbox = urlparse(step.headers["location"])
+    assert to_inbox.path == "/api/v1/passwords/sso/authorize", to_inbox
+    step = client.get(f"{to_inbox.path}?{to_inbox.query}", follow_redirects=False)
+    assert step.status_code == 302, step.text
+    to_vault = urlparse(step.headers["location"])
+    assert to_vault.path == "/passwords/identity/connect/oidc-signin", step.headers["location"]
+    step = client.get(f"{to_vault.path}?{to_vault.query}", follow_redirects=False)
+    assert step.status_code in (302, 303, 307), step.text
+    back = urlparse(step.headers["location"])
+    found = parse_qs(back.query)
+    assert f"https://{back.netloc}{back.path}" == connector and found["state"] == [state]
+    answer = client.post(
+        "/passwords/identity/connect/token",
+        data={
+            "grant_type": "authorization_code", "code": found["code"][0], "code_verifier": verifier,
+            "redirect_uri": connector, "scope": "api offline_access", "client_id": "web",
+            "deviceType": "9", "deviceIdentifier": str(uuid.uuid4()), "deviceName": "chrome",
+        },
+    )  # fmt: skip
+    assert answer.status_code == 200, answer.text
+    return dict(answer.json())
+
+
+def sign_in_as_an_app(client: Any, address: str, device: Device) -> Any:
+    return client.post(
+        "/passwords/identity/connect/token",
+        data={
+            "grant_type": "password", "username": address, "password": device.hash,
+            "scope": "api offline_access", "client_id": "cli", "deviceType": "8",
+            "deviceIdentifier": str(uuid.uuid4()), "deviceName": "test",
+        },
+    )  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- the tests
 
 
 def _mail_text(owner: Browser, box: str, subject_part: str, timeout: float = 30) -> str:
@@ -114,8 +220,7 @@ def _mail_text(owner: Browser, box: str, subject_part: str, timeout: float = 30)
     raise AssertionError(f"No mail about {subject_part!r}")
 
 
-def test_a_vault_made_and_used_as_the_apps_do(owner: Browser, settings: Any) -> None:
-    box = my_box(owner)
+def test_a_vault_made_by_signing_in_with_inbox(owner: Browser, settings: Any) -> None:
     address = owner.get("/mail").json()["data"][0]["address"]
     client = owner.client
     # Off until the owner turns it on.
@@ -129,45 +234,29 @@ def test_a_vault_made_and_used_as_the_apps_do(owner: Browser, settings: Any) -> 
                  "/passwords/Admin/users/overview", "/passwords/admin/users/overview"):  # fmt: skip
         assert client.get(path).status_code == 404, path
 
-    # Signing up: only an address here, confirmed by the email only its mailbox gets.
-    outside = client.post(
-        "/passwords/identity/accounts/register/send-verification-email",
-        json={"email": "someone@elsewhere.test", "name": "Someone", "receiveMarketingEmails": False},
-    )
-    assert outside.status_code >= 400
-    sent = client.post(
+    # No Create account: a vault is made only by signing in with Inbox.
+    refused = client.post(
         "/passwords/identity/accounts/register/send-verification-email",
         json={"email": address, "name": "Olive", "receiveMarketingEmails": False},
     )
-    assert sent.status_code in (200, 204), sent.text
-    text = _mail_text(owner, box, "verify")
-    token = re.search(r"token=([A-Za-z0-9._%-]+)", text)
-    assert token, text[:500]
-    from urllib.parse import unquote
+    assert refused.status_code >= 400
 
+    # Signed in with Inbox (no second account), then the master password chosen on the device.
+    first = sign_in_with_inbox(client)
+    assert not first.get("Key"), first  # a new vault: no keys yet
+    bearer = {"Authorization": f"Bearer {first['access_token']}"}
     device = Device(address, "correct horse battery staple vault")
-    made = client.post(
-        "/passwords/identity/accounts/register/finish", json=device.registration(unquote(token.group(1)))
-    )
-    assert made.status_code in (200, 204), made.text
+    chosen = client.post("/passwords/api/accounts/set-password", json=device.set_password(), headers=bearer)
+    assert chosen.status_code == 200, chosen.text
 
-    # Signing in, as an app.
-    signed = client.post(
-        "/passwords/identity/connect/token",
-        data={
-            "grant_type": "password",
-            "username": address,
-            "password": device.hash,
-            "scope": "api offline_access",
-            "client_id": "cli",
-            "deviceType": "8",
-            "deviceIdentifier": str(uuid.uuid4()),
-            "deviceName": "test",
-        },
-    )
+    # Signing in with Inbox again opens the same vault; so do the apps, with the master password.
+    again = sign_in_with_inbox(client)
+    assert again.get("Key"), again
+    signed = sign_in_as_an_app(client, address, device)
     assert signed.status_code == 200, signed.text
     bearer = {"Authorization": f"Bearer {signed.json()['access_token']}"}
     me = client.get("/passwords/api/accounts/profile", headers=bearer).json()
+    assert me["email"] == address
     login = {
         "type": 1,
         "encryptedFor": me["id"],
@@ -177,8 +266,7 @@ def test_a_vault_made_and_used_as_the_apps_do(owner: Browser, settings: Any) -> 
     }
     saved = client.post("/passwords/api/ciphers", json=login, headers=bearer)
     assert saved.status_code == 200, saved.text
-    synced = client.get("/passwords/api/sync", headers=bearer).json()
-    assert len(synced["ciphers"]) == 1
+    assert len(client.get("/passwords/api/sync", headers=bearer).json()["ciphers"]) == 1
 
     # The web vault, and the apps' live notifications, come through Inbox's address too.
     page = client.get("/passwords/")
@@ -189,21 +277,14 @@ def test_a_vault_made_and_used_as_the_apps_do(owner: Browser, settings: Any) -> 
         answer = ws.receive()
         assert (answer.get("text") or answer.get("bytes", b"").decode()).startswith("{")
 
-    # Taken off Passwords: their vault is off at once (signed out, and can't sign in); back on again.
-    def sign_in() -> int:
-        return client.post(
-            "/passwords/identity/connect/token",
-            data={"grant_type": "password", "username": address, "password": device.hash, "scope": "api offline_access",
-                  "client_id": "cli", "deviceType": "8", "deviceIdentifier": str(uuid.uuid4()), "deviceName": "test"},
-        ).status_code  # fmt: skip
-
+    # Taken off Passwords: their vault is off at once, and Inbox won't sign them in; back on again.
     assert (
         owner.put("/settings/passwords", {"enabled": True, "who": "chosen", "people": []}).status_code == 200
     )
-    assert sign_in() >= 400
+    assert sign_in_as_an_app(client, address, device).status_code >= 400
     assert client.get("/passwords/api/sync", headers=bearer).status_code == 401
     owner.put("/settings/passwords", {"enabled": True, "who": "everyone", "people": []})
-    assert sign_in() == 200
+    assert sign_in_as_an_app(client, address, device).status_code == 200
 
     # The server only ever had it encrypted.
     raw = b"".join(p.read_bytes() for p in (settings.folder / "passwords").rglob("*") if p.is_file())
@@ -212,3 +293,44 @@ def test_a_vault_made_and_used_as_the_apps_do(owner: Browser, settings: Any) -> 
     # Turned off: gone from the address (the data stays).
     owner.put("/settings/passwords", {"enabled": False, "who": "everyone", "people": []})
     assert client.get("/passwords/alive").status_code == 404
+
+
+def test_a_vault_made_before_is_kept_when_signing_in_with_inbox(
+    owner: Browser, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    box = my_box(owner)
+    address = owner.get("/mail").json()["data"][0]["address"]
+    client = owner.client
+    # As before this version: email sign-up on the business's domain, confirmed in Inbox.
+    made_before = passwords.environment
+
+    def before(*args: Any) -> dict[str, str]:
+        env = made_before(*args)
+        env.update({"SIGNUPS_ALLOWED": "true", "SIGNUPS_DOMAINS_WHITELIST": address.split("@")[1]})
+        return env
+
+    monkeypatch.setattr(passwords, "environment", before)
+    assert (
+        owner.put("/settings/passwords", {"enabled": True, "who": "everyone", "people": []}).status_code
+        == 200
+    )
+    sent = client.post(
+        "/passwords/identity/accounts/register/send-verification-email",
+        json={"email": address, "name": "Olive", "receiveMarketingEmails": False},
+    )
+    assert sent.status_code in (200, 204), sent.text
+    token = re.search(r"token=([A-Za-z0-9._%-]+)", _mail_text(owner, box, "verify"))
+    assert token
+    device = Device(address, "an older master password, kept")
+    made = client.post(
+        "/passwords/identity/accounts/register/finish", json=device.registration(unquote(token.group(1)))
+    )
+    assert made.status_code in (200, 204), made.text
+
+    # Now this version: the same vault, signed in with Inbox, still with its keys and password.
+    monkeypatch.setattr(passwords, "environment", made_before)
+    passwords.VAULTS.stop(settings)
+    assert client.get("/passwords/alive").status_code == 200
+    linked = sign_in_with_inbox(client)
+    assert linked.get("Key"), linked
+    assert sign_in_as_an_app(client, address, device).status_code == 200

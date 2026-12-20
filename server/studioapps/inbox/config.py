@@ -94,6 +94,9 @@ class Settings:
     server's data. Mounted as a volume in Docker."""
 
     base_url: str = "http://localhost:8080"
+    port: int = 8080
+    """Where Inbox listens inside the container (INBOX_PORT, set by `inbox serve`): the Passwords
+    vault reaches Inbox here to sign people in (passwords_sso.py)."""
     """Public address of this install. Behind StudioHub it includes the path (/inbox), and on a
     hosted hub holds {account}."""
 
@@ -276,6 +279,7 @@ class Settings:
                 "INBOX_VAULTWARDEN_WEB", "/usr/share/vaultwarden/web-vault"
             ).strip(),
             stalwart_admin=os.environ.get("INBOX_STALWART_ADMIN", "").strip(),
+            port=int(os.environ.get("INBOX_PORT", "8080") or 8080),
             ports=ports,
             spam_network_checks=_flag("INBOX_SPAM_NETWORK_CHECKS", "1"),
             acme_email=os.environ.get("INBOX_ACME_EMAIL", "").strip(),

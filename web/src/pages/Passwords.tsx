@@ -1,15 +1,16 @@
 /**
- * Passwords (design: docs/Notes-and-Passwords-Design.md §2). A password vault, kept by Vaultwarden
- * beside the mail server and used with Bitwarden's apps: they fill in passwords on websites and in
- * apps. Everything in it is encrypted on your own device with your master password, so the server
- * only ever holds scrambled data.
+ * Passwords (design: docs/Notes-and-Passwords-Design.md §2, docs/Passwords-Sign-in-Design.md). A
+ * password vault, kept by Vaultwarden beside the mail server and used with Bitwarden's apps: they
+ * fill in passwords on websites and in apps. Everything in it is encrypted on your own device with
+ * your master password, so the server only ever holds scrambled data.
  *
- * This page gets you going: make your vault, turn on two-step sign-in, and install the apps. The
- * vault itself is in the apps, or the web vault at <Inbox's address>/passwords.
+ * The vault is right here: Bitwarden's web vault, signed in with Inbox (no second account), so all
+ * a person does is choose their master password the first time and type it after that. The apps
+ * and two-step sign-in are in a window beside it.
  */
 
 import { Ic } from '../icons';
-import { Button, Card, Notice } from '@studioapps/ui';
+import { Button, Card, Modal, Notice } from '@studioapps/ui';
 import { useState } from 'preact/hooks';
 import { api } from '../api';
 import { navigate, usePath } from '../router';
@@ -17,17 +18,14 @@ import { useSession } from '../session';
 import { useLoad } from '../ui';
 import { Screen } from './Shell';
 
-interface Mine { installed: boolean; enabled: boolean; for_me: boolean; email: string; server: string }
+interface Mine { installed: boolean; enabled: boolean; for_me: boolean; email: string; server: string; identifier: string }
 
 export function PasswordsScreen() {
   const path = usePath();
   const { session } = useSession();
   const owner = session.user.role === 'owner';
   const [mine] = useLoad(() => api<Mine>('/me/passwords'), []);
-  const [copied, setCopied] = useState(false);
-  const copy = async (text: string) => {
-    try { await navigator.clipboard.writeText(text); setCopied(true); } catch { /* the address is on the page to copy */ }
-  };
+  const [apps, setApps] = useState(false);
   const body = (() => {
     if (mine.state === 'error') return <Notice tone="error">{mine.error}</Notice>;
     if (mine.state !== 'ready') return null;
@@ -43,49 +41,64 @@ export function PasswordsScreen() {
         </Card>
       );
     }
-    const web = `${m.server}/`;
+    // Straight into signing in with Inbox: the web vault starts it when given the identifier.
+    const vault = `${m.server}/#/sso?identifier=${encodeURIComponent(m.identifier)}`;
     return (
-      <div class="vault">
-        <Card title="A password vault only you can open">
-          <p>Keep every password, card and secure note in one place, and let your phone and browser fill them in.
-            They're encrypted on your own device with your <strong>master password</strong> before they're saved, so
-            nobody else can read them: not the business owner, not whoever runs the server, and not anyone who copies it.</p>
-        </Card>
-
-        <Card title="1. Make your vault">
-          <ol class="vault__steps">
-            <li>Open the web vault and choose <strong>Create account</strong> with your Inbox address, <strong>{m.email}</strong>.</li>
-            <li>A confirmation email arrives here in Mail. Open its link to carry on.</li>
-            <li>Choose a <strong>master password</strong>: long, and used nowhere else. A few unrelated words together works well.</li>
-          </ol>
-          <Notice tone="warning">Nobody can reset a master password: not the owner, not support. Write it down and keep
-            it somewhere safe, or set up an emergency contact in the vault (Settings › Emergency access).</Notice>
-          <div class="actions"><a class="btn btn--primary" href={web} target="_blank" rel="noopener">Open the web vault</a></div>
-        </Card>
-
-        <Card title="2. Turn on two-step sign-in">
-          <p>So a stolen master password alone isn't enough. In the web vault: <strong>Settings › Security › Two-step
-            login</strong>, then choose an authenticator app, or a passkey or security key.</p>
-          <p class="muted small">While you're there, under <strong>Settings › Security › Keys</strong>, choose
-            <strong> Argon2id</strong>: it makes your master password much harder to guess from a stolen copy.</p>
-        </Card>
-
-        <Card title="3. Get the apps">
-          <p>Install <strong>Bitwarden</strong> on your phone (App Store or Google Play) and in your browser (Chrome,
-            Safari, Firefox or Edge). Before you sign in, choose <strong>Self-hosted</strong> (on the sign-in screen,
-            under <em>Logging in on</em>) and enter this server address:</p>
-          <div class="vault__address">
-            <input readOnly value={m.server} aria-label="Server address" onFocus={(e) => e.currentTarget.select()} />
-            <Button onClick={() => void copy(m.server)}>{copied ? <><Ic name="check" /> Copied</> : 'Copy'}</Button>
-          </div>
-          <p class="muted small">The apps come from Bitwarden through the app stores, so the code that opens your vault
-            never comes from this server: the safest way to use it. Get them at{' '}
-            <a href="https://bitwarden.com/download/" target="_blank" rel="noopener">bitwarden.com/download</a>.</p>
-        </Card>
+      <div class="vault-frame">
+        <div class="vault-frame__bar">
+          <p class="vault-frame__note"><Ic name="lock" /> Only your <strong>master password</strong> opens your vault.
+            Nobody can reset it, so keep it somewhere safe.</p>
+          <Button onClick={() => setApps(true)}>Apps and two-step sign-in</Button>
+          <a class="btn" href={vault} target="_blank" rel="noopener">Open in a new tab</a>
+        </div>
+        <iframe class="vault-frame__vault" src={vault} title="Your password vault"
+                allow="clipboard-read; clipboard-write; publickey-credentials-get; publickey-credentials-create" />
+        {apps && <AppsWindow mine={m} onClose={() => setApps(false)} />}
       </div>
     );
   })();
   return <Screen path={path}>{body}</Screen>;
+}
+
+/** The Bitwarden apps, and the things worth doing once in the vault. */
+function AppsWindow({ mine, onClose }: { mine: Mine; onClose: () => void }) {
+  const [copied, setCopied] = useState('');
+  const copy = async (what: string, text: string) => {
+    try { await navigator.clipboard.writeText(text); setCopied(what); } catch { /* it's on the page to copy */ }
+  };
+  return (
+    <Modal title="Apps and two-step sign-in" onClose={onClose}>
+      <div class="vault">
+        <h3>Get the apps</h3>
+        <p>Install <strong>Bitwarden</strong> on your phone (App Store or Google Play) and in your browser, from{' '}
+          <a href="https://bitwarden.com/download/" target="_blank" rel="noopener">bitwarden.com/download</a>.
+          They fill in your passwords for you.</p>
+        <ol class="vault__steps">
+          <li>On the sign-in screen, under <em>Logging in on</em>, choose <strong>Self-hosted</strong> and enter this
+            server address:
+            <div class="vault__address">
+              <input readOnly value={mine.server} aria-label="Server address" onFocus={(e) => e.currentTarget.select()} />
+              <Button onClick={() => void copy('server', mine.server)}>{copied === 'server' ? <><Ic name="check" /> Copied</> : 'Copy'}</Button>
+            </div>
+          </li>
+          <li>Enter your Inbox address, <strong>{mine.email}</strong>, and choose <strong>Use single sign-on</strong>.
+            A browser window signs you in with Inbox. If the app asks for an identifier, it's
+            <div class="vault__address">
+              <input readOnly value={mine.identifier} aria-label="Identifier" onFocus={(e) => e.currentTarget.select()} />
+              <Button onClick={() => void copy('id', mine.identifier)}>{copied === 'id' ? <><Ic name="check" /> Copied</> : 'Copy'}</Button>
+            </div>
+          </li>
+          <li>Unlock with your master password, the same one as here.</li>
+        </ol>
+        <h3>Turn on two-step sign-in</h3>
+        <p>So a stolen master password alone isn't enough. In your vault: <strong>Settings › Security › Two-step
+          login</strong>, then choose an authenticator app, or a passkey or security key.</p>
+        <h3>If you forget your master password</h3>
+        <p>Nobody can reset it: not an owner, and not whoever runs the server. Set up an emergency contact in your
+          vault (<strong>Settings › Emergency access</strong>) who can get in if you can't.</p>
+      </div>
+    </Modal>
+  );
 }
 
 interface PasswordsSettings { enabled: boolean; who: 'everyone' | 'chosen'; people: string[]; installed: boolean; address: string }
@@ -123,7 +136,8 @@ export function PasswordsSettingsPage() {
     <Card title="Passwords">
       <p class="muted">A password vault for each person, used with Bitwarden's apps, which fill in passwords on
         websites and in apps. Everything in a vault is encrypted on the person's own device: the server, and so
-        you, can't read it. Only people with a mailbox here can make one.</p>
+        you, can't read it. People open their vault in Inbox under Passwords, signed in with Inbox: there's no
+        second account to make, only a master password to choose.</p>
       {!v.installed && <Notice tone="warning">Passwords isn't installed on this server.</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <label class="check"><input type="checkbox" checked={v.enabled} disabled={busy || !v.installed}
@@ -152,7 +166,8 @@ export function PasswordsSettingsPage() {
               ))}
             </ul>
           )}
-          <p class="small">The apps use this server address: <strong>{v.address}</strong></p>
+          <p class="small">The apps use this server address: <strong>{v.address}</strong>, and sign in with
+            Inbox: <strong>Use single sign-on</strong>, with their Inbox address.</p>
           <p class="muted small">Turning it off stops the vault for everyone until it's on again; nothing in it is deleted.</p>
         </>
       )}

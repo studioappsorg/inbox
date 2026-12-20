@@ -276,7 +276,7 @@ def privacy_existing(request: Request, conn: Db, person: UserPrincipal) -> dict[
 
 @router.get("/passwords", summary="Passwords: is it on for me, and the address the apps use")
 def my_passwords(request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
-    from .. import passwords
+    from .. import passwords, passwords_sso
     from ..repositories import settings as stored
 
     settings = request.app.state.settings
@@ -289,6 +289,7 @@ def my_passwords(request: Request, conn: Db, person: UserPrincipal) -> dict[str,
         "for_me": bool(address) and chosen.for_address(address),
         "email": address,
         "server": f"{settings.public_url}/passwords",
+        "identifier": passwords_sso.IDENTIFIER,
     }
 
 

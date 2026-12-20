@@ -8,7 +8,7 @@ import { Button, Field, Notice } from '@studioapps/ui';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, onSessionEnded, setCsrfToken, type AuthStatus, type Session } from './api';
 import { Shell } from './pages/Shell';
-import { HUB, navigate } from './router';
+import { BASE, HUB, navigate } from './router';
 import { SessionContext } from './session';
 import { describe, useAction } from './ui';
 
@@ -22,6 +22,12 @@ type State =
 export function App() {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const signedIn = useCallback((session: Session) => {
+    // Signing in to Passwords' vault asked for Inbox's sign-in first: back to it (only there).
+    const then = new URLSearchParams(location.search).get('then') ?? '';
+    if (then.startsWith(`${BASE}/api/v1/passwords/sso/authorize?`)) {
+      location.replace(then);
+      return;
+    }
     setCsrfToken(session.csrf_token);
     setState({ kind: 'app', session });
   }, []);

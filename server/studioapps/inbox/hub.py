@@ -347,6 +347,7 @@ def _strip_sign_in_cookies(raw: str) -> str:
 OUTSIDE_PATHS = (
     "/api/v1/health",
     "/_studio",
+    "/_passwords_sso/",  # Passwords' own vault, from inside the container (passwords_sso.py)
     "/.well-known/",
     "/mail/config-v1.1.xml",
     "/autodiscover/",
@@ -356,7 +357,8 @@ OUTSIDE_PATHS = (
 """Reached without the base path: the hub's calls, the health check, and what the hub's Caddy sends
 from mail.<domain>, autoconfig.<domain> and autodiscover.<domain> (Let's Encrypt, mail apps, and
 WebDAV/CalDAV for desktops and phones),
-which come with no account: those answer from the address asked about."""
+which come with no account: those answer from the address asked about. Passwords' sign-in
+calls name their account in the path."""
 
 
 class HubScope:

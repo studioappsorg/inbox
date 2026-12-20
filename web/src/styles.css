@@ -582,3 +582,11 @@
 .contacts__open { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .contacts__back { display: inline-flex; }
 .contacts .contact-card__form { padding: 14px 18px 24px; max-width: none; }
+
+/* Passwords (pages/Passwords.tsx): the vault itself, in the screen, signed in with Inbox */
+.vault-frame { display: flex; flex-direction: column; gap: 10px; height: calc(100 * var(--ui-vh, 1dvh) - var(--studiohub-bar, 0px) - var(--bar-height, 49px) - 48px); min-height: 420px; }
+.vault-frame__bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vault-frame__note { flex: 1; min-width: 220px; margin: 0; color: var(--ui-muted); font-size: 14px; }
+.vault-frame__vault { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--ui-border); border-radius: 12px; background: #fff; }
+.vault h3 { margin: 6px 0 0; font-size: 15px; }
+@media (max-width: 760px) { .vault-frame { height: auto; } .vault-frame__vault { height: 80vh; } }
