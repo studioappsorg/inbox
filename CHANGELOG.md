@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.1 (21 Dec 2026)
+
+- **Message windows stay in place at any screen size.** When the app is scaled to fit the
+  screen (or Text size is set in StudioHub), new-message, reading and Contacts windows were
+  placed in the wrong pixels: short of the mail area on smaller screens, and past it on larger
+  ones, with Send and the close button off screen. They also now follow the mail area when the
+  screen underneath changes, and on a phone they end at the bottom of the screen.
+
 ## 0.29.0 (20 Dec 2026)
 
 - **Inbox's notices are in the business's look**, like the rest of Studio Apps' email: the
