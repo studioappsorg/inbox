@@ -139,7 +139,9 @@ def settings(settings: Any) -> Iterator[Any]:
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=live.port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
+    deadline = time.monotonic() + 20
     while not server.started:
+        assert thread.is_alive() and time.monotonic() < deadline, "Inbox didn't start listening for the vault"
         time.sleep(0.05)
     yield live
     server.should_exit = True
