@@ -138,7 +138,7 @@ function DomainCards({ list, onChanged }: { list: DomainList; onChanged: () => v
               <tr key={d.id}>
                 <td>
                   <strong>{d.name}</strong> {d.default && <Badge tone="success">Primary</Badge>}
-                  <br /><span class="muted">{d.used_by === 1 ? '1 address' : `${d.used_by} addresses`}</span>
+                  <br /><span class="muted">{d.used_by === 1 ? '1 address' : `${d.used_by} addresses`}{d.added_by ? ` · ${d.added_by.name}'s own` : ''}</span>
                 </td>
                 <td>
                   <Select label="Catch-all" value={d.catch_all?.mailbox_id ?? ''}
@@ -335,6 +335,8 @@ function MailboxBox({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => voi
   const [m, setM] = useState(mailbox);
   const [local, setLocal] = useState(m.local_part);
   const [quota, setQuota] = useState(String(m.quota_gb));
+  const [ownDomains, setOwnDomains] = useState(String(m.own_domains_max));
+  const [ownAddresses, setOwnAddresses] = useState(String(m.own_addresses_max));
   const [alias, setAlias] = useState('');
   const [list] = useDomains();
   const domains = list.state === 'ready' ? list.data.data : [];
@@ -362,12 +364,18 @@ function MailboxBox({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => voi
           <Field label="Address" value={local} onValue={(v) => setLocal(v.trim().toLowerCase())} hint={`@${domain}. The old one keeps working.`} />
           <DomainSelect domains={domains} value={domainId} onValue={setDomainId} />
           <Field label="Size (GB)" type="number" value={quota} onValue={setQuota} hint={m.used_bytes !== null ? `${sizeText(m.used_bytes)} used` : ''} />
+          {m.kind === 'person' && <>
+            <Field label="Domains they can add" type="number" value={ownDomains} onValue={setOwnDomains} hint="Of their own, in My settings. 0: none." />
+            <Field label="Addresses they can add" type="number" value={ownAddresses} onValue={setOwnAddresses} hint="More for this mailbox, themselves. 0: none." />
+          </>}
         </div>
         <div class="actions">
           <Button variant="primary" busy={busy} onClick={() => void act(() => api<Mailbox>(`/mailboxes/${m.id}`, 'PATCH', {
             ...(local !== m.local_part || moved ? { address: local, ...(moved ? { domain: domainId } : {}) } : {}),
             ...(Number(quota) !== m.quota_gb ? { quota_gb: Number(quota) } : {}),
             ...(m.kind === 'shared' ? { members } : {}),
+            ...(m.kind === 'person' && Number(ownDomains) !== m.own_domains_max ? { own_domains_max: Number(ownDomains) } : {}),
+            ...(m.kind === 'person' && Number(ownAddresses) !== m.own_addresses_max ? { own_addresses_max: Number(ownAddresses) } : {}),
           }))}>Save</Button>
         </div>
         {m.kind === 'shared' && <Members chosen={members} onChange={setMembers} />}
@@ -532,7 +540,7 @@ function RemovePerson({ person, people, onClose }: { person: User; people: User[
 // ---------------------------------------------------------------------------- DNS & server
 
 /** One domain's DNS records, checked now, and added through Cloudflare when there's a token. */
-function DnsTable({ domainId, cloudflare = false }: { domainId: string; cloudflare?: boolean }) {
+export function DnsTable({ domainId, cloudflare = false }: { domainId: string; cloudflare?: boolean }) {
   const [check, recheck] = useLoad(() => api<{ records: DnsRecord[]; ok: boolean }>(`/domains/${domainId}/dns-check`), [domainId]);
   const [busy, error, run] = useAction();
   const [note, setNote] = useState('');

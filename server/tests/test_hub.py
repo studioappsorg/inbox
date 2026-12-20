@@ -372,3 +372,135 @@ def test_the_primary_domain_is_the_hubs(app: TestClient) -> None:
     added = app.post(f"{BASE}/domains", json={"name": other}, headers=me)
     assert added.status_code == 201, added.text
     assert app.post(f"{BASE}/domains/{added.json()['id']}/primary", headers=me).status_code == 409
+
+
+def test_the_mailbox_address_is_chosen_when_the_hub_invites(app: TestClient) -> None:
+    """The hub's Add someone box: Inbox gives the fields, checks and holds what the Owner chose, and
+    makes the mailbox there (with the limits) once the person accepts."""
+    domain = f"acme-{time.monotonic_ns()}-hub-tests.net"
+    app.post("/_studio/accounts/acme/provision", json={"account_id": IDS["acme"]}, headers=signed())
+    assert app.put(f"{BASE}/settings/domain", json={"domain": domain}, headers=person()).status_code == 200
+    me = app.get(f"{BASE}/auth/me", headers=person())  # Ada, the owner, has hers
+    assert me.json()["mailbox"]
+
+    asked = app.get(
+        "/_studio/accounts/acme/invite-options?person=Olive%20Oyl&email=olive@gmail.example",
+        headers=signed(),
+    )
+    fields = {f["key"]: f for f in asked.json()["fields"]}
+    assert fields["address"]["value"] == "olive" and fields["address"]["domains"] == [domain]
+    assert fields["own_domains"]["value"] == 0 and fields["own_addresses"]["value"] == 0
+    assert app.get("/_studio/accounts/acme/invite-options").status_code == 401  # the hub's only
+
+    check = "/_studio/accounts/acme/invite-options/check"
+    bad = app.post(check, json={"user_id": "usr_olive", "values": {"address": "-no", "own_domains": 99}},
+                   headers=signed())  # fmt: skip
+    assert set(bad.json()["problems"]) == {"address", "own_domains"}
+    taken = app.post(check, json={"user_id": "usr_olive", "values": {"address": f"ada@{domain}"}},
+                     headers=signed())  # fmt: skip
+    assert "address" in taken.json()["problems"]
+    held = app.post(
+        check,
+        json={
+            "user_id": "usr_olive",
+            "values": {"address": f"sales@{domain}", "own_domains": 1, "own_addresses": 2},
+        },
+        headers=signed(),
+    )
+    assert held.json() == {"problems": {}, "address": f"sales@{domain}"}
+    # Held: nobody else can have it while the invite waits.
+    other = app.post(
+        check, json={"user_id": "usr_zed", "values": {"address": f"sales@{domain}"}}, headers=signed()
+    )
+    assert "invited" in other.json()["problems"]["address"]
+
+    # Olive accepts: the hub sends her, and her mailbox is the one chosen, with the limits.
+    olive = {"id": "usr_olive", "userName": "olive@gmail.example", "name": {"formatted": "Olive Oyl"},
+             "role": "user", "urn:studioapps:options": {"address": f"sales@{domain}"}}  # fmt: skip
+    assert app.put("/_studio/accounts/acme/users/usr_olive", json=olive, headers=signed()).status_code == 200
+    boxes = {m["address"]: m for m in app.get(f"{BASE}/mailboxes", headers=person()).json()["data"]}
+    assert f"sales@{domain}" in boxes and f"olive@{domain}" not in boxes
+    box = boxes[f"sales@{domain}"]
+    assert (box["own_domains_max"], box["own_addresses_max"]) == (1, 2)
+    assert box["person"]["email"] == "olive@gmail.example"  # she signs in with her own email
+
+    # Someone invited with nothing chosen gets the usual firstname@.
+    ben = {
+        "id": "usr_ben",
+        "userName": "ben@gmail.example",
+        "name": {"formatted": "Ben Baker"},
+        "role": "user",
+    }
+    app.put("/_studio/accounts/acme/users/usr_ben", json=ben, headers=signed())
+    boxes = {m["address"] for m in app.get(f"{BASE}/mailboxes", headers=person()).json()["data"]}
+    assert f"ben@{domain}" in boxes
+
+
+def test_people_add_their_own_domains_and_addresses_within_their_limits(app: TestClient) -> None:
+    domain = f"acme-{time.monotonic_ns()}-hub-tests.net"
+    own = f"bens-{time.monotonic_ns()}-hub-tests.net"
+    app.post("/_studio/accounts/acme/provision", json={"account_id": IDS["acme"]}, headers=signed())
+    assert app.put(f"{BASE}/settings/domain", json={"domain": domain}, headers=person()).status_code == 200
+    ben = {
+        "id": "usr_ben",
+        "userName": "ben@gmail.example",
+        "name": {"formatted": "Ben Baker"},
+        "role": "user",
+    }
+    app.put("/_studio/accounts/acme/users/usr_ben", json=ben, headers=signed())
+    as_ben = person(user="usr_ben", role="user", email="ben@gmail.example")
+    app.get(f"{BASE}/auth/me", headers=as_ben)
+
+    # Nothing allowed yet.
+    mine = app.get(f"{BASE}/me/addresses", headers=as_ben).json()
+    assert mine["limits"] == {"domains": 0, "addresses": 0} and mine["address"] == f"ben@{domain}"
+    assert app.post(f"{BASE}/me/addresses", json={"address": "b"}, headers=as_ben).status_code == 403
+
+    # An Owner allows one domain and two addresses.
+    box_id = mine["mailbox_id"]
+    changed = app.patch(f"{BASE}/mailboxes/{box_id}", json={"own_domains_max": 1, "own_addresses_max": 2},
+                        headers=person())  # fmt: skip
+    assert changed.status_code == 200, changed.text
+    assert (
+        app.patch(f"{BASE}/mailboxes/{box_id}", json={"own_domains_max": 1}, headers=as_ben).status_code
+        == 403
+    )
+
+    added = app.post(f"{BASE}/me/domains", json={"name": own}, headers=as_ben)
+    assert added.status_code == 201, added.text
+    assert [d["name"] for d in added.json()["domains"]] == [own]
+    assert (
+        app.post(f"{BASE}/me/domains", json={"name": "x" + own}, headers=as_ben).status_code == 409
+    )  # 1 only
+
+    assert app.post(f"{BASE}/me/addresses", json={"address": f"ben@{own}"}, headers=as_ben).status_code == 201
+    assert app.post(f"{BASE}/me/addresses", json={"address": "benny"}, headers=as_ben).status_code == 201
+    over = app.post(f"{BASE}/me/addresses", json={"address": "bb"}, headers=as_ben)
+    assert over.status_code == 409 and "all the addresses" in over.json()["title"]
+    mine = app.get(f"{BASE}/me/addresses", headers=as_ben).json()
+    assert set(mine["added"]) == {f"ben@{own}", f"benny@{domain}"} and mine["used"] == {
+        "domains": 1,
+        "addresses": 2,
+    }
+    # His domain's postmaster@ and abuse@ come to him (not shown in My settings), and don't count.
+    assert not any(a.startswith(("postmaster@", "abuse@")) for a in mine["other_addresses"])
+    his = next(m for m in app.get(f"{BASE}/mailboxes", headers=person()).json()["data"] if m["id"] == box_id)
+    assert {f"postmaster@{own}", f"abuse@{own}"} <= set(his["aliases"])
+
+    # Ada (an Owner) sees whose it is; nobody else's address goes on it through My settings.
+    listed = {d["name"]: d for d in app.get(f"{BASE}/domains", headers=person()).json()["data"]}
+    assert listed[own]["added_by"]["name"] == "Ben Baker"
+    allowed = app.patch(f"{BASE}/mailboxes/{app.get(f'{BASE}/auth/me', headers=person()).json()['mailbox']['id']}",
+                        json={"own_addresses_max": 1}, headers=person())  # fmt: skip
+    assert allowed.status_code == 200
+    refused = app.post(f"{BASE}/me/addresses", json={"address": f"ada@{own}"}, headers=person())
+    assert refused.status_code == 403
+
+    # Removing: only what he added; his domain once his addresses on it are gone.
+    assert app.delete(f"{BASE}/me/addresses/ben@{domain}", headers=as_ben).status_code == 404
+    domain_id = mine["domains"][0]["id"]
+    assert app.delete(f"{BASE}/me/domains/{domain_id}", headers=as_ben).status_code == 409
+    assert app.delete(f"{BASE}/me/addresses/ben@{own}", headers=as_ben).status_code == 200
+    gone = app.delete(f"{BASE}/me/domains/{domain_id}", headers=as_ben)
+    assert gone.status_code == 200, gone.text
+    assert gone.json()["domains"] == [] and gone.json()["used"] == {"domains": 0, "addresses": 1}

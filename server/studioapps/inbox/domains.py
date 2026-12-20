@@ -172,14 +172,30 @@ def public(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         "default": bool(row["is_default"]),
         "catch_all": catch_all,
         "used_by": len(used_by(conn, str(row["id"]))),
+        "added_by": _added_by(conn, row),
         "created_at": row["created_at"],
     }
+
+
+def _added_by(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, str] | None:
+    """The person who added it as their own (own_addresses.py), or None for the business's."""
+    if not row["added_by"]:
+        return None
+    person = conn.execute("SELECT id, name, email FROM users WHERE id = ?", (row["added_by"],)).fetchone()
+    return {"id": person["id"], "name": person["name"] or person["email"]} if person else None
 
 
 def _problem(exc: Exception) -> ProblemError:
     from .mailboxes import problem_from
 
     return problem_from(exc)
+
+
+def _box_of(conn: sqlite3.Connection, user_id: str) -> str | None:
+    row = conn.execute(
+        "SELECT id FROM mailboxes WHERE user_id = ? AND kind = 'person'", (user_id,)
+    ).fetchone()
+    return str(row["id"]) if row else None
 
 
 def _postmaster_box(conn: sqlite3.Connection) -> str | None:
@@ -191,8 +207,9 @@ def _postmaster_box(conn: sqlite3.Connection) -> str | None:
     return str(row["mailbox_id"]) if row else None
 
 
-def add(server: MailServer, conn: sqlite3.Connection, name: str) -> str:
-    """A new domain, on the mail server and here. The first becomes the default."""
+def add(server: MailServer, conn: sqlite3.Connection, name: str, *, added_by: str | None = None) -> str:
+    """A new domain, on the mail server and here. The first becomes the default. `added_by`: the
+    person adding it as their own (own_addresses.py): its postmaster@ and abuse@ go to them."""
     from . import mailboxes
 
     name = clean(name)
@@ -202,8 +219,8 @@ def add(server: MailServer, conn: sqlite3.Connection, name: str) -> str:
     with transaction(conn):
         first = default(conn) is None
         conn.execute(
-            "INSERT INTO domains (id, name, is_default, created_at) VALUES (?, ?, ?, ?)",
-            (domain_id, name, int(first), now()),
+            "INSERT INTO domains (id, name, is_default, created_at, added_by) VALUES (?, ?, ?, ?, ?)",
+            (domain_id, name, int(first), now(), added_by),
         )
         if first:
             _mirror(conn)
@@ -218,7 +235,7 @@ def add(server: MailServer, conn: sqlite3.Connection, name: str) -> str:
                 _mirror(conn)
         raise _problem(exc) from None
     # Mail servers are expected to have postmaster@ and abuse@ on every domain.
-    owner_box = _postmaster_box(conn)
+    owner_box = _postmaster_box(conn) if added_by is None else _box_of(conn, added_by)
     if owner_box and not first:
         for reserved in RESERVED_ALIASES:
             mailboxes.add_reserved_alias(server, conn, owner_box, reserved, domain_id)

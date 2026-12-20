@@ -11,7 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 
-from .. import devices, labels, mailboxes, sanitize, sieve
+from .. import devices, domains, labels, mailboxes, own_addresses, sanitize, sieve
 from ..db import now, transaction
 from ..deps import AppSettings, Db, UserPrincipal
 from ..errors import ProblemError
@@ -290,3 +290,49 @@ def my_passwords(request: Request, conn: Db, person: UserPrincipal) -> dict[str,
         "email": address,
         "server": f"{settings.public_url}/passwords",
     }
+
+
+# ---------------------------------------------------------------------------- my own addresses
+
+
+class OwnAddressIn(Strict):
+    address: Annotated[str, Field(min_length=1, max_length=318)]
+    """`olive`, or a whole address (olive@cakes.com)."""
+    domain: Annotated[str, Field(max_length=253)] = ""
+    """For an address without @: its domain. Empty: the business's primary."""
+
+
+class OwnDomainIn(Strict):
+    name: Annotated[str, Field(min_length=3, max_length=253)]
+
+
+@router.get("/addresses", summary="My addresses and domains, and how many more I can add")
+def my_addresses(conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    return own_addresses.summary(conn, person.id)
+
+
+@router.post("/addresses", status_code=201, summary="Add an address to my mailbox")
+def add_my_address(body: OwnAddressIn, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    own_addresses.add_address(request.app.state.mail, conn, person.id, body.address, body.domain or None)
+    return own_addresses.summary(conn, person.id)
+
+
+@router.delete("/addresses/{address}", summary="Remove an address I added")
+def remove_my_address(address: str, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    own_addresses.remove_address(request.app.state.mail, conn, person.id, address)
+    return own_addresses.summary(conn, person.id)
+
+
+@router.post("/domains", status_code=201, summary="Add a domain of my own")
+def add_my_domain(body: OwnDomainIn, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    domain_id = own_addresses.add_domain(request.app.state.mail, conn, person.id, body.name)
+    return {
+        **own_addresses.summary(conn, person.id),
+        "domain": domains.public(conn, domains.get(conn, domain_id)),
+    }
+
+
+@router.delete("/domains/{domain_id}", summary="Remove a domain of mine (once no address uses it)")
+def remove_my_domain(domain_id: str, request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
+    own_addresses.remove_domain(request.app.state.mail, conn, person.id, domain_id)
+    return own_addresses.summary(conn, person.id)

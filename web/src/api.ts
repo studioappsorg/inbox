@@ -123,6 +123,9 @@ export interface Mailbox {
   delete_after: string | null;
   devices: number;
   ready: boolean;
+  /** How many domains and addresses its person can add themselves (My settings → Addresses). */
+  own_domains_max: number;
+  own_addresses_max: number;
   created_at: string;
 }
 
@@ -154,7 +157,21 @@ export interface Domain {
   default: boolean;
   catch_all: { mailbox_id: string; address: string; name: string } | null;
   used_by: number;
+  /** The person who added it as their own; null for the business's. */
+  added_by: { id: string; name: string } | null;
   created_at: string;
+}
+
+/** My settings → Addresses: what I have, and what more I can add. */
+export interface MyAddresses {
+  mailbox_id: string;
+  address: string;
+  other_addresses: string[];
+  added: string[];
+  domains: Domain[];
+  business_domains: string[];
+  limits: { domains: number; addresses: number };
+  used: { domains: number; addresses: number };
 }
 
 export interface DomainList { data: Domain[]; primary_from_hub: boolean; mail_host: string }

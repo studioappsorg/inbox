@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.27.0 (20 Dec 2026)
+
+**Choose the address when you invite someone, and let them add their own.** Needs StudioHub
+with invite options (the Add someone box asks Inbox for its fields).
+
+- **Add someone** in StudioHub, with Inbox ticked, asks for the person's mailbox address (and its
+  domain) and how many domains and addresses they can add. The invite still goes to the email
+  they gave, which can be anywhere. Inbox checks the address there and then and keeps it for
+  them for 30 days, so nobody else can take it before they accept.
+- **My settings → Addresses**: people add addresses to their own mailbox, on the business's
+  domains or on domains of their own, and add those domains (with the DNS records to set up),
+  up to the limits an Owner gives them. They can remove what they added.
+- **Settings → Mailboxes**: an Owner sets "Domains they can add" and "Addresses they can add" for
+  each person (0: none, the default). The Domains list shows whose a domain is.
+
 ## 0.26.1 (20 Dec 2026)
 
 - **Passwords works behind StudioHub.** Opening Passwords answered "Something went wrong" (500)

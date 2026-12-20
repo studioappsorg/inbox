@@ -152,6 +152,8 @@ def public(conn: sqlite3.Connection, row: sqlite3.Row, used: dict[str, int] | No
         "delete_after": row["delete_after"],
         "devices": devices,
         "ready": bool(row["server_id"]),
+        "own_domains_max": row["own_domains_max"],
+        "own_addresses_max": row["own_addresses_max"],
         "created_at": row["created_at"],
     }
 
@@ -367,14 +369,15 @@ def _add_alias(
     domain_id: str,
     *,
     check: bool = True,
+    added_by: str | None = None,
 ) -> None:
     if check:
         _check_free(conn, local, domain_id)
     with transaction(conn):
         added = conn.execute(
-            "INSERT OR IGNORE INTO aliases (id, mailbox_id, local_part, domain_id, created_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (new_id("alias"), mailbox_id, local, domain_id, now()),
+            "INSERT OR IGNORE INTO aliases (id, mailbox_id, local_part, domain_id, created_at, added_by)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (new_id("alias"), mailbox_id, local, domain_id, now(), added_by),
         ).rowcount
     if not added:
         return
@@ -410,11 +413,17 @@ def _split(conn: sqlite3.Connection, address: str, domain: str | None) -> tuple[
 
 
 def add_alias(
-    server: MailServer, conn: sqlite3.Connection, mailbox_id: str, address: str, domain: str | None = None
+    server: MailServer,
+    conn: sqlite3.Connection,
+    mailbox_id: str,
+    address: str,
+    domain: str | None = None,
+    *,
+    added_by: str | None = None,
 ) -> None:
     row = get(conn, mailbox_id)
     local, domain_id = _split(conn, address, domain)
-    _add_alias(server, conn, mailbox_id, local, domain_id)
+    _add_alias(server, conn, mailbox_id, local, domain_id, added_by=added_by)
     with transaction(conn):
         stored.event(
             conn,

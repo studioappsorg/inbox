@@ -13,6 +13,8 @@ import sqlite3
 import unicodedata
 from dataclasses import dataclass
 
+from .db import now
+
 LOCAL = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$")
 
 RESERVED = frozenset(
@@ -56,6 +58,13 @@ def taken(conn: sqlite3.Connection, local: str, domain_id: str, *, ignore_mailbo
     ).fetchone()
     if row:
         return "an alias of another mailbox"
+    if domain is not None:
+        held = conn.execute(
+            "SELECT 1 FROM held_addresses WHERE local_part = ? AND domain_id = ? AND held_until > ?",
+            (local, domain, now()),
+        ).fetchone()
+        if held:
+            return "kept for someone who's been invited"
     return None
 
 
