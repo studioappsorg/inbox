@@ -7,6 +7,7 @@
  */
 
 import type { ComponentChildren } from 'preact';
+import { screenScale } from '@studioapps/ui';
 import { createPortal } from 'preact/compat';
 import { useEffect, useId, useLayoutEffect, useState } from 'preact/hooks';
 
@@ -32,26 +33,44 @@ export function nextPlace(open: Place[], z: number): Place {
 interface Area { left: number; top: number; width: number; height: number }
 
 function measure(): Area {
+  // In the app's own pixels: the app may be scaled to fit the screen (Fit to screen, or Text size
+  // in StudioHub), and a window's place is set in those, while the screen is measured in the
+  // window's. Unconverted, a window lands short of its place when scaled down and past the mail
+  // area (its Send and close buttons off screen) when scaled up.
+  const scale = screenScale();
   const el = document.querySelector<HTMLElement>('.shell--app .content');
   const r = el?.getBoundingClientRect();
-  return r ? { left: r.left, top: r.top, width: r.width, height: r.height }
-    : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  if (!r || r.width === 0) return { left: 0, top: 0, width: window.innerWidth / scale, height: window.innerHeight / scale };
+  // Only the part on the screen: on a phone the mail area runs on below it, and the window's
+  // buttons must stay in view.
+  const top = Math.max(r.top, 0);
+  const left = Math.max(r.left, 0);
+  const bottom = Math.min(r.bottom, window.innerHeight);
+  const right = Math.min(r.right, window.innerWidth);
+  return {
+    left: left / scale,
+    top: top / scale,
+    width: Math.max(0, right - left) / scale,
+    height: Math.max(0, bottom - top) / scale,
+  };
 }
 
-/** The mail area's place on the screen, kept current as the window or the panels change size. */
+/** The mail area's place on the screen, kept current: checked each frame, because the area is
+ * replaced when the screen changes (coming from Contacts or Calendar) and moves when panels open,
+ * close or scroll, and none of that is a resize of the element a window first found. */
 function useArea(): Area {
   const [area, setArea] = useState<Area>(measure);
   useLayoutEffect(() => {
-    const update = () => setArea((was) => {
-      const now = measure();
-      return now.left === was.left && now.top === was.top && now.width === was.width && now.height === was.height ? was : now;
-    });
+    let frameId = 0;
+    const update = () => {
+      setArea((was) => {
+        const now = measure();
+        return now.left === was.left && now.top === was.top && now.width === was.width && now.height === was.height ? was : now;
+      });
+      frameId = requestAnimationFrame(update);
+    };
     update();
-    const el = document.querySelector<HTMLElement>('.shell--app .content');
-    const seen = el && 'ResizeObserver' in window ? new ResizeObserver(update) : null;
-    if (el) seen?.observe(el);
-    window.addEventListener('resize', update);
-    return () => { seen?.disconnect(); window.removeEventListener('resize', update); };
+    return () => cancelAnimationFrame(frameId);
   }, []);
   return area;
 }
