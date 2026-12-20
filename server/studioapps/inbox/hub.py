@@ -71,7 +71,7 @@ MANIFEST: dict[str, Any] = {
     # /passwords/: Vaultwarden, with the Bitwarden apps' own sign-in (passwords_proxy.py).
     "public_paths": ["/p/", "/s/", "/passwords/"],
     # Sending comes from the hub's Business settings, so mail is set up in one place.
-    "uses_settings": ["profile", "sending"],
+    "uses_settings": ["profile", "sending", "branding"],
     "stats": [
         {"id": "mailboxes", "label": "Mailboxes", "format": "number", "link": f"/{SLUG}/settings/mailboxes"},
         {

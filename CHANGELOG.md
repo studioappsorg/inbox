@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.0 (20 Dec 2026)
+
+- **Inbox's notices are in the business's look**, like the rest of Studio Apps' email: the
+  logo (or the business's name), the accent colour along the top, and the email footer, name
+  and address from StudioHub's Business > Branding and Profile. "Your mailbox is nearly full"
+  and "… will be deleted" now arrive this way, with the plain text kept for mail apps that want it.
+- Inbox now takes **Branding** from StudioHub's shared settings (with StudioHub 0.24.0).
+
 ## 0.28.0 (20 Dec 2026)
 
 - **Contacts opens in a narrow window**, where a new message opens, over whatever you're doing.
