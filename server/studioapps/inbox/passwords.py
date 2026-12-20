@@ -9,10 +9,12 @@ started the first time it's needed once the owner has turned Passwords on, and r
 
 Locked down:
 
-- only people with a mailbox here can make a vault: sign-up is limited to the business's email
-  domain and needs the address confirmed by email, and that email can only be read in Inbox
-  (Vaultwarden's mail goes to Inbox, which puts it straight into the person's mailbox, and
-  sends nothing elsewhere: passwords_mail.py);
+- only people with a mailbox here, whom Passwords is on for, can make a vault: there's no Create
+  account; a vault is made by signing in with Inbox (passwords_sso.py), which vouches for the
+  person and their mailbox address. Vaults made before that, by email sign-up, are linked to
+  their person by that address the first time they sign in with Inbox. Vaultwarden's mail goes to
+  Inbox, which puts it straight into the person's mailbox, and sends nothing elsewhere
+  (passwords_mail.py);
 - its admin pages answer only Inbox, on 127.0.0.1, with a key only Inbox holds (the proxy never
   passes them on): Inbox uses them for one thing, switching a vault off when its person leaves
   or is taken off Passwords (and back on if they return); no invitations to outside addresses;
@@ -37,6 +39,7 @@ from pathlib import Path
 
 import httpx
 
+from . import passwords_sso
 from .config import Settings
 
 log = logging.getLogger("inbox.passwords")
@@ -74,26 +77,9 @@ def _ports(settings: Settings) -> Ports:
     return Ports(known[name], known[name] + 1)
 
 
-def _all_domains(settings: Settings) -> list[str]:
-    """Every domain here (domains.py): people's mailboxes can be on any of them."""
-    import sqlite3
-
-    from .db import connect
-
-    try:
-        conn = connect(settings.database_path)
-    except sqlite3.Error:
-        return []
-    try:
-        return [str(r["name"]) for r in conn.execute("SELECT name FROM domains ORDER BY name")]
-    except sqlite3.Error:
-        return []
-    finally:
-        conn.close()
-
-
 def domains_changed(settings: Settings) -> None:
-    """A domain was added or removed: the vault starts again with the new list when next used."""
+    """A domain was added or removed: the vault starts again when next used (its mail is from
+    passwords@ the business's domain)."""
     VAULTS.stop(settings)
 
 
@@ -109,9 +95,11 @@ def environment(settings: Settings, ports: Ports, domain: str, business: str) ->
         "ROCKET_PORT": str(ports.web),
         "DOMAIN": f"{settings.public_url}/passwords",
         # Who can make a vault: people with a mailbox here, once they've confirmed it by email.
-        "SIGNUPS_ALLOWED": "true",
+        # New vaults only by signing in with Inbox (passwords_sso.py): no Create account, and no
+        # domain list, which would let anyone with an address on it sign up.
+        "SIGNUPS_ALLOWED": "false",
         "SIGNUPS_VERIFY": "true",
-        "SIGNUPS_DOMAINS_WHITELIST": ",".join(dict.fromkeys([domain, *_all_domains(settings)])),
+        "SSO_SIGNUPS_ALLOWED": "true",
         "INVITATIONS_ALLOWED": "false",
         "EMAIL_CHANGE_ALLOWED": "false",
         "PASSWORD_HINTS_ALLOWED": "false",
@@ -142,6 +130,7 @@ def environment(settings: Settings, ports: Ports, domain: str, business: str) ->
         "EXTENDED_LOGGING": "true",
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "TZ": os.environ.get("TZ", "UTC"),
+        **passwords_sso.environment(settings),
     }
 
 

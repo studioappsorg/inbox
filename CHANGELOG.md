@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.30.0 (21 Dec 2026)
+
+**Passwords: sign in with Inbox.** (docs/Passwords-Sign-in-Design.md)
+
+- **The vault is inside Inbox.** Passwords now shows the vault itself, signed in with Inbox:
+  no second account to make, no confirmation email, no address to type. The first time, people
+  choose a master password; after that they type it to unlock. Apps and two-step sign-in are in
+  a window beside it, and the vault can still be opened in its own tab.
+- **The Bitwarden apps sign in with Inbox too:** enter your Inbox address and choose Use single
+  sign-on. Apps already signed in with email and master password carry on as they are.
+- **Vaults made before are kept.** The first time someone signs in with Inbox, their existing
+  vault is linked to them by their address, and opens with the same master password.
+- **New vaults only through Inbox.** The vault's own Create account is gone, so a vault can only
+  be made by someone Passwords is on for, signed in to Inbox.
+- How: Inbox is the OpenID Connect sign-in provider for its own Vaultwarden (1.37.5 already
+  includes single sign-on). Vaultwarden reaches Inbox inside the container; each vault has its
+  own client secret and signing key, kept in Inbox's folder for the account.
+
 ## 0.29.1 (21 Dec 2026)
 
 - **Message windows stay in place at any screen size.** When the app is scaled to fit the

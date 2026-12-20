@@ -1,6 +1,6 @@
 [project]
 name = "studioapps-inbox"
-version = "0.29.1"
+version = "0.30.0"
 description = "Mailboxes and webmail for small businesses, on your own server"
 readme = "README.md"
 license = "MIT"
@@ -56,6 +56,8 @@ namespaces = true  # studioapps is shared by every Studio app: never add studioa
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["stalwart: needs a real Stalwart binary (INBOX_TEST_STALWART_BIN)"]
+# A test still running after 10 minutes prints every thread's stack, so a hang in CI says where.
+faulthandler_timeout = 600
 
 [tool.ruff]
 line-length = 110

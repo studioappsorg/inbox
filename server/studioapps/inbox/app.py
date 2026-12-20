@@ -18,6 +18,7 @@ from .api import contacts as contacts_api
 from .api import domains as domains_api
 from .api import files as files_api
 from .api import notes as notes_api
+from .api import passwords_sso as passwords_sso_api
 from .api import settings as settings_api
 from .config import Settings
 from .db import migrate
@@ -128,6 +129,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
         files_api,
         notes_api,
         contacts_api,
+        passwords_sso_api,
     ):
         v1.include_router(module.router)
     v1.include_router(mailboxes.exports_router)
@@ -135,6 +137,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     app.include_router(public.router)
     app.include_router(links_page.router)
     app.include_router(dav.router)
+    app.include_router(passwords_sso_api.internal)  # Passwords' vault signing people in
     if settings.hub:
         app.include_router(hub.studio_router(settings, hub.hub_keys(settings), server))
     app.include_router(web.router)  # last: it answers every other GET with the web app
