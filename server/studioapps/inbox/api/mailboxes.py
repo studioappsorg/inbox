@@ -11,7 +11,8 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import Field
 
-from .. import export, mailboxes
+from .. import export, mailboxes, own_addresses
+from ..db import transaction
 from ..deps import AppSettings, Db, OwnerPrincipal
 from ..errors import ProblemError, not_found
 from ..schemas import Strict
@@ -75,9 +76,13 @@ class MailboxUpdate(Strict):
     name: Annotated[str, Field(max_length=200)] | None = None
     quota_gb: Annotated[float, Field(ge=0.5, le=1000)] | None = None
     members: list[str] | None = Field(default=None, max_length=500)
+    own_domains_max: Annotated[int, Field(ge=0, le=own_addresses.LIMIT_MAX)] | None = None
+    """How many domains of their own the mailbox's person can add (My settings → Addresses)."""
+    own_addresses_max: Annotated[int, Field(ge=0, le=own_addresses.LIMIT_MAX)] | None = None
+    """How many more addresses they can add for it themselves."""
 
 
-@router.patch("/{mailbox_id}", summary="Change an address, name, size or members")
+@router.patch("/{mailbox_id}", summary="Change an address, name, size, members or what its person can add")
 def update_mailbox(
     mailbox_id: str, body: MailboxUpdate, request: Request, conn: Db, _: OwnerPrincipal
 ) -> dict[str, Any]:
@@ -91,6 +96,19 @@ def update_mailbox(
         mailboxes.set_quota(server, conn, mailbox_id, body.quota_gb)
     if body.members is not None:
         mailboxes.set_members(server, conn, mailbox_id, body.members)
+    if body.own_domains_max is not None or body.own_addresses_max is not None:
+        row = mailboxes.get(conn, mailbox_id)
+        if row["kind"] != "person":
+            raise ProblemError(422, "not-a-person", "Only a person's mailbox has these", None)
+        with transaction(conn):
+            own_addresses.set_limits(
+                conn,
+                mailbox_id,
+                own_domains=row["own_domains_max"] if body.own_domains_max is None else body.own_domains_max,
+                own_addresses=row["own_addresses_max"]
+                if body.own_addresses_max is None
+                else body.own_addresses_max,
+            )
     return mailboxes.public(conn, mailboxes.get(conn, mailbox_id), mailboxes.usage(server, conn))
 
 

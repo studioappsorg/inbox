@@ -2,13 +2,14 @@
 
 import { Button, Card, Checkbox, CopyText, EmptyState, Field, Modal, Notice, PageHeader, Select, Tabs, TextArea, formatDate } from '@studioapps/ui';
 import { useRef, useState } from 'preact/hooks';
-import { api, type Device, type MyBox, type NewDevice, type Prefs, type Rule, type ServerSettings } from '../api';
+import { api, type Device, type Domain, type MyAddresses, type MyBox, type NewDevice, type Prefs, type Rule, type ServerSettings } from '../api';
 import { RichEditor } from '../editor';
 import { useSession } from '../session';
 import { useAction, useLoad } from '../ui';
 import { REMINDERS, reminderText, showHour } from '../calendar/dates';
 import { useCalendarPrefs } from './Calendar';
 import { Privacy } from './Privacy';
+import { DnsTable } from './Settings';
 
 export function MySettings({ address }: { address: string }) {
   const { session } = useSession();
@@ -23,6 +24,7 @@ export function MySettings({ address }: { address: string }) {
       {prefs.state === 'ready' && (
         <Tabs label="My settings" address={address} tabs={[
           ['/me/signature', 'Signature', () => <Signature prefs={prefs.data} onSaved={reload} />],
+          ['/me/addresses', 'Addresses', () => <OwnAddresses />],
           ['/me/names', 'Names', () => <SenderNames />],
           ['/me/away', 'Out of office', () => <Away prefs={prefs.data} onSaved={reload} />],
           ['/me/rules', 'Rules', () => <Rules prefs={prefs.data} onSaved={reload} />],
@@ -72,6 +74,114 @@ function Signature({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
         <div class="actions"><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
       </form>
     </Card>
+  );
+}
+
+/** My addresses and domains: the ones an Owner gave me, and the ones I add myself within the limits
+ * an Owner set (own_addresses.py). */
+function OwnAddresses() {
+  const [mine, reload] = useLoad(() => api<MyAddresses>('/me/addresses'), []);
+  const [adding, setAdding] = useState<'address' | 'domain' | null>(null);
+  const [dnsFor, setDnsFor] = useState<Domain | null>(null);
+  const [busy, error, run] = useAction();
+  if (mine.state === 'error') return <Notice tone="error">{mine.error}</Notice>;
+  if (mine.state !== 'ready') return null;
+  const m = mine.data;
+  const left = { addresses: Math.max(0, m.limits.addresses - m.used.addresses), domains: Math.max(0, m.limits.domains - m.used.domains) };
+  const remove = (path: string) => run(async () => { await api(path, 'DELETE'); reload(); });
+  return (
+    <>
+      <Card title="Your addresses">
+        <table class="table">
+          <thead><tr><th>Address</th><th /><th /></tr></thead>
+          <tbody>
+            <tr><td><strong>{m.address}</strong></td><td class="muted small">Your mailbox</td><td /></tr>
+            {m.other_addresses.map((a) => <tr key={a}><td>{a}</td><td class="muted small">Also arrives here</td><td /></tr>)}
+            {m.added.map((a) => (
+              <tr key={a}><td>{a}</td><td class="muted small">Added by you</td>
+                <td class="table__actions"><Button busy={busy} onClick={() => void remove(`/me/addresses/${encodeURIComponent(a)}`)}>Remove</Button></td></tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="muted">{m.limits.addresses
+          ? `You can add ${left.addresses === 1 ? '1 more address' : `${left.addresses} more addresses`} (of ${m.limits.addresses}).`
+          : 'An Owner can let you add more addresses.'}</p>
+        {left.addresses > 0 && <div class="actions"><Button variant="primary" onClick={() => setAdding('address')}>Add an address</Button></div>}
+      </Card>
+      {(m.limits.domains > 0 || m.domains.length > 0) && (
+        <Card title="Your domains">
+          <p class="muted">A domain of your own, like a business of yours. Once its DNS records are right, mail to addresses
+            you add on it arrives here. Only you can have addresses on it.</p>
+          {m.domains.length > 0 && (
+            <table class="table">
+              <thead><tr><th>Domain</th><th /></tr></thead>
+              <tbody>
+                {m.domains.map((d) => (
+                  <tr key={d.id}><td><strong>{d.name}</strong><br /><span class="muted">{d.used_by === 1 ? '1 address' : `${d.used_by} addresses`}</span></td>
+                    <td class="table__actions">
+                      <Button onClick={() => setDnsFor(d)}>DNS</Button>
+                      <Button busy={busy} onClick={() => void remove(`/me/domains/${d.id}`)}>Remove</Button>
+                    </td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p class="muted">{`You can add ${left.domains === 1 ? '1 more domain' : `${left.domains} more domains`} (of ${m.limits.domains}).`}</p>
+          {left.domains > 0 && <div class="actions"><Button onClick={() => setAdding('domain')}>Add a domain</Button></div>}
+        </Card>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+      {adding === 'address' && <AddOwnAddress mine={m} onClose={(done) => { setAdding(null); if (done) reload(); }} />}
+      {adding === 'domain' && <AddOwnDomain onClose={(added) => { setAdding(null); if (added) { reload(); setDnsFor(added); } }} />}
+      {dnsFor && (
+        <Modal title={`DNS for ${dnsFor.name}`} intro="Add these where the domain's DNS is looked after." onClose={() => setDnsFor(null)}>
+          <div class="ui-modal__body"><DnsTable domainId={dnsFor.id} /></div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function AddOwnAddress({ mine, onClose }: { mine: MyAddresses; onClose: (done: boolean) => void }) {
+  const choices = [...mine.business_domains, ...mine.domains.map((d) => d.name)];
+  const [local, setLocal] = useState('');
+  const [domain, setDomain] = useState(choices[0] ?? '');
+  const [busy, error, run] = useAction();
+  return (
+    <Modal title="Add an address" intro="It arrives in your mailbox, and you can send from it." onClose={() => onClose(false)}>
+      <form class="ui-modal__form" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+        await api('/me/addresses', 'POST', { address: local, domain }); onClose(true);
+      }); }}>
+        <div class="ui-modal__body">
+          {error && <Notice tone="error">{error}</Notice>}
+          <div class="form-grid">
+            <label class="field"><span>Address</span>
+              <input value={local} required maxLength={64} autoFocus placeholder="sales" onInput={(e) => setLocal(e.currentTarget.value.trim().toLowerCase())} /></label>
+            <Select label="Domain" value={domain} onValue={setDomain} options={choices.map((c) => [c, `@${c}`] as [string, string])} />
+          </div>
+        </div>
+        <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy}>Add {local ? `${local}@${domain}` : 'it'}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function AddOwnDomain({ onClose }: { onClose: (added: Domain | null) => void }) {
+  const [name, setName] = useState('');
+  const [busy, error, run] = useAction();
+  return (
+    <Modal title="Add a domain" intro="One you own. You'll be shown the DNS records it needs next." onClose={() => onClose(null)}>
+      <form class="ui-modal__form" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+        const done = await api<MyAddresses & { domain: Domain }>('/me/domains', 'POST', { name }); onClose(done.domain);
+      }); }}>
+        <div class="ui-modal__body">
+          {error && <Notice tone="error">{error}</Notice>}
+          <label class="field"><span>Domain</span>
+            <input value={name} required maxLength={253} autoFocus placeholder="mybusiness.com" onInput={(e) => setName(e.currentTarget.value.trim().toLowerCase())} /></label>
+        </div>
+        <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy}>Add the domain</Button></div>
+      </form>
+    </Modal>
   );
 }
 

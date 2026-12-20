@@ -42,7 +42,7 @@ from studioapps.hub import get_json as _get_json
 from studioapps.hub import report_started as _report_started
 from studioapps.settings import SettingsStore
 
-from . import __version__, accounts, booked, domains, mailboxes
+from . import __version__, accounts, booked, domains, invite_options, mailboxes, own_addresses
 from .config import ACCOUNT_NAME, APP_FOLDER, CURRENT_ACCOUNT, Settings, account
 from .db import connect, migrate, now, transaction
 from .errors import ProblemError, problems
@@ -83,6 +83,8 @@ MANIFEST: dict[str, Any] = {
     ],
     "attention": True,
     "search": False,
+    # The Add someone box asks for the mailbox address and limits (invite_options.py).
+    "invite_options": True,
     "events": [],
     "actions": [],
     # Bookings putting appointments on people's calendars and reading when they're busy (booked.py).
@@ -181,14 +183,34 @@ def switch_off(conn: sqlite3.Connection, user_id: str) -> None:
     conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 
 
-def give_mailbox(server: MailServer, conn: sqlite3.Connection, user_id: str) -> None:
+def give_mailbox(server: MailServer, conn: sqlite3.Connection, user_id: str, hub_id: str = "") -> None:
     """Their mailbox, made (or switched back on). Quietly waits when the account's domain isn't
-    chosen yet: choosing it makes everyone's (api/settings.put_domain → make_missing)."""
+    chosen yet: choosing it makes everyone's (api/settings.put_domain → make_missing). Someone
+    invited with an address chosen in the hub gets that one, and the limits chosen with it."""
     mine = mailboxes.of_user(conn, user_id)
     try:
         if mine is None:
             if stored.get_group(conn, "mail", stored.MailDomain).domain:
-                mailboxes.create_person(server, conn, user_id)
+                with transaction(conn):
+                    held = invite_options.claim(conn, hub_id) if hub_id else None
+                made = None
+                if held is not None and held["local_part"]:
+                    try:
+                        made = mailboxes.create_person(
+                            server, conn, user_id, held["local_part"], held["domain_id"]
+                        )
+                    except ProblemError as exc:  # taken since, or the domain's gone: the usual one
+                        log.warning(
+                            "Couldn't use the address chosen for %s: %s", user_id, exc.detail or exc.title
+                        )
+                if made is None:
+                    made = mailboxes.create_person(server, conn, user_id)
+                if held is not None:
+                    with transaction(conn):
+                        own_addresses.set_limits(
+                            conn, made, own_domains=held["own_domains_max"],
+                            own_addresses=held["own_addresses_max"],
+                        )  # fmt: skip
         elif mine["status"] == "disabled":
             mailboxes.enable(server, conn, mine["id"])
     except ProblemError as exc:
@@ -436,6 +458,14 @@ class UserDocument(BaseModel):
     name: dict[str, str] = Field(default_factory=dict)
     active: bool = True
     role: str = "user"
+    options: dict[str, Any] = Field(default_factory=dict, alias="urn:studioapps:options")
+    """What the Owner chose in the hub's Add someone box (invite_options.py). Held here already."""
+
+
+class InviteCheck(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    user_id: Annotated[str, Field(min_length=1, max_length=100)]
+    values: dict[str, Any] = Field(default_factory=dict)
 
 
 class Provision(BaseModel):
@@ -521,7 +551,7 @@ def studio_router(settings: Settings, keys: HubKeys, server: MailServer) -> APIR
                     if not body.active:
                         switch_off(conn, local_id)
                 if body.active:
-                    give_mailbox(server, conn, local_id)
+                    give_mailbox(server, conn, local_id, user_id)
                 else:
                     take_mailbox(server, conn, local_id)
         finally:
@@ -689,6 +719,25 @@ def studio_router(settings: Settings, keys: HubKeys, server: MailServer) -> APIR
         try:
             with account(name):
                 return booked.answer(server, conn, question, body, str(claims.get("from") or ""))
+        finally:
+            conn.close()
+
+    @router.get("/accounts/{name}/invite-options", dependencies=signed)
+    def invite_fields(name: str, person: str = "", email: str = "") -> dict[str, Any]:
+        """The fields the hub's Add someone box shows for Inbox."""
+        conn = _open(settings, name)
+        try:
+            return {"fields": invite_options.fields(conn, person[:200], email[:320])}
+        finally:
+            conn.close()
+
+    @router.post("/accounts/{name}/invite-options/check", dependencies=signed)
+    def invite_check(name: str, body: InviteCheck) -> dict[str, Any]:
+        """Problems with what was chosen, or the address held for the person being invited."""
+        conn = _open(settings, name)
+        try:
+            with account(name):
+                return invite_options.check(conn, body.user_id, body.values)
         finally:
             conn.close()
 
