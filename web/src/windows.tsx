@@ -56,21 +56,24 @@ function useArea(): Area {
   return area;
 }
 
-function frame(area: Area, place: Place, big: boolean): Record<string, string | number> {
+function frame(area: Area, place: Place, big: boolean, wanted?: number): Record<string, string | number> {
   if (big || area.width < NARROW) {
     const inset = area.width < NARROW ? 0 : 6;
     return { left: area.left + inset, top: area.top + inset, width: area.width - 2 * inset, height: area.height - 2 * inset };
   }
-  const width = Math.floor((area.width - 3 * GAP) / 2);
+  const half = Math.floor((area.width - 3 * GAP) / 2);
+  const width = wanted ? Math.min(wanted, area.width - 2 * GAP) : half;
   const bottom = area.top + area.height - GAP - place.layer * STEP;
   const top = Math.max(area.top + GAP, bottom - Math.min(area.height - 2 * GAP, 900));
-  const right = area.left + area.width - GAP - place.slot * (width + GAP) - place.layer * STEP;
+  const right = area.left + area.width - GAP - place.slot * (half + GAP) - place.layer * STEP;
   const left = Math.max(area.left + GAP, right - width);
   return { left, top, width: right - left, height: Math.max(200, bottom - top) };
 }
 
-export function MailWindow({ title, place, onFront, onClose, children }: {
+export function MailWindow({ title, place, width, onFront, onClose, children }: {
   title: string;
+  /** A narrower window than the usual half of the mail area (Contacts), in pixels. */
+  width?: number;
   place: Place;
   onFront: () => void;
   onClose: () => void;
@@ -96,7 +99,7 @@ export function MailWindow({ title, place, onFront, onClose, children }: {
   // "fixed" is measured from.
   return createPortal(
     <section class={`mail-window${big || narrow ? ' is-big' : ''}`} role="dialog" aria-labelledby={id}
-             style={{ ...frame(area, place, big), zIndex: 100 + place.z }}
+             style={{ ...frame(area, place, big, width), zIndex: 100 + place.z }}
              onPointerDownCapture={onFront} onFocusCapture={onFront}>
       <header class="mail-window__head">
         <h2 id={id} title={title}>{title}</h2>

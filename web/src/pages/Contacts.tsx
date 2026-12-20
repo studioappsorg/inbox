@@ -1,57 +1,82 @@
 /**
  * Contacts (design: docs/Contacts-Design.md): each mailbox's address book, kept by the mail server,
- * so the same contacts show on phones and computers set up with the account. On the left, whose:
- * yours, and each team's you're in. In the middle, the contacts by name, with a search. On the
- * right, the open one: its name and address, to change, write to, or delete.
+ * so the same contacts show on phones and computers set up with the account. They open in a narrow
+ * window where a new message opens, over whatever you're doing: whose (yours, or a team's you're
+ * in), the contacts by name with a search, and the open one, to change, write to, or delete.
  *
  * Contacts are also added from a message (Add to contacts, beside an address that isn't one yet),
  * and suggested as you type who a message is to.
  *
- * The address says whose: /contacts (yours), /contacts/<mailbox>.
+ * The rail's Contacts, and the address /contacts or /contacts/<mailbox>, open the window.
  */
 
 import { Ic } from '../icons';
-import { Button, EmptyState, Field, Modal, Notice, type PanelContent } from '@studioapps/ui';
+import { Button, EmptyState, Field, Modal, Notice } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
 import { api, type Contact, type MyBox } from '../api';
-import { navigate } from '../router';
 import { useAction, useLoad } from '../ui';
+import { MailWindow } from '../windows';
 import { emailTo } from './Mail';
-import { Screen, rememberPlace } from './Shell';
 
-const contactsHref = (box: string) => `/contacts/${encodeURIComponent(box)}`;
+/** The window: open or not, and whose contacts (a mailbox id; '' for your own). */
+const shown = { open: false, box: '' };
+const listeners = new Set<() => void>();
+const tell = () => listeners.forEach((l) => l());
 
-export function ContactsScreen({ path }: { path: string }) {
+export function openContacts(box = ''): void {
+  shown.open = true;
+  shown.box = box || shown.box;
+  tell();
+}
+export function closeContacts(): void {
+  shown.open = false;
+  tell();
+}
+export function useContactsOpen(): boolean {
+  const [open, setOpen] = useState(shown.open);
+  useEffect(() => {
+    const l = () => setOpen(shown.open);
+    listeners.add(l);
+    return () => { listeners.delete(l); };
+  }, []);
+  return open;
+}
+
+const WIDTH = 400; // one column: a name and an address, or a contact's fields
+
+/** The Contacts window, put on every screen (Shell's Screen); shows when it's open. */
+export function ContactsWindow() {
+  const open = useContactsOpen();
+  const [boxId, setBoxId] = useState(shown.box);
+  useEffect(() => {
+    const l = () => setBoxId(shown.box);
+    listeners.add(l);
+    return () => { listeners.delete(l); };
+  }, []);
   const [boxes] = useLoad(() => api<{ data: MyBox[] }>('/mail'), []);
+  if (!open) return null;
   const mine = boxes.state === 'ready' ? boxes.data.data : [];
-  const wanted = decodeURIComponent(path.split('/')[2] ?? '');
-  const box = mine.find((b) => b.id === wanted) ?? mine[0] ?? null;
-  useEffect(() => rememberPlace('contacts', path), [path]);
-  const left: PanelContent = {
-    title: 'Contacts',
-    body: (
-      <ul class="folders contacts-books">
-        {mine.map((b) => (
-          <li key={b.id}>
-            <a href="#" class={`folder${box?.id === b.id ? ' is-active' : ''}`} title={b.address}
-               onClick={(e) => { e.preventDefault(); navigate(contactsHref(b.id)); }}>
-              <span class="folder__name"><Ic name={b.shared ? 'users' : 'user'} /> {b.shared ? b.name || b.address : 'My contacts'}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    ),
-  };
+  const box = mine.find((b) => b.id === boxId) ?? mine[0] ?? null;
+  const name = (b: MyBox) => (b.shared ? b.name || b.address : 'My contacts');
   return (
-    <Screen path={path} left={left}>
-      {boxes.state === 'error' && <Notice tone="error">{boxes.error}</Notice>}
-      {boxes.state === 'loading' && <p class="muted">Loading…</p>}
-      {box && <ContactsPane key={box.id} box={box} />}
-    </Screen>
+    <MailWindow title="Contacts" width={WIDTH} place={{ slot: 0, layer: 0, z: 0 }} onFront={() => undefined} onClose={closeContacts}>
+      <div class="contacts-window">
+        {boxes.state === 'error' && <Notice tone="error">{boxes.error}</Notice>}
+        {mine.length > 1 && box && (
+          <label class="contacts-window__whose">
+            <span class="sr-only">Whose contacts</span>
+            <select value={box.id} onChange={(e) => { shown.box = e.currentTarget.value; tell(); }}>
+              {mine.map((b) => <option key={b.id} value={b.id}>{name(b)}</option>)}
+            </select>
+          </label>
+        )}
+        {box && <ContactsPane key={box.id} box={box} />}
+      </div>
+    </MailWindow>
   );
 }
 
-/** What's on the right: a contact being looked at or changed, or a new one. */
+/** What's open: a contact being looked at or changed, or a new one. */
 type Open = { contact: Contact } | { contact: null };
 
 function ContactsPane({ box }: { box: MyBox }) {
@@ -67,17 +92,13 @@ function ContactsPane({ box }: { box: MyBox }) {
     setAgain((n) => n + 1);
     setOpen(now ? { contact: now } : null);
   };
-  const title = box.shared ? `${box.name || box.address}: contacts` : 'My contacts';
   return (
-    <div class={`notes contacts${open ? ' has-open' : ''}`}>
-      <section class="notes__list" aria-label="Contacts">
-        <header class="notes__head">
-          <h1>{title}</h1>
-          <Button variant="primary" onClick={() => setOpen({ contact: null })}><Ic name="plus" /> New contact</Button>
-        </header>
-        <form class="notes__search" role="search" onSubmit={(e) => e.preventDefault()}>
+    <div class={`contacts${open ? ' has-open' : ''}`}>
+      <section class="contacts__list" aria-label="Contacts">
+        <form class="contacts__search" role="search" onSubmit={(e) => e.preventDefault()}>
           <input type="search" placeholder="Search contacts" value={typed} aria-label="Search contacts"
                  onInput={(e) => setTyped(e.currentTarget.value)} />
+          <Button variant="primary" onClick={() => setOpen({ contact: null })}><Ic name="plus" /> New</Button>
         </form>
         {list.state === 'error' && <Notice tone="error">{list.error}</Notice>}
         {list.state === 'ready' && !shown.length && (
@@ -96,13 +117,11 @@ function ContactsPane({ box }: { box: MyBox }) {
           ))}
         </ul>
       </section>
-      <section class="notes__open" aria-label="The contact">
-        {open ? (
+      {open && (
+        <section class="contacts__open" aria-label="The contact">
           <ContactCard key={open.contact?.id ?? 'new'} box={box} contact={open.contact} onBack={() => setOpen(null)} onChanged={changed} />
-        ) : (
-          <div class="notes__none"><p class="muted">{all.length ? 'Choose a contact.' : ''}</p></div>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }
@@ -127,7 +146,7 @@ function ContactCard({ box, contact, onBack, onChanged }: {
   return (
     <div class="contact-card">
       <div class="notes__tools">
-        <button type="button" class="btn notes__back" onClick={onBack} aria-label="Back to the contacts"><Ic name="chevron-left" /> Contacts</button>
+        <button type="button" class="btn contacts__back" onClick={onBack} aria-label="Back to the contacts"><Ic name="chevron-left" /> Contacts</button>
         {contact && <Button onClick={() => emailTo(box.id, contact.name ? `${contact.name} <${contact.email}>` : contact.email)}><Ic name="mail" /> Write</Button>}
         {contact && <Button variant="danger" onClick={() => setDeleting(true)}>Delete</Button>}
       </div>

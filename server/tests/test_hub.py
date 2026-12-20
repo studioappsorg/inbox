@@ -482,6 +482,14 @@ def test_people_add_their_own_domains_and_addresses_within_their_limits(app: Tes
         "domains": 1,
         "addresses": 2,
     }
+    # He changes one; a change to an address that's taken keeps the old one.
+    moved = app.put(f"{BASE}/me/addresses/benny@{domain}", json={"address": "benjamin"}, headers=as_ben)
+    assert moved.status_code == 200, moved.text
+    assert set(moved.json()["added"]) == {f"ben@{own}", f"benjamin@{domain}"}
+    taken = app.put(f"{BASE}/me/addresses/benjamin@{domain}", json={"address": f"ben@{own}"}, headers=as_ben)
+    assert taken.status_code == 409, taken.text
+    mine = app.get(f"{BASE}/me/addresses", headers=as_ben).json()
+    assert set(mine["added"]) == {f"ben@{own}", f"benjamin@{domain}"}
     # His domain's postmaster@ and abuse@ come to him (not shown in My settings), and don't count.
     assert not any(a.startswith(("postmaster@", "abuse@")) for a in mine["other_addresses"])
     his = next(m for m in app.get(f"{BASE}/mailboxes", headers=person()).json()["data"] if m["id"] == box_id)

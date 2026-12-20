@@ -529,8 +529,7 @@
 .vault__who { border: 0; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; justify-items: start; }
 .vault__who legend { font-weight: 600; font-size: 14px; margin-bottom: 4px; padding: 0; }
 
-/* Contacts (pages/Contacts.tsx): the Notes layout, a list of contacts and the open one */
-.shell--app .content:has(.contacts) { overflow: hidden; padding-bottom: 12px; }
+/* Contacts (pages/Contacts.tsx) */
 .contact-card { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
 .contact-card__form { padding: 18px 28px 30px; max-width: 520px; }
 .contact-card__form h2 { margin: 0 0 6px; font-size: 22px; overflow-wrap: anywhere; }
@@ -568,3 +567,18 @@
   background: var(--ui-accent-soft); color: var(--ui-accent-text); }
 .people__status .ic { width: 11px; height: 11px; vertical-align: 0; }
 .dns .ic { width: 18px; height: 18px; }
+
+/* Contacts' window (pages/Contacts.tsx): one column, where a new message opens */
+.contacts-window { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.contacts-window__whose { padding: 10px 14px 0; }
+.contacts-window__whose select { width: 100%; padding: 7px 10px; border: 1px solid var(--ui-input-border); border-radius: 9px; background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 14px; }
+.contacts { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.contacts__list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.contacts.has-open .contacts__list { display: none; }
+.contacts__search { display: flex; gap: 8px; padding: 10px 14px; }
+.contacts__search input { flex: 1; min-width: 0; padding: 7px 11px; border: 1px solid var(--ui-input-border); border-radius: 9px; background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: 14px; }
+.contacts__search .btn { padding: 6px 12px; font-size: 14px; white-space: nowrap; }
+.contacts__list .ui-empty, .contacts__list .empty-state { margin: 10px 14px; }
+.contacts__open { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.contacts__back { display: inline-flex; }
+.contacts .contact-card__form { padding: 14px 18px 24px; max-width: none; }

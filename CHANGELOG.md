@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.28.0 (20 Dec 2026)
+
+- **Contacts opens in a narrow window**, where a new message opens, over whatever you're doing.
+  It's one column: search, New, and the contacts by name; click one to change it, write to it
+  or delete it. Write opens the new message on top. With a team's contacts too, a list at the
+  top chooses whose.
+- **Settings shows only for Owners.** Other people no longer see it, greyed out, in the top bar.
+- **My settings → Addresses** shows for people an Owner lets add their own addresses or domains.
+  They can now **change** an address they added as well as add and remove it; if the new one
+  can't be had, the old one stays.
+
 ## 0.27.0 (20 Dec 2026)
 
 **Choose the address when you invite someone, and let them add their own.** Needs StudioHub

@@ -10,7 +10,7 @@ import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
 import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, PasswordsIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
-import { ContactsScreen } from './Contacts';
+import { ContactsWindow, openContacts, useContactsOpen } from './Contacts';
 import { FilesScreen } from './Files';
 import { NotesScreen, quickNote } from './Notes';
 import { PasswordsScreen } from './Passwords';
@@ -18,19 +18,28 @@ import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
 
+/** The screen before Contacts was asked for, to stay on while its window opens. */
+let before = '/mail';
+
 export function Shell() {
   const raw = usePath();
   const { session } = useSession();
   useEffect(() => {
     if (raw === '/') navigate(session.mailbox ? '/mail' : session.user.role === 'owner' ? '/settings/domain' : '/mail', { replace: true });
+    // Contacts is a window over the screen you were on, not a screen of its own.
+    else if (raw === '/contacts' || raw.startsWith('/contacts/')) {
+      openContacts(decodeURIComponent(raw.split('/')[2] ?? ''));
+      navigate(before, { replace: true });
+    } else before = raw + location.search;
   }, [raw]);
-  const path = raw === '/' ? '/mail' : raw;
+  // Meanwhile the screen you were on stays as it is (a message being written stays open).
+  const contacts = raw === '/contacts' || raw.startsWith('/contacts/');
+  const path = raw === '/' ? '/mail' : contacts ? before.split('?')[0]! : raw;
   const query = location.search;
 
   if (path === '/mail' || match('/mail/:box', path)) {
     return <MailScreen box={match('/mail/:box', path)?.box ?? null} />;
   }
-  if (path === '/contacts' || path.startsWith('/contacts/')) return <ContactsScreen path={path} />;
   if (path === '/calendar') return <CalendarScreen />;
   if (path === '/files' || path.startsWith('/files/')) return <FilesScreen path={path} />;
   if (path === '/notes' || path.startsWith('/notes/')) return <NotesScreen path={path} />;
@@ -62,9 +71,10 @@ export function AppBar() {
   const { session, signOut } = useSession();
   const [theme, setTheme] = useTheme();
   const owner = session.user.role === 'owner';
+  // Settings is the business's: only Owners see it.
   const items: ToolbarItem[] = [
     { href: '/me/signature', label: 'My settings', also: ['/me'] },
-    settingsItem('/settings/domain', owner, null, 'Settings'),
+    ...(owner ? [settingsItem('/settings/domain', true, null, 'Settings')] : []),
   ];
   return (
     <Toolbar
@@ -98,6 +108,7 @@ export function Screen({ path, left, children }: { path: string; left?: PanelCon
       <Workspace left={left ?? { title: 'What to do next', body: <NextSteps /> }} rail={<Rail path={path} />}>
         <main class="content" ref={main}><div class="content__page">{children}</div></main>
       </Workspace>
+      <ContactsWindow />
       <UnlockHost />
     </div>
   );
@@ -116,10 +127,10 @@ export function setUnread(count: number): void {
 
 /** Where each tool was last left (folder, week, folder of files), so going back lands there. */
 const KEY = 'ib_last_';
-export function rememberPlace(tool: 'mail' | 'contacts' | 'calendar' | 'files' | 'notes', address: string): void {
+export function rememberPlace(tool: 'mail' | 'calendar' | 'files' | 'notes', address: string): void {
   try { sessionStorage.setItem(KEY + tool, address); } catch { /* private mode: no memory */ }
 }
-function lastPlace(tool: 'mail' | 'contacts' | 'calendar' | 'files' | 'notes', fallback: string): string {
+function lastPlace(tool: 'mail' | 'calendar' | 'files' | 'notes', fallback: string): string {
   try { return sessionStorage.getItem(KEY + tool) || fallback; } catch { return fallback; }
 }
 
@@ -127,6 +138,7 @@ const FILES = true;
 
 function Rail({ path }: { path: string }) {
   const [count, setCount] = useState(unread);
+  const contacts = useContactsOpen();
   useEffect(() => {
     const l = () => setCount(unread);
     unreadListeners.add(l);
@@ -136,7 +148,7 @@ function Rail({ path }: { path: string }) {
   return (
     <ToolRail label="Mail, contacts, calendar, files, notes and passwords" items={[
       { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: <MailIcon />, count, active: on('mail') },
-      { href: on('contacts') ? '/contacts' : lastPlace('contacts', '/contacts'), label: 'Contacts', icon: <ContactsIcon />, active: on('contacts') },
+      { href: '/contacts', label: 'Contacts', icon: <ContactsIcon />, active: contacts },
       { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: <CalendarIcon />, active: on('calendar') },
       ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: <FilesIcon />, active: on('files') }] : []),
       { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: <NotesIcon />, active: on('notes') },
