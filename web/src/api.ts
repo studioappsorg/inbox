@@ -93,6 +93,10 @@ export interface User {
   created_at: string;
   last_login_at: string | null;
   mailbox?: { id: string; address: string; status: MailboxStatus } | null;
+  /** Invited, and hasn't chosen a password yet. */
+  invited?: boolean;
+  recovery_email?: string;
+  two_step?: boolean;
 }
 
 export interface Session {
@@ -255,6 +259,13 @@ export interface AllSettings {
   server: { hostname: string; ip: string; hub: boolean; ports: { smtp: number; imaps: number; submission: number; submissions: number } };
   attention: AttentionItem[];
   mail_server: ServerStatus;
+  branding: Branding;
+}
+
+export interface BrandAddress { line1: string; line2: string; city: string; region: string; postcode: string; country: string }
+export interface Branding {
+  from_hub: boolean; logo: string; accent: string; default_accent: string; email_footer: string;
+  trading_name: string; address: BrandAddress; shown_name: string;
 }
 
 export interface DnsRecord {

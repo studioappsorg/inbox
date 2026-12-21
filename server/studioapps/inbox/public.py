@@ -38,6 +38,28 @@ def _links(request: Request) -> devices.SetupLinks:
     return links
 
 
+@router.get("/p/logo/{name}")
+def logo(name: str, request: Request) -> Response:
+    """The logo in Inbox's emails (Settings > Branding): fetched by mail apps, without signing in."""
+    from . import branding
+
+    settings: Settings = request.app.state.settings
+    if settings.hub or not re.fullmatch(r"logo-[0-9a-f]{12}\.(png|jpg|gif|webp)", name):
+        return Response(status_code=404)
+    conn = connect(settings.database_path)
+    try:
+        found = branding.logo_file(conn, name)
+    finally:
+        conn.close()
+    if found is None:
+        return Response(status_code=404)
+    return Response(
+        bytes(found["data"]),
+        media_type=found["type"],
+        headers={"Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 @router.get("/p/{token}")
 def phone_page(token: str, request: Request) -> Response:
     setup = _links(request).get(token)

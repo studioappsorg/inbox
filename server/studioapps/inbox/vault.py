@@ -263,14 +263,9 @@ def export_for(
 def send_export_link(settings: Settings, conn: sqlite3.Connection, to: str, link: str, until: str) -> bool:
     """Email the one-off link to the person's outside address, through the business's sending
     (Inbox's relay, or StudioHub's). False (logged) when it couldn't be sent."""
-    from studioapps.mail import HubSender, MailError, Message, SmtpSender
+    from . import emaillook, outbound
 
-    from . import emaillook
-    from .repositories import settings as stored
-
-    look = emaillook.look(conn)
-    domain = stored.get_group(conn, "mail", stored.MailDomain).domain or "localhost"
-    business = look.name or "your workplace"
+    business = emaillook.look(conn).name or "your workplace"
     text = (
         f"Your mailbox at {business} is closing on {until[:10]}. The passwords you kept in My Vault "
         "go with it, so here's a one-off link to take them with you.\n\n"
@@ -280,22 +275,4 @@ def send_export_link(settings: Settings, conn: sqlite3.Connection, to: str, link
         f"{business} can open them.\n\n"
         "The link works once, until your mailbox closes."
     )
-    message = Message(
-        to=to, subject="Take your passwords with you", text=text,
-        html=emaillook.page(look, text, button="Take my passwords"),
-        from_name=f"{business} Inbox", from_email=f"postmaster@{domain}",
-    )  # fmt: skip
-    relay = stored.get_group(conn, "relay", stored.Relay)
-    try:
-        if relay.configured:
-            SmtpSender(relay.host, relay.port, relay.security, relay.username, relay.password).send(message)
-        elif settings.hub and settings.hub_url and settings.app_credential:
-            hub = HubSender(settings.hub_url, "inbox", settings.account_name or "", settings.app_credential)
-            hub.send(message)
-        else:
-            log.warning("No way to send the My Vault export link to %s: sending isn't set up", to)
-            return False
-    except MailError as exc:
-        log.warning("Couldn't send the My Vault export link to %s: %s", to, exc)
-        return False
-    return True
+    return outbound.send(settings, conn, to, "Take your passwords with you", text, button="Take my passwords")

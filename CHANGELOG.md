@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.37.0 (22 Dec 2026)
+
+Inbox on its own now does what StudioHub does for it.
+
+- **Invitations.** Add a person by their current email address: they get an invitation to choose
+  their own password, then sign in with their new Inbox address. If sending isn't set up yet, you
+  get the link to pass on. People still waiting show as Invited, with Send again.
+- **Forgotten your password?** on the sign-in screen emails a link to choose a new one, to the
+  person's recovery address outside Inbox (My settings > Sign-in).
+- **Two-step sign-in and passkeys.** My settings > Sign-in: an authenticator app, passkeys and
+  recovery codes, and changing your password. Passkeys can sign in on their own. Owners can turn
+  off someone's two-step sign-in if they've lost their phone and codes.
+- **Branding.** Settings > Branding: the logo, accent colour, footer and address in Inbox's emails
+  (invitations, resets, notices), with a preview. Light accents now get dark words on their buttons.
+- Behind StudioHub nothing changes: these are StudioHub's.
+
 ## 0.36.0 (22 Dec 2026)
 
 - **A status bar along the bottom.** It marks where Inbox ends, so you can see nothing is hidden

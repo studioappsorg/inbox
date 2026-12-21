@@ -5,11 +5,11 @@ from __future__ import annotations
 import os
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import dns, domains, mailboxes
+from .. import branding, dns, domains, mailboxes
 from ..db import transaction
 from ..deps import AppSettings, Db, OwnerPrincipal, UserPrincipal
 from ..errors import ProblemError
@@ -51,6 +51,7 @@ def _all(conn: Db, settings: AppSettings, request: Request) -> dict[str, Any]:
         },
         "attention": attention(conn),
         "mail_server": mail.status(),
+        "branding": branding.current(conn, settings),
     }
 
 
@@ -65,6 +66,51 @@ def put_business(
 ) -> dict[str, Any]:
     with transaction(conn):
         stored.put_group(conn, "business", body)
+    return _all(conn, settings, request)
+
+
+def _not_hub(settings: AppSettings) -> None:
+    if settings.hub:
+        raise ProblemError(
+            409,
+            "from-studiohub",
+            "Set in StudioHub",
+            "Change the logo and look in StudioHub's Business settings.",
+        )
+
+
+@router.put("/branding", summary="The look of Inbox's emails: accent, footer and business details")
+def put_branding(
+    body: branding.BrandingIn, conn: Db, settings: AppSettings, request: Request, _: OwnerPrincipal
+) -> dict[str, Any]:
+    _not_hub(settings)
+    branding.ready(conn)
+    with transaction(conn):
+        branding.save(conn, body)
+    return _all(conn, settings, request)
+
+
+@router.post("/branding/logo", summary="Upload the logo for Inbox's emails (PNG, JPEG, GIF or WebP)")
+async def put_logo(
+    conn: Db, settings: AppSettings, request: Request, _: OwnerPrincipal, file: Annotated[UploadFile, File()]
+) -> dict[str, Any]:
+    _not_hub(settings)
+    branding.ready(conn)
+    data = await file.read(branding.LOGO_MAX + 1)
+    try:
+        with transaction(conn):
+            branding.set_logo(conn, settings, data)
+    except branding.LogoProblem as exc:
+        raise ProblemError(422, "bad-logo", str(exc), None) from exc
+    return _all(conn, settings, request)
+
+
+@router.delete("/branding/logo", summary="Take the logo away (emails show the business's name)")
+def delete_logo(conn: Db, settings: AppSettings, request: Request, _: OwnerPrincipal) -> dict[str, Any]:
+    _not_hub(settings)
+    branding.ready(conn)
+    with transaction(conn):
+        branding.remove_logo(conn)
     return _all(conn, settings, request)
 
 

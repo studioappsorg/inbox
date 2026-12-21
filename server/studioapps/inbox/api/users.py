@@ -13,7 +13,8 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Request, Response
 from pydantic import EmailStr, Field
 
-from .. import accounts, addresses, domains, mailboxes
+from .. import accounts, addresses, domains, mailboxes, outbound, signin
+from .. import own_addresses as own
 from ..db import transaction
 from ..deps import AppSettings, Db, OwnerPrincipal, UserPrincipal
 from ..errors import ProblemError, not_found
@@ -31,9 +32,16 @@ class UserCreate(Strict):
     """After the @: one of the business's domains (id or name). Empty: the primary."""
     email: EmailStr | None = None
     """What they sign in with. Empty: their new address."""
-    password: Annotated[str, Field(min_length=1, max_length=200)]
+    invite: EmailStr | None = None
+    """Send an invitation to this address, outside Inbox: they choose their own password from it,
+    and it's kept as their recovery address. Without it, `password` is needed instead."""
+    password: Annotated[str, Field(max_length=200)] = ""
     """A starting password to pass on to them; they can change it after signing in."""
     role: Role = "user"
+    own_domains: Annotated[int, Field(ge=0, le=own.LIMIT_MAX)] = 0
+    """How many domains of their own they may add (My settings > Addresses)."""
+    own_addresses: Annotated[int, Field(ge=0, le=own.LIMIT_MAX)] = 0
+    """How many addresses of their own they may add."""
 
 
 class UserUpdate(Strict):
@@ -48,6 +56,9 @@ def _owners(conn: sqlite3.Connection) -> int:
 
 def _public(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
     found = accounts.public_user(row)
+    found["invited"] = row["password_hash"] == signin.UNUSABLE_PASSWORD
+    found["recovery_email"] = row["recovery_email"]
+    found["two_step"] = signin.has_factor(conn, row["id"])
     mine = mailboxes.of_user(conn, row["id"])
     found["mailbox"] = (
         {"id": mine["id"], "address": mailboxes.address_of(conn, mine), "status": mine["status"]}
@@ -86,8 +97,12 @@ def _hub_does(request: Request) -> None:
         )
 
 
-@router.post("", status_code=201, summary="Add a person (and their mailbox)")
-def add_user(body: UserCreate, request: Request, conn: Db, _: OwnerPrincipal) -> dict[str, Any]:
+@router.post("", status_code=201, summary="Add a person (and their mailbox), or invite them")
+def add_user(
+    body: UserCreate, request: Request, conn: Db, settings: AppSettings, _: OwnerPrincipal
+) -> dict[str, Any]:
+    """With `invite`, they get an email with a link to choose their own password (shown here too,
+    as `invite_url`, to pass on if the email can't go: Settings > Sending isn't set up)."""
     _hub_does(request)
     server = request.app.state.mail
     if domains.default(conn) is None:
@@ -102,24 +117,70 @@ def add_user(body: UserCreate, request: Request, conn: Db, _: OwnerPrincipal) ->
     if clash:
         raise ProblemError(409, "address-taken", "That address is taken", f"{local}@{at} is {clash}.")
     email = normalise_email(str(body.email) if body.email else f"{local}@{at}")
-    problem = accounts.password_problem(body.password, email)
-    if problem:
-        raise ProblemError(422, "weak-password", "Choose a stronger password", problem)
+    invite = normalise_email(str(body.invite)) if body.invite else ""
+    if invite and signin.is_ours(conn, invite):
+        raise ProblemError(
+            422, "invite-inside", "Use an address outside Inbox",
+            "The invitation goes to an address they can read now, before their new one works.",
+        )  # fmt: skip
+    if not invite:
+        problem = accounts.password_problem(body.password, email)
+        if problem:
+            raise ProblemError(422, "weak-password", "Choose a stronger password", problem)
     try:
         with transaction(conn):
             user_id = accounts.create_user(
-                conn, email=email, name=body.name, password=body.password, role=body.role
+                conn, email=email, name=body.name, password=body.password or "-", role=body.role
             )
+            if invite:
+                conn.execute(
+                    "UPDATE users SET password_hash = ?, recovery_email = ? WHERE id = ?",
+                    (signin.UNUSABLE_PASSWORD, invite, user_id),
+                )
     except sqlite3.IntegrityError:
         raise ProblemError(409, "email-exists", "Already here", f"{email} can already sign in.") from None
     try:
-        mailboxes.create_person(server, conn, user_id, local, domain_id)
+        mailbox_id = mailboxes.create_person(server, conn, user_id, local, domain_id)
     except ProblemError:
         with transaction(conn):  # no half-made person: try again once the mail server is happy
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         raise
+    if body.own_domains or body.own_addresses:
+        with transaction(conn):
+            own.set_limits(conn, mailbox_id, own_domains=body.own_domains, own_addresses=body.own_addresses)
     row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    return _public(conn, row)
+    found = _public(conn, row)
+    if invite:
+        found["invite_url"] = signin.send_invitation(settings, conn, user_id, invite, f"{local}@{at}")
+        found["invite_sent"] = outbound.can_send(settings, conn)
+    return found
+
+
+@router.post("/{user_id}/invite", summary="Send someone's invitation again (a new link)")
+def resend_invite(
+    user_id: str, request: Request, conn: Db, settings: AppSettings, _: OwnerPrincipal
+) -> dict[str, Any]:
+    _hub_does(request)
+    row = conn.execute("SELECT * FROM users WHERE id = ? AND active = 1", (user_id,)).fetchone()
+    if row is None:
+        raise not_found("Person", user_id)
+    if row["password_hash"] != signin.UNUSABLE_PASSWORD or not row["recovery_email"]:
+        raise ProblemError(409, "not-invited", "They've already chosen a password", None)
+    mine = mailboxes.of_user(conn, user_id)
+    address = mailboxes.address_of(conn, mine) if mine else row["email"]
+    url = signin.send_invitation(settings, conn, user_id, row["recovery_email"], address)
+    return {"invite_url": url, "invite_sent": outbound.can_send(settings, conn)}
+
+
+@router.post("/{user_id}/clear-two-step", status_code=204, summary="Turn off someone's two-step sign-in")
+def clear_two_step(user_id: str, request: Request, conn: Db, _: OwnerPrincipal) -> None:
+    """For someone who's lost their phone and their recovery codes: they sign in with just their
+    password again, and can set it up anew."""
+    _hub_does(request)
+    if conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is None:
+        raise not_found("Person", user_id)
+    with transaction(conn):
+        signin.clear(conn, user_id)
 
 
 @router.patch("/{user_id}", summary="Change someone's role or name")

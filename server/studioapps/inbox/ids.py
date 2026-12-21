@@ -16,6 +16,7 @@ PREFIXES: Final = {
     "export": "exp",
     "label": "lbl",
     "domain": "dom",
+    "factor": "fac",
 }
 
 

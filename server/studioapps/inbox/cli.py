@@ -131,6 +131,24 @@ def _reset_password(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reset_two_step(args: argparse.Namespace) -> int:
+    from .schemas import normalise_email
+    from .signin import clear
+
+    settings = Settings.from_env()
+    migrate(settings)
+    conn = connect(settings.database_path)
+    with transaction(conn):
+        row = conn.execute("SELECT id FROM users WHERE email = ?", (normalise_email(args.email),)).fetchone()
+        gone = clear(conn, row["id"]) if row else 0
+    conn.close()
+    if not row:
+        print("No one signs in with that email address.", file=sys.stderr)
+        return 1
+    print(f"Two-step sign-in is off for {args.email} ({gone} removed): their password alone signs in.")
+    return 0
+
+
 def _mail_log(args: argparse.Namespace) -> int:
     settings = Settings.from_env()
     logs = sorted((settings.stalwart_dir / "logs").glob("stalwart.log*"))
@@ -203,6 +221,12 @@ def main(argv: list[str] | None = None) -> int:
         "--account", default=os.environ.get("INBOX_ACCOUNT", ""), help="Behind StudioHub: the account"
     )
     reset.set_defaults(run=_reset_password)
+
+    two = commands.add_parser(
+        "reset-two-step", help="Turn off two-step sign-in for someone who's lost their phone and codes"
+    )
+    two.add_argument("--email", required=True)
+    two.set_defaults(run=_reset_two_step)
 
     mail_log = commands.add_parser("mail-log", help="The end of the mail server's log")
     mail_log.add_argument("--lines", type=int, default=200)
