@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.34.0 (21 Dec 2026)
+
+**My Vault: your own passwords, in Inbox.** (Vault-Design.md, in the passwords repo)
+
+- **My Vault on the toolbar**, for everyone with a mailbox: logins, bank accounts, cards, secure
+  notes, and Wi-Fi and devices. Search, copy, a strong-password maker, and the notes on any item can
+  be kept locked too.
+- **Only the person can open it.** Passwords, PINs, card numbers and other secrets are locked in
+  the person's own browser with their **My Vault passphrase** (Argon2id and AES-256-GCM) before
+  Inbox sees them; Inbox then seals everything again with its own key. Owners have no settings for
+  it and no way in. Names, websites, usernames and published details like bank account numbers
+  show without the passphrase; secrets need it.
+- **Locks itself** after 15 minutes without use, and when the tab closes.
+- **A recovery code**, shown once when it's set up, is the only way back in if the passphrase is
+  forgotten. Without either, the person can only start again with an empty vault.
+- **Import** from the CSV that Chrome, Edge, Safari, Firefox, Bitwarden, 1Password and others
+  export, and **export** to CSV (Bitwarden's format, which other password managers import).
+- **Kept as long as the mailbox.** When someone leaves, their vault stays with their mail and goes
+  when the mailbox is deleted. When the mailbox is set to be deleted, they're emailed a one-off
+  link, at the outside address they were invited with (behind StudioHub), to a page where their
+  passphrase opens their passwords on their own device and saves them. The link works once, until
+  the mailbox goes. On its own, Inbox has no outside address for people, so they export before
+  they leave.
+
 ## 0.33.0 (21 Dec 2026)
 
 - **The Passwords button is gone from the toolbar.** The separate Passwords app it opened has been

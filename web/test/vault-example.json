@@ -1,0 +1,24 @@
+{
+  "about": "A fixed My Vault example (src/vault/core.ts, version 1), opened by the web tests and server/tests/test_vault.py.",
+  "passphrase": "Swan River sunset 1829",
+  "recovery_code": "2XNZ3-KT26T-VX4YD-98MM7-4TNTQ",
+  "keys": {
+    "kdf": {
+      "name": "argon2id",
+      "memory": 65536,
+      "iterations": 3,
+      "parallelism": 1,
+      "salt": "MzzVRjSmeLsugcsbPD3VWQ"
+    },
+    "by_passphrase": "v1.lSNedO2LXeemeL-2.vcW7yAGEVEGlyMZJQBN6y6z7--CoZ74pv0bOohHetM8Lvb_G0LLWijM_xhM7HQOi",
+    "by_recovery": "v1.Tn70pVr41ym7MxBL.1LfDFFBfvYhMx1_ezSptDDerRKSrmA8bCs-QO85F3vyxdIE9tFSZT9XWh5Omz8sR"
+  },
+  "item": {
+    "id": "vlt_pnS3e0KH5bDw0P8mVBL7bQJv",
+    "plain": {
+      "password": "Gate-code-7730-Swan!",
+      "totp": "JBSWY3DPEHPK3PXP"
+    },
+    "secrets": "v1.cwidfqZZwkYqTAei.USUrfSU41L0i3PMfJVLPlbUlEutgc3meoT9K4bmIFSwItf30oUFvoxj5L8MuWuepHmnJBzLJYr8sRWeiJpyb5DXa31Q9P13c2yNsqIo"
+  }
+}
