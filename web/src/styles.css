@@ -575,3 +575,7 @@
 .contacts__back { display: inline-flex; }
 .contacts .contact-card__form { padding: 14px 18px 24px; max-width: none; }
 
+
+/* The Passwords button on the toolbar: a dot while the person hasn't set up their vault. */
+.rail-mark { position: relative; display: grid; place-items: center; }
+.rail-mark--todo::after { content: ''; position: absolute; top: -2px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--ui-accent); box-shadow: 0 0 0 2px var(--ui-surface, #fff); }

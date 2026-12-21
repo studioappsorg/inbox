@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.32.0 (21 Dec 2026)
+
+- **A Passwords button on the toolbar**, for people who have the new Passwords app in StudioHub.
+  It opens Passwords, and has a dot until the person has set up their vault. Inbox only asks
+  Passwords whether the vault is set up: it never sees any passwords, which only the person's own
+  device can read. Without the Passwords app there's no button.
+
 ## 0.31.0 (21 Dec 2026)
 
 - **Passwords is taken out of Inbox.** The Passwords screen, its settings and the bundled

@@ -1,6 +1,7 @@
 /** The signed-in layout: the app bar across the top, then the current screen, with what to do
  * next (or the folders, calendars or files of the tool you're in) on the left, and Mail, Contacts,
- * Calendar, Files and Notes on the toolbar down the right. */
+ * Calendar, Files and Notes on the toolbar down the right, and Passwords (its own app) when the
+ * person has it. */
 
 import { UnlockHost } from '../crypto/unlock';
 import { PanelButtons, ToolRail, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
@@ -8,7 +9,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
-import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon } from '../icons';
+import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, PasswordsIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
 import { ContactsWindow, openContacts, useContactsOpen } from './Contacts';
 import { FilesScreen } from './Files';
@@ -24,6 +25,8 @@ export function Shell() {
   const raw = usePath();
   const { session } = useSession();
   useEffect(() => {
+    // Passwords is its own app in StudioHub: the toolbar's button goes there.
+    if (raw === '/passwords') { location.assign('/passwords/'); return; }
     if (raw === '/') navigate(session.mailbox ? '/mail' : session.user.role === 'owner' ? '/settings/domain' : '/mail', { replace: true });
     // Contacts is a window over the screen you were on, not a screen of its own.
     else if (raw === '/contacts' || raw.startsWith('/contacts/')) {
@@ -134,9 +137,24 @@ function lastPlace(tool: 'mail' | 'calendar' | 'files' | 'notes', fallback: stri
 
 const FILES = true;
 
+/** Passwords, when StudioHub has it and gives it to this person: is their vault set up? (Inbox
+ * can't see the passwords themselves: only the person's own device can read their vault.) */
+type Vault = { setUp: boolean } | null;
+let vaultStatus: Promise<Vault> | null = null;
+function passwordsStatus(): Promise<Vault> {
+  if (!HUB) return Promise.resolve(null);
+  vaultStatus ??= fetch('/passwords/api/v1/me', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((me: { vault?: { set_up?: boolean } } | null) => (me && me.vault ? { setUp: !!me.vault.set_up } : null))
+    .catch(() => null);
+  return vaultStatus;
+}
+
 function Rail({ path }: { path: string }) {
   const [count, setCount] = useState(unread);
+  const [vault, setVault] = useState<Vault>(null);
   const contacts = useContactsOpen();
+  useEffect(() => { void passwordsStatus().then(setVault); }, []);
   useEffect(() => {
     const l = () => setCount(unread);
     unreadListeners.add(l);
@@ -150,6 +168,10 @@ function Rail({ path }: { path: string }) {
       { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: <CalendarIcon />, active: on('calendar') },
       ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: <FilesIcon />, active: on('files') }] : []),
       { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: <NotesIcon />, active: on('notes') },
+      ...(vault ? [{
+        href: '/passwords', label: 'Passwords',
+        icon: <span class={`rail-mark${vault.setUp ? '' : ' rail-mark--todo'}`} title={vault.setUp ? undefined : 'Set up your vault'}><PasswordsIcon /></span>,
+      }] : []),
     ]} />
   );
 }
