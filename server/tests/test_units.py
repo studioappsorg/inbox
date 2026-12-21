@@ -183,3 +183,40 @@ def test_notices_are_in_the_business_look(conn: sqlite3.Connection) -> None:
     assert 'src="https://hub.example.com/b/logo.png"' in page
     assert "Thanks.<br>Northbeam Studio<br>12 Hay St<br>Perth" in page
     assert "Empty &lt;Deleted&gt;." in page
+
+
+def test_the_web_app_page_runs_only_its_own_scripts(tmp_path: Path) -> None:
+    """The page's Content Security Policy: scripts only from Inbox's address and the page's own
+    inline ones (by hash), so a script slipped in anywhere wouldn't run (My Vault, unlocked, lives in
+    the page's memory). Pictures from anywhere over HTTPS (emails'), WebAssembly for My Vault."""
+    import base64
+    import hashlib
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from studioapps.inbox import web
+
+    site = tmp_path / "dist"
+    site.mkdir()
+    (site / "index.html").write_text(
+        "<!doctype html><html><head><script>var t=1</script></head><body></body></html>"
+    )
+    for hub, ancestors in ((False, "'none'"), (True, "'self'")):
+        settings = replace(Settings(data_dir=tmp_path / "data"), web_dir=site, hub=hub)
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.state.settings = settings
+        app.include_router(web.router)
+        page = TestClient(app).get("/mail")
+        policy = dict(p.split(" ", 1) for p in page.headers["content-security-policy"].split("; "))
+        inline = ["var t=1", f"window.__BASE__={'""'}"] + (["window.__HUB__=true"] if hub else [])
+        for script in inline:
+            digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+            assert f"'sha256-{digest}'" in policy["script-src"], script
+        assert policy["script-src"].startswith("'self' 'wasm-unsafe-eval'")
+        assert "'unsafe-inline'" not in policy["script-src"] and "'unsafe-eval'" not in policy["script-src"]
+        assert policy["default-src"] == "'self'" and policy["object-src"] == "'none'"
+        assert policy["connect-src"] == "'self'" and "https:" in policy["img-src"]
+        assert policy["frame-ancestors"] == ancestors
