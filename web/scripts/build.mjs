@@ -25,6 +25,12 @@ const options = {
   logLevel: 'info',
 };
 
+// The one-off My Vault export page for someone who has left (served at /p/vault/export.js): one
+// file of its own, since it's reached without signing in, away from the app's other files.
+const exportPage = {
+  ...options, entryPoints: { 'vault-export': 'src/vault/export-page.ts' }, entryNames: '[name]', splitting: false,
+};
+
 const STATIC = [['index.html', 'dist/index.html']];
 // The shared look (@studioapps/ui) first, then Inbox's own styles on top of it.
 const STYLES = ['node_modules/@studioapps/ui/src/ui.css', 'node_modules/@studioapps/ui/src/app.css', 'src/styles.css'];
@@ -35,6 +41,7 @@ for (const [from, to] of STATIC) await copyFile(from, to);
 await styles();
 if (watch) {
   await (await context(options)).watch();
+  await (await context(exportPage)).watch();
   if (process.argv.includes('--with-parent')) {
     // The server holds our stdin open; when it stops, stdin closes and so do we.
     process.stdin.on('close', () => process.exit(0));
@@ -48,4 +55,5 @@ if (watch) {
   watchFile('src/styles.css', () => styles().then(() => console.log('[watch] styles')).catch(() => {}));
 } else {
   await build(options);
+  await build(exportPage);
 }

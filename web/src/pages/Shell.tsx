@@ -1,6 +1,6 @@
 /** The signed-in layout: the app bar across the top, then the current screen, with what to do
  * next (or the folders, calendars or files of the tool you're in) on the left, and Mail, Contacts,
- * Calendar, Files and Notes on the toolbar down the right. */
+ * Calendar, Files, Notes and My Vault on the toolbar down the right. */
 
 import { UnlockHost } from '../crypto/unlock';
 import { PanelButtons, ToolRail, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
@@ -8,7 +8,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
-import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon } from '../icons';
+import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, VaultIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
 import { ContactsWindow, openContacts, useContactsOpen } from './Contacts';
 import { FilesScreen } from './Files';
@@ -16,6 +16,7 @@ import { NotesScreen, quickNote } from './Notes';
 import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
+import { VaultScreen } from './Vault';
 
 /** The screen before Contacts was asked for, to stay on while its window opens. */
 let before = '/mail';
@@ -42,6 +43,7 @@ export function Shell() {
   if (path === '/calendar') return <CalendarScreen />;
   if (path === '/files' || path.startsWith('/files/')) return <FilesScreen path={path} />;
   if (path === '/notes' || path.startsWith('/notes/')) return <NotesScreen path={path} />;
+  if (path === '/vault' || path.startsWith('/vault/')) return <VaultScreen path={path} />;
   if (path.startsWith('/settings')) {
     return <SettingsScreen path={path} address={path + query} />;
   }
@@ -144,12 +146,13 @@ function Rail({ path }: { path: string }) {
   }, []);
   const on = (tool: string) => path === `/${tool}` || path.startsWith(`/${tool}/`);
   return (
-    <ToolRail label="Mail, contacts, calendar, files and notes" items={[
+    <ToolRail label="Mail, contacts, calendar, files, notes and My Vault" items={[
       { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: <MailIcon />, count, active: on('mail') },
       { href: '/contacts', label: 'Contacts', icon: <ContactsIcon />, active: contacts },
       { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: <CalendarIcon />, active: on('calendar') },
       ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: <FilesIcon />, active: on('files') }] : []),
       { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: <NotesIcon />, active: on('notes') },
+      { href: '/vault', label: 'My Vault', icon: <VaultIcon />, active: on('vault') },
     ]} />
   );
 }

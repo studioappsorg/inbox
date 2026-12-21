@@ -29,6 +29,7 @@ from .api import domains as domains_api
 from .api import files as files_api
 from .api import notes as notes_api
 from .api import settings as settings_api
+from .api import vault as vault_api
 from .config import Settings
 from .db import migrate
 from .server import MailServer
@@ -132,11 +133,13 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
         calendar_api,
         files_api,
         notes_api,
+        vault_api,
         contacts_api,
     ):
         v1.include_router(module.router)
     v1.include_router(mailboxes.exports_router)
     app.include_router(v1)
+    app.include_router(vault_api.public_router)  # before /p/{token}: the one-off My Vault export
     app.include_router(public.router)
     app.include_router(links_page.router)
     app.include_router(dav.router)

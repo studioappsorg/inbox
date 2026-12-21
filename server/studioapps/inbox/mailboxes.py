@@ -645,6 +645,11 @@ def start_forwarding(
     except (NotReady, JmapError, MailServerDown) as exc:
         raise problem_from(exc) from None
     until = _iso(datetime.now(UTC) + timedelta(days=days))
+    leaver = (
+        conn.execute("SELECT email FROM users WHERE id = ?", (row["user_id"],)).fetchone()
+        if row["user_id"]
+        else None
+    )
     with transaction(conn):
         conn.execute(
             "UPDATE mailboxes SET status = 'forwarding', forward_to = ?, delete_after = ?,"
@@ -657,6 +662,23 @@ def start_forwarding(
             f"{row['local_part']}@ forwards to {target_address or 'nobody'} until {until[:10]},"
             " then it's deleted",
         )
+    _offer_vault_export(server, conn, row, leaver["email"] if leaver else "", until)
+
+
+def _offer_vault_export(
+    server: MailServer, conn: sqlite3.Connection, row: sqlite3.Row, to: str, until: str
+) -> None:
+    """Their passwords in My Vault go with the mailbox: email them a one-off link to take them,
+    to their outside address (never to the mailbox that's closing). Best effort."""
+    from . import vault
+
+    own = {a.lower() for a in addresses_of(conn, row)}
+    if not to or to.lower() in own:
+        return
+    settings = server.settings
+    token = vault.offer_export(settings, conn, row, to, until)
+    if token:
+        vault.send_export_link(settings, conn, to, f"{settings.public_url}/p/vault/{token}", until)
 
 
 def extend(conn: sqlite3.Connection, mailbox_id: str, days: int) -> None:
