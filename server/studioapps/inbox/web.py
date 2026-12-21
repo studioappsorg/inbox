@@ -16,6 +16,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from . import __version__
 from .config import Settings
 
 router = APIRouter(include_in_schema=False)
@@ -69,7 +70,10 @@ def _index(settings: Settings) -> tuple[str, str]:
     key = (str(path), path.stat().st_mtime, settings.base_path, settings.hub)
     if key not in _index_cache:
         base = settings.base_path
-        tag = f'<base href="{base}/"><script>window.__BASE__={json.dumps(base)}</script>'
+        tag = (
+            f'<base href="{base}/"><script>window.__BASE__={json.dumps(base)};'
+            f"window.__VERSION__={json.dumps(__version__)}</script>"
+        )
         if settings.hub:
             tag += '<script>window.__HUB__=true</script><script src="/_hub/bar.js" defer></script>'
         page = path.read_text(encoding="utf-8").replace("<head>", "<head>" + tag, 1)

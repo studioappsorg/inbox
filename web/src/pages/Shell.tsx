@@ -8,6 +8,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
+import { api, sizeText } from '../api';
 import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, VaultIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
 import { ContactsWindow, openContacts, useContactsOpen } from './Contacts';
@@ -98,8 +99,8 @@ export function AppBar() {
   );
 }
 
-/** One screen. `left` replaces the usual "what to do next". */
-export function Screen({ path, left, children }: { path: string; left?: PanelContent; children: ComponentChildren }) {
+/** One screen. `left` replaces the usual "what to do next"; `status` is what the screen says in the status bar. */
+export function Screen({ path, left, status, children }: { path: string; left?: PanelContent; status?: ComponentChildren; children: ComponentChildren }) {
   const main = useRef<HTMLElement>(null);
   useEffect(() => main.current?.scrollTo(0, 0), [path]);
   return (
@@ -108,9 +109,70 @@ export function Screen({ path, left, children }: { path: string; left?: PanelCon
       <Workspace left={left ?? { title: 'What to do next', body: <NextSteps /> }} rail={<Rail path={path} />}>
         <main class="content" ref={main}><div class="content__page">{children}</div></main>
       </Workspace>
+      <StatusBar>{status}</StatusBar>
       <ContactsWindow />
       <UnlockHost />
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------- the status bar
+
+const VERSION: string = (window as unknown as { __VERSION__?: string }).__VERSION__ ?? '';
+
+/** Storage used, mail and files together: read once, then every five minutes, shared by every screen. */
+type Storage = { used: number; limit: number };
+let storage: Storage | null = null;
+let storageRead = 0;
+const storageListeners = new Set<() => void>();
+function useStorage(): Storage | null {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const l = () => redraw((n) => n + 1);
+    storageListeners.add(l);
+    if (Date.now() - storageRead > 5 * 60_000) {
+      storageRead = Date.now();
+      api<{ storage?: Storage }>('/files/spaces')
+        .then((r) => { storage = r.storage ?? null; storageListeners.forEach((f) => f()); })
+        .catch(() => { storageRead = 0; });
+    }
+    return () => { storageListeners.delete(l); };
+  }, []);
+  return storage;
+}
+
+function useOnline(): boolean {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
+  return online;
+}
+
+/** The line along the bottom: where the app ends. Connection, what this screen holds, storage, version. */
+function StatusBar({ children }: { children?: ComponentChildren }) {
+  const online = useOnline();
+  const used = useStorage();
+  const share = used && used.limit ? used.used / used.limit : 0;
+  return (
+    <footer class="status-bar">
+      <span class={`status-bar__item status-bar__conn${online ? '' : ' is-off'}`}>
+        <i aria-hidden="true" />{online ? 'Connected' : 'Offline: changes wait until you’re back'}
+      </span>
+      {children && <span class="status-bar__item status-bar__here">{children}</span>}
+      <span class="status-bar__end">
+        {used && used.limit > 0 && (
+          <span class={`status-bar__item${share > 0.9 ? ' is-full' : ''}`} title="Mail and files together">
+            {sizeText(used.used)} of {sizeText(used.limit)} used
+          </span>
+        )}
+        {VERSION && <span class="status-bar__item">Inbox {VERSION}</span>}
+      </span>
+    </footer>
   );
 }
 

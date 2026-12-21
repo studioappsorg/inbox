@@ -33,10 +33,17 @@ export function VaultScreen({ path }: { path: string }) {
   if (status.state === 'error') return <Screen path={path} left={left}><Notice tone="error">{status.error}</Notice></Screen>;
   const { keys } = status.data;
   return (
-    <Screen path={path} left={left}>
+    <Screen path={path} left={left} status={keys ? <LockState /> : 'Not set up yet'}>
       {keys ? <VaultHome path={path} initialKeys={keys} onGone={reload} /> : <SetUp onDone={reload} />}
     </Screen>
   );
+}
+
+/** For the status bar: locked, or open until 15 minutes without use. */
+function LockState() {
+  const [, redraw] = useState(0);
+  useEffect(() => onChange(() => redraw((n) => n + 1)), []);
+  return <>{current() ? 'My Vault is open: it locks after 15 minutes without use' : 'My Vault is locked'}</>;
 }
 
 function Kinds({ path }: { path: string }) {
