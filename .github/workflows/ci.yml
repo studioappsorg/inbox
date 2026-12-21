@@ -13,8 +13,8 @@ permissions:
 
 env:
   # The Stalwart the image bundles (server/Dockerfile); the tests run against the same one.
-  STALWART_VERSION: "1.3.1"
-  STALWART_SHA256: "9a6cfd249d047ba7e0a13c9b12590beac29a44d1ae286aaf9e08ac8d4df69bb7"
+  STALWART_VERSION: "1.3.2"
+  STALWART_SHA256: "93f67daa04f446db3ed077549e116f0aa8cd25e23fc8d26616fcfcdc5c56aa45"
   # The upgrade rehearsal: the last Inbox on Stalwart 0.16, and the tool that moves its data.
   OLD_INBOX: "v0.14.0"
   OLD_STALWART_VERSION: "0.16.27"

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.36.0 (22 Dec 2026)
+
+- **A status bar along the bottom.** It marks where Inbox ends, so you can see nothing is hidden
+  below. On the left it shows whether you're connected, then what the screen holds: the open
+  folder's messages and unread count in Mail, or whether My Vault is locked. On the right it shows
+  storage used (mail and files together) and Inbox's version. On phones the tools already sit
+  along the bottom, so the status bar is hidden there.
+- **Stalwart 1.3.2.** The mail server moves up from 1.3.1, a patch release. Stalwart has removed
+  1.3.1's downloads, so new Inbox images couldn't be built without this.
+
 ## 0.35.0 (21 Dec 2026)
 
 - **A strict Content Security Policy.** Inbox's pages now tell the browser to run only Inbox's own

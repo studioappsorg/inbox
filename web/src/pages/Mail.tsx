@@ -202,8 +202,11 @@ export function MailScreen({ box }: { box: string | null }) {
       </Screen>
     );
   }
+  const status = label ? `Label: ${label.name}`
+    : folder ? `${folder.name}: ${folder.total === 1 ? '1 message' : `${folder.total} messages`}${folder.unread && folder.role !== 'sent' ? `, ${folder.unread} unread` : ''}`
+    : current ? 'All mail' : null;
   return (
-    <Screen path={path} left={left}>
+    <Screen path={path} left={left} status={status}>
       {current && (
         <MessageList key={`${current.id}:${label ? `label:${label.id}` : folder?.id ?? 'all'}`} box={current} folder={folder} label={label}
                      again={again} onChanged={refresh}

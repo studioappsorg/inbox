@@ -211,7 +211,11 @@ def test_the_web_app_page_runs_only_its_own_scripts(tmp_path: Path) -> None:
         app.include_router(web.router)
         page = TestClient(app).get("/mail")
         policy = dict(p.split(" ", 1) for p in page.headers["content-security-policy"].split("; "))
-        inline = ["var t=1", f"window.__BASE__={'""'}"] + (["window.__HUB__=true"] if hub else [])
+        from studioapps.inbox import __version__
+
+        inline = ["var t=1", f'window.__BASE__="";window.__VERSION__="{__version__}"'] + (
+            ["window.__HUB__=true"] if hub else []
+        )
         for script in inline:
             digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
             assert f"'sha256-{digest}'" in policy["script-src"], script
