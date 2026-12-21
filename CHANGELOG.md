@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.30.1 (21 Dec 2026)
+
+- **Passwords' sign-in works behind StudioHub.** Opening Passwords showed "Failed to discover
+  OpenID provider … 403 Forbidden": behind StudioHub, Inbox answers only the hub's gateway, and
+  that turned away the vault's own call to sign someone in. The vault, in Inbox's container,
+  may now reach its sign-in paths (`/_passwords_sso/…`) on 127.0.0.1; nothing else gets past
+  from there, and those paths still answer nobody else.
+
 ## 0.30.0 (21 Dec 2026)
 
 **Passwords: sign in with Inbox.** (docs/Passwords-Sign-in-Design.md)
