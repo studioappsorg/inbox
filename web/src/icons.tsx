@@ -89,4 +89,3 @@ export const ContactsIcon = () => <Rail name="user" />;
 export const CalendarIcon = () => <Rail name="calendar" />;
 export const FilesIcon = () => <Rail name="folder" />;
 export const NotesIcon = () => <Rail name="note" />;
-export const PasswordsIcon = () => <Rail name="key" />;

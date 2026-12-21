@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.0 (21 Dec 2026)
+
+- **The Passwords button is gone from the toolbar.** The separate Passwords app it opened has been
+  withdrawn from StudioHub's catalog: a password manager for Studio Apps will be built from scratch.
+
 ## 0.32.0 (21 Dec 2026)
 
 - **A Passwords button on the toolbar**, for people who have the new Passwords app in StudioHub.
