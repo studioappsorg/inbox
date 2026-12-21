@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.35.0 (21 Dec 2026)
+
+- **A strict Content Security Policy.** Inbox's pages now tell the browser to run only Inbox's own
+  scripts: anything else slipped into a page, by whatever means, wouldn't run. This matters most for
+  My Vault, which while unlocked lives in the page's memory. Emails still show as before (their
+  pictures and styles, in a frame that runs no scripts at all), and the one-off My Vault export page
+  has a stricter policy of its own.
+
 ## 0.34.0 (21 Dec 2026)
 
 **My Vault: your own passwords, in Inbox.** (Vault-Design.md, in the passwords repo)

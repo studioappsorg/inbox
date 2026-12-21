@@ -88,6 +88,11 @@ _GONE = (
     "This link has been used, or has expired. It works once, until the mailbox it came with closes.</p>"
 )
 _NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex"}
+_PAGE_POLICY = (
+    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; "
+    "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+"""The one-off export page: its own script, its passphrase field, nothing else."""
 
 _PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -128,7 +133,10 @@ def export_script(settings: AppSettings) -> Response:
 def export_page(token: str, settings: AppSettings, conn: Db) -> Response:
     if not _token_ok(token) or vault.export_for(settings, conn, token, use=False) is None:
         return HTMLResponse(_GONE, status_code=404, headers=_NO_STORE)
-    return HTMLResponse(_PAGE.replace("__BASE__", settings.base_path), headers=_NO_STORE)
+    return HTMLResponse(
+        _PAGE.replace("__BASE__", settings.base_path),
+        headers={**_NO_STORE, "Content-Security-Policy": _PAGE_POLICY},
+    )
 
 
 @public_router.get("/p/vault/{token}/data")

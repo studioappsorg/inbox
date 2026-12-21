@@ -7,7 +7,10 @@ work on reload and from bookmarks.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import re
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -23,10 +26,43 @@ _NOT_BUILT = """<!doctype html><meta charset="utf-8"><title>Inbox</title>
 Run <code>npm run build</code> in <code>web/</code>, or use the Docker image.</p>"""
 
 
-_index_cache: dict[tuple[str, float, str, bool], str] = {}
+_index_cache: dict[tuple[str, float, str, bool], tuple[str, str]] = {}
+
+_INLINE = re.compile(r"<script>(.*?)</script>", re.S)
 
 
-def _index(settings: Settings) -> str:
+def policy(inline_scripts: list[str], hub: bool) -> str:
+    """The Content Security Policy for the web app's page. Scripts only from Inbox's own address
+    (and the few inline ones in the page itself, by their hash), so if anything ever slipped
+    a script into a page it wouldn't run: My Vault, unlocked, lives in this page's memory.
+
+    Pictures may come from anywhere over HTTPS, for the remote pictures in an email someone asks
+    to see (shown in a frame that runs no scripts at all, which keeps this page's policy). Styles
+    may be inline, as emails' are. WebAssembly for My Vault's passphrase (Argon2id)."""
+    hashes = " ".join(
+        f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in inline_scripts
+    )
+    ancestors = "'self'" if hub else "'none'"  # behind StudioHub, only the hub's own pages frame it
+    return "; ".join(
+        [
+            "default-src 'self'",
+            f"script-src 'self' 'wasm-unsafe-eval' {hashes}".strip(),
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob: https:",
+            "font-src 'self' data: https:",
+            "media-src 'self' data: blob:",
+            "frame-src 'self' blob:",
+            "worker-src 'self' blob:",
+            "connect-src 'self'",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            f"frame-ancestors {ancestors}",
+        ]
+    )
+
+
+def _index(settings: Settings) -> tuple[str, str]:
     """index.html told where the app lives. Behind StudioHub it also says so, and loads the
     hub's bar (switching apps, signing out), served by the hub at /_hub/bar.js."""
     path = settings.web_dir / "index.html"
@@ -36,8 +72,9 @@ def _index(settings: Settings) -> str:
         tag = f'<base href="{base}/"><script>window.__BASE__={json.dumps(base)}</script>'
         if settings.hub:
             tag += '<script>window.__HUB__=true</script><script src="/_hub/bar.js" defer></script>'
+        page = path.read_text(encoding="utf-8").replace("<head>", "<head>" + tag, 1)
         _index_cache.clear()
-        _index_cache[key] = path.read_text(encoding="utf-8").replace("<head>", "<head>" + tag, 1)
+        _index_cache[key] = (page, policy(_INLINE.findall(page), settings.hub))
     return _index_cache[key]
 
 
@@ -54,4 +91,5 @@ def web_app(path: str, request: Request) -> Response:
     candidate = (root / path).resolve()
     if path and candidate.is_file() and candidate.is_relative_to(root.resolve()):
         return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
-    return HTMLResponse(_index(settings), headers={"Cache-Control": "no-cache"})
+    page, csp = _index(settings)
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache", "Content-Security-Policy": csp})
