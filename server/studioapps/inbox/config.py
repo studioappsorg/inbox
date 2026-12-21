@@ -94,6 +94,9 @@ class Settings:
     server's data. Mounted as a volume in Docker."""
 
     base_url: str = "http://localhost:8080"
+    spam_rules: str = "/usr/share/inbox/spam-filter-rules.json.gz"
+    """The spam filter's rules, shipped in the image (INBOX_SPAM_RULES): Stalwart reads them from
+    here rather than fetching the latest from GitHub as it starts (stalwart/admin.py)."""
     port: int = 8080
     """Where Inbox listens inside the container (INBOX_PORT, set by `inbox serve`): the Passwords
     vault reaches Inbox here to sign people in (passwords_sso.py)."""
@@ -280,6 +283,7 @@ class Settings:
             ).strip(),
             stalwart_admin=os.environ.get("INBOX_STALWART_ADMIN", "").strip(),
             port=int(os.environ.get("INBOX_PORT", "8080") or 8080),
+            spam_rules=os.environ.get("INBOX_SPAM_RULES", "/usr/share/inbox/spam-filter-rules.json.gz"),
             ports=ports,
             spam_network_checks=_flag("INBOX_SPAM_NETWORK_CHECKS", "1"),
             acme_email=os.environ.get("INBOX_ACME_EMAIL", "").strip(),

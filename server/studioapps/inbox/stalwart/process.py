@@ -87,6 +87,15 @@ class StalwartProcess:
         env = self._env()
         if recovery:
             env["STALWART_RECOVERY_MODE"] = "1"
+            # A new Stalwart fetches its web interface from GitHub before it opens even recovery
+            # mode's port, and waits for it: on a day GitHub is slow, for minutes or for good.
+            # Recovery mode needs nothing from outside, so here every such fetch fails at once
+            # (a closed port as its proxy), and prepare() then removes what would be fetched at
+            # the real start (admin.start_settings).
+            nowhere = "http://127.0.0.1:9"
+            env.update(HTTPS_PROXY=nowhere, https_proxy=nowhere, HTTP_PROXY=nowhere, http_proxy=nowhere,
+                       ALL_PROXY=nowhere, all_proxy=nowhere, NO_PROXY="127.0.0.1,localhost,::1",
+                       no_proxy="127.0.0.1,localhost,::1")  # fmt: skip
         out = open(self.settings.stalwart_dir / "logs" / "console.log", "ab")  # noqa: SIM115
         self._proc = subprocess.Popen(
             [self.settings.stalwart_bin, "--config", str(config)],

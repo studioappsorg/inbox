@@ -104,9 +104,63 @@ def start_settings(settings: Settings, jmap: Jmap) -> bool:
             _one(jmap, "x:Tracer/set", {"update": {tracer["id"]: {"path": logs}}})
             changed = True
 
+    changed |= _no_downloads_at_start(settings, jmap)
+
     pyzor = _one(jmap, "x:SpamPyzor/get", {"ids": ["singleton"]})["list"][0]
     if bool(pyzor.get("enable")) != settings.spam_network_checks:
         _one(jmap, "x:SpamPyzor/set", {"update": {"singleton": {"enable": settings.spam_network_checks}}})
+    return changed
+
+
+EMPTY_ZIP = b"PK\x05\x06" + b"\x00" * 18
+"""A zip archive with nothing in it."""
+
+
+def _no_downloads_at_start(settings: Settings, jmap: Jmap) -> bool:
+    """A new Stalwart fetches files from GitHub as it first starts, and waits for them: on a day
+    GitHub was slow, a new install's mail server (and every test run) sat for minutes, or for
+    good. Nothing it needs to start comes from outside now:
+
+    - its own web interface (/admin, /account) is off, and read from an empty archive here:
+      Inbox speaks to Stalwart through its API and never opens those pages;
+    - the spam filter's rules are the copy in Inbox's image (Dockerfile: a pinned release,
+      checked), not the latest from GitHub;
+    - with spam network checks off (tests, development), the IP-location lists it uses for spam
+      scoring are off too; installs keep them, refreshed in the background.
+    """
+    changed = False
+    if not settings.stalwart_bin:
+        return changed  # a Stalwart run by something else: its files and downloads are its own
+    # Stalwart puts its web interface back if it's removed, and fetches it even when it's off:
+    # so it stays, off, fetched from an empty archive here instead of from GitHub.
+    nothing = settings.stalwart_dir / "no-web-interface.zip"
+    if not nothing.exists():
+        nothing.parent.mkdir(parents=True, exist_ok=True)
+        nothing.write_bytes(EMPTY_ZIP)
+    for app in _one(jmap, "x:Application/get", {"ids": None})["list"]:
+        if (
+            "stalwartlabs/webui" not in str(app.get("resourceUrl", ""))
+            and app.get("resourceUrl") != f"file://{nothing}"
+        ):
+            continue
+        want = {"enable": False, "resourceUrl": f"file://{nothing}"}
+        delta = {k: v for k, v in want.items() if app.get(k) != v}
+        if delta:
+            answer = _one(jmap, "x:Application/set", {"update": {app["id"]: delta}})
+            set_result(answer, app["id"], action="updated")
+            changed = True
+    rules = f"file://{settings.spam_rules}"
+    spam = _one(jmap, "x:SpamSettings/get", {"ids": ["singleton"], "properties": ["spamFilterRulesUrl"]})
+    if spam["list"] and spam["list"][0].get("spamFilterRulesUrl") != rules:
+        answer = _one(jmap, "x:SpamSettings/set", {"update": {"singleton": {"spamFilterRulesUrl": rules}}})
+        set_result(answer, "singleton", action="updated")
+        changed = True
+    if not settings.spam_network_checks:
+        asn = _one(jmap, "x:Asn/get", {"ids": ["singleton"]})["list"]
+        if asn and asn[0].get("@type") != "Disabled":
+            answer = _one(jmap, "x:Asn/set", {"update": {"singleton": {"@type": "Disabled"}}})
+            set_result(answer, "singleton", action="updated")
+            changed = True
     return changed
 
 

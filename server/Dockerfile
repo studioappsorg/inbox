@@ -32,6 +32,14 @@ RUN set -eu; \
       || curl -fsSL -o /licence/LICENSE "https://raw.githubusercontent.com/stalwartlabs/stalwart/v${STALWART_VERSION}/LICENSE"; \
     printf 'Stalwart %s, unmodified.\nSource: https://github.com/stalwartlabs/stalwart/tree/v%s\n' \
       "${STALWART_VERSION}" "${STALWART_VERSION}" > /licence/SOURCE
+# The spam filter's rules (MIT or Apache-2.0), pinned: Stalwart reads them from the image instead of
+# fetching the latest from GitHub as it starts (INBOX_SPAM_RULES, studioapps/inbox/stalwart/admin.py).
+ARG SPAM_RULES_VERSION=3.0.8
+ARG SPAM_RULES_SHA256=32d1f4da4851ad312fd47c803a0735094d664aa6ab240eca3e748d182f8f1735
+RUN set -eu; \
+    curl -fsSL -o /spam-filter-rules.json.gz \
+      "https://github.com/stalwartlabs/spam-filter/releases/download/v${SPAM_RULES_VERSION}/spam-filter-rules.json.gz"; \
+    echo "${SPAM_RULES_SHA256}  /spam-filter-rules.json.gz" | sha256sum -c -
 
 # 2b. stalwart-migrate, unmodified (AGPL-3.0): moves a Stalwart 0.16 store to 1.x, once, when an
 #     install from before Inbox 0.15 first starts (studioapps/inbox/stalwart/upgrade.py)
@@ -80,6 +88,7 @@ RUN pip install --no-cache-dir ./server && mkdir -p /data && chown inbox /data
 COPY --from=web /web/dist ./web
 COPY --from=stalwart /usr/local/bin/stalwart /usr/local/bin/stalwart
 COPY --from=stalwart /licence /usr/share/doc/stalwart
+COPY --from=stalwart /spam-filter-rules.json.gz /usr/share/inbox/spam-filter-rules.json.gz
 COPY --from=migrate /usr/local/bin/stalwart-migrate /usr/local/bin/stalwart-migrate
 COPY --from=migrate /licence /usr/share/doc/stalwart-migrate
 COPY --from=vaultwarden /vaultwarden /usr/local/bin/vaultwarden

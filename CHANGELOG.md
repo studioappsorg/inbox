@@ -2,6 +2,16 @@
 
 ## 0.30.1 (21 Dec 2026)
 
+- **The mail server starts without waiting on GitHub.** A new Stalwart fetched files from GitHub
+  as it first started, and waited for them: when GitHub was slow, a new install's mail server
+  (and Inbox's own test runs) sat for minutes, or never started. Now:
+  - its own web interface, which Inbox never uses, is off and read from an empty file here;
+  - the spam filter's rules come from a pinned copy in the image (spam-filter v3.0.8, checked by
+    its SHA-256), the same rules as before, rather than the latest from GitHub;
+  - the very first start, before those settings are in, can't reach outside at all, so anything
+    it tries to fetch fails at once instead of waiting;
+  - the IP-location lists used for spam scoring still download, in the background.
+  A new mail server with GitHub completely stalled now starts in a few seconds (it never did).
 - **Passwords' sign-in works behind StudioHub.** Opening Passwords showed "Failed to discover
   OpenID provider … 403 Forbidden": behind StudioHub, Inbox answers only the hub's gateway, and
   that turned away the vault's own call to sign someone in. The vault, in Inbox's container,
