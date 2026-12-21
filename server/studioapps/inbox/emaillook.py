@@ -52,9 +52,25 @@ def look(conn: sqlite3.Connection) -> Look:
     )
 
 
+def _light(colour: str) -> bool:
+    """Whether a colour is too light for white words on it, or for words in it on white."""
+    try:
+        r, g, b = (int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    except ValueError:
+        return False
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2] > 0.4
+
+
+def ink(colour: str) -> str:
+    """The words' colour on a button of this colour."""
+    return "#111827" if _light(colour) else "#ffffff"
+
+
 def page(look: Look, text: str, body_html: str | None = None, button: str = "Open") -> str:
     """The HTML for an email: `body_html` when the sender wrote some, else made from `text`."""
     accent = html.escape(look.accent, quote=True)
+    name_colour = "#1f2933" if _light(look.accent) else accent
     body = body_html or "".join(
         _paragraph(part, accent, button) for part in re.split(r"\n\s*\n", text.strip()) if part
     )
@@ -62,7 +78,7 @@ def page(look: Look, text: str, body_html: str | None = None, button: str = "Ope
         f'<img src="{html.escape(look.logo, quote=True)}" alt="{html.escape(look.name, quote=True)}"'
         ' style="max-width:180px;max-height:60px;display:block;margin:0 0 24px;border:0">'
         if look.logo
-        else f'<p style="margin:0 0 24px;font-size:18px;font-weight:700;color:{accent}">'
+        else f'<p style="margin:0 0 24px;font-size:18px;font-weight:700;color:{name_colour}">'
         f"{html.escape(look.name)}</p>"
         if look.name
         else ""
@@ -94,11 +110,12 @@ def _paragraph(part: str, accent: str, button: str) -> str:
         return (
             '<p style="margin:22px 0">'
             f'<a href="{url}" style="display:inline-block;padding:11px 22px;'
-            f"background:{accent};color:#ffffff;"
+            f"background:{accent};color:{ink(accent)};"
             f'text-decoration:none;border-radius:8px;font-weight:600">{html.escape(button)}</a></p>'
             '<p style="margin:0 0 16px;font-size:12px;color:#6b7280;word-break:break-all">'
             f"{html.escape(stripped)}</p>"
         )
     words = html.escape(stripped).replace("\n", "<br>")
-    words = _URL.sub(lambda m: f'<a href="{m.group(1)}" style="color:{accent}">{m.group(1)}</a>', words)
+    link = "#1f2933" if _light(accent) else accent
+    words = _URL.sub(lambda m: f'<a href="{m.group(1)}" style="color:{link}">{m.group(1)}</a>', words)
     return f'<p style="margin:0 0 16px">{words}</p>'

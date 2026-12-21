@@ -624,3 +624,29 @@
 .status-bar .is-full { color: var(--ui-danger, #d64541); }
 /* On phones the tools sit along the bottom instead. */
 @media (max-width: 760px) { .status-bar { display: none; } }
+
+/* ---- Settings > Branding: the settings beside a preview of an email ------- */
+.branding { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: 16px; align-items: start; }
+.branding > div > .card + .card { margin-top: 12px; }
+.branding__logo { padding: 12px; margin-bottom: 10px; background: #fff; border: 1px solid var(--ui-border); border-radius: 8px; width: fit-content; }
+.branding__logo img { display: block; max-width: 180px; max-height: 60px; }
+.branding__preview { position: sticky; top: 0; }
+.email-preview { padding: 18px 12px; background: #f3f4f6; border-radius: 10px; font-family: Helvetica, Arial, sans-serif; }
+.email-preview__card { padding: 22px; background: #fff; color: #1f2933; border-radius: 8px; border-top: 4px solid; font-size: 13.5px; line-height: 1.55; }
+.email-preview__card p { margin: 0 0 12px; }
+.email-preview__logo { display: block; max-width: 150px; max-height: 50px; margin-bottom: 16px; }
+.email-preview__name { margin-bottom: 16px; font-size: 16px; font-weight: 700; }
+.email-preview__button { display: inline-block; padding: 8px 16px; border-radius: 7px; font-weight: 600; }
+.email-preview__footer { padding: 10px 22px 0; color: #6b7280; font-size: 11px; line-height: 1.5; }
+@media (max-width: 1000px) { .branding { grid-template-columns: 1fr; } .branding__preview { position: static; } }
+
+/* ---- Sign-in ------------------------------------------------------------------ */
+.setup-key { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+.setup-key__value { user-select: all; -webkit-user-select: all; letter-spacing: .02em; }
+.recovery-codes { columns: 2; padding-left: 22px; margin: 8px 0 12px; }
+.recovery-codes li { margin-bottom: 4px; }
+.qr svg { width: 180px; height: 180px; background: #fff; padding: 8px; border-radius: 8px; }
+.branding__colour { flex: none; width: 44px; height: 36px; padding: 2px; border: 1px solid var(--ui-border); border-radius: 8px; background: none; cursor: pointer; }
+.branding .row { display: flex; gap: 8px; align-items: center; }
+.branding .field .branding__colour { width: 44px; flex: none; }
+.branding .field .row > .input { flex: 1; min-width: 0; width: auto; }

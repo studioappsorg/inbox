@@ -4,11 +4,13 @@ import { Button, Card, Checkbox, CopyText, EmptyState, Field, Modal, Notice, Pag
 import { useRef, useState } from 'preact/hooks';
 import { api, type Device, type Domain, type MyAddresses, type MyBox, type NewDevice, type Prefs, type Rule, type ServerSettings } from '../api';
 import { RichEditor } from '../editor';
+import { HUB } from '../router';
 import { useSession } from '../session';
 import { useAction, useLoad } from '../ui';
 import { REMINDERS, reminderText, showHour } from '../calendar/dates';
 import { useCalendarPrefs } from './Calendar';
 import { Privacy } from './Privacy';
+import { SignInSettings } from './SignIn';
 import { DnsTable } from './Settings';
 
 export function MySettings({ address }: { address: string }) {
@@ -36,6 +38,7 @@ export function MySettings({ address }: { address: string }) {
           ['/me/calendar', 'Calendar', () => <CalendarPrefs />],
           ['/me/phones', 'Phones & apps', () => <Phones server={prefs.data.server} />],
           ['/me/privacy', 'Privacy', () => <Privacy />],
+          ...(HUB ? [] : [['/me/sign-in', 'Sign-in', () => <SignInSettings />] as Parameters<typeof Tabs>[0]['tabs'][number]]),
         ]} />
       )}
     </>

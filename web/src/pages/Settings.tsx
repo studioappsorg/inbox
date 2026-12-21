@@ -3,12 +3,12 @@
 
 import { Ic } from '../icons';
 import {
-  Badge, Button, Card, Checkbox, ConfirmDangerous, Field, Modal, Notice, PageHeader, Select, ServerPages, SettingsGate,
-  StatusDot, Tabs, formatDate,
+  Badge, Button, Card, Checkbox, ConfirmDangerous, CopyText, Field, Modal, Notice, PageHeader, Select, ServerPages, SettingsGate,
+  StatusDot, Tabs, TextArea, formatDate,
 } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
 import {
-  api, apiUrl, sizeText, type AllSettings, type DnsRecord, type Domain, type DomainList, type Export, type Mailbox, type User,
+  api, apiUrl, sizeText, upload, type AllSettings, type BrandAddress, type DnsRecord, type Domain, type DomainList, type Export, type Mailbox, type User,
 } from '../api';
 import { HUB, navigate } from '../router';
 import { useSession } from '../session';
@@ -27,6 +27,7 @@ export function SettingsScreen({ path, address }: { path: string; address: strin
         {settings.state === 'ready' && (
           <Tabs label="Settings" address={address} tabs={[
             ['/settings/domain', 'Domains', () => <Domains s={settings.data} onSaved={reload} />],
+            ['/settings/branding', 'Branding', () => <BrandingTab s={settings.data} onSaved={reload} />],
             ['/settings/sending', 'Sending', () => <Sending s={settings.data} onSaved={reload} />],
             ['/settings/mailboxes', 'Mailboxes', () => <Mailboxes s={settings.data} />],
             ...(HUB ? [] : [['/settings/people', 'People', () => <People s={settings.data} />] as [string, string, () => preact.ComponentChildren]]),
@@ -441,6 +442,9 @@ function People({ s }: { s: AllSettings }) {
   const [people, reload] = usePeople();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<User | null>(null);
+  const [clearing, setClearing] = useState<User | null>(null);
+  const [link, setLink] = useState<(Invite & { name: string }) | null>(null);
+  const [, actError, act] = useAction();
   if (!s.mail.domain) return <Notice>Choose your domain first (the Domains tab), so people's addresses can be made.</Notice>;
   return (
     <>
@@ -452,23 +456,42 @@ function People({ s }: { s: AllSettings }) {
           <tbody>
             {people.data.data.map((p) => (
               <tr key={p.id}>
-                <td>{p.name}</td>
+                <td>{p.name}{p.invited && <> <Badge tone="warning">Invited</Badge></>}{p.two_step && <> <Badge tone="success">Two-step</Badge></>}</td>
                 <td>{p.mailbox?.address ?? <span class="muted">no mailbox</span>}</td>
-                <td>{p.email}</td>
+                <td>{p.email}{p.recovery_email && <><br /><span class="muted small">Recovery: {p.recovery_email}</span></>}</td>
                 <td>{p.role === 'owner' ? 'Owner' : 'User'}</td>
-                <td class="table__actions">{p.id !== session.user.id && <Button variant="danger" onClick={() => setRemoving(p)}>Remove</Button>}</td>
+                <td class="table__actions">
+                  {p.invited && <Button onClick={() => void act(async () => setLink({ name: p.name, ...(await api<Invite>(`/users/${p.id}/invite`, 'POST')) }))}>Send again</Button>}
+                  {p.two_step && p.id !== session.user.id && <Button onClick={() => setClearing(p)}>Turn off two-step</Button>}
+                  {p.id !== session.user.id && <Button variant="danger" onClick={() => setRemoving(p)}>Remove</Button>}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {adding && <AddPerson onClose={() => { setAdding(false); reload(); }} />}
+      {actError && <Notice tone="error">{actError}</Notice>}
+      {adding && <AddPerson sending={s.relay.host !== '' || s.relay.from_hub} onClose={(sent) => { setAdding(false); if (sent) setLink(sent); reload(); }} />}
+      {link && <InviteSent invite={link} onClose={() => { setLink(null); reload(); }} />}
+      {clearing && (
+        <Modal title={`Turn off two-step sign-in for ${clearing.name}?`} onClose={() => setClearing(null)}>
+          <div class="ui-modal__body">
+            <p>For when they've lost their phone and their recovery codes. Their password alone signs them in again, and they can set two-step sign-in up anew in My settings &gt; Sign-in.</p>
+          </div>
+          <div class="ui-modal__foot">
+            <Button onClick={() => setClearing(null)}>Cancel</Button>
+            <Button variant="danger" onClick={() => void act(async () => { await api(`/users/${clearing.id}/clear-two-step`, 'POST'); setClearing(null); reload(); })}>Turn it off</Button>
+          </div>
+        </Modal>
+      )}
       {removing && <RemovePerson person={removing} people={people.state === 'ready' ? people.data.data : []} onClose={() => { setRemoving(null); reload(); }} />}
     </>
   );
 }
 
-function AddPerson({ onClose }: { onClose: () => void }) {
+interface Invite { invite_url: string; invite_sent: boolean }
+
+function AddPerson({ sending, onClose }: { sending: boolean; onClose: (sent?: Invite & { name: string }) => void }) {
   const [list] = useDomains();
   const domains = list.state === 'ready' ? list.data.data : [];
   const [chosen, setChosen] = useState('');
@@ -478,9 +501,13 @@ function AddPerson({ onClose }: { onClose: () => void }) {
   const [address, setAddress] = useState('');
   const [touched, setTouched] = useState(false);
   const [clash, setClash] = useState('');
+  const [how, setHow] = useState<'invite' | 'password'>('invite');
+  const [invite, setInvite] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('user');
+  const [ownDomains, setOwnDomains] = useState('0');
+  const [ownAddresses, setOwnAddresses] = useState('0');
   const [busy, error, run] = useAction();
   useEffect(() => {
     if (!name.trim() || touched) return;
@@ -490,24 +517,61 @@ function AddPerson({ onClose }: { onClose: () => void }) {
     }, 250);
     return () => clearTimeout(timer);
   }, [name, touched, domainId]);
+  const at = `${address || 'name'}@${domain}`;
   return (
-    <Modal title="Add a person" intro="They get a mailbox straight away." onClose={onClose}>
+    <Modal title="Add a person" intro="They get a mailbox straight away." onClose={() => onClose()}>
       <form class="ui-modal__form" onSubmit={(e) => {
         e.preventDefault();
-        void run(async () => { await api('/users', 'POST', { name, address, domain: domainId, email: email || null, password, role }); onClose(); });
+        void run(async () => {
+          const made = await api<User & Partial<Invite>>('/users', 'POST', {
+            name, address, domain: domainId, role, own_domains: Number(ownDomains) || 0, own_addresses: Number(ownAddresses) || 0,
+            ...(how === 'invite' ? { invite } : { email: email || null, password }),
+          });
+          onClose(made.invite_url ? { name, invite_url: made.invite_url, invite_sent: Boolean(made.invite_sent) } : undefined);
+        });
       }}>
         <div class="ui-modal__body">
           <Field label="Name" value={name} onValue={setName} required />
           <Field label="Address" value={address} onValue={(v) => { setTouched(true); setClash(''); setAddress(v.trim().toLowerCase()); }}
                  hint={clash ? `${clash}, so this is suggested instead. @${domain}` : `@${domain}`} required />
           <DomainSelect domains={domains} value={domainId} onValue={setChosen} />
-          <Field label="Signs in with (optional)" type="email" value={email} onValue={setEmail} hint={`Empty: their new address, ${address || 'name'}@${domain}.`} />
-          <Field label="Starting password" type="password" value={password} onValue={setPassword} autoComplete="new-password" required hint="Tell them; they can change it." />
+          <fieldset class="choice">
+            <legend>How they start</legend>
+            <label class="check"><input type="radio" name="how" checked={how === 'invite'} onChange={() => setHow('invite')} /> Email them an invitation: they choose their own password</label>
+            <label class="check"><input type="radio" name="how" checked={how === 'password'} onChange={() => setHow('password')} /> Choose a starting password and tell them</label>
+          </fieldset>
+          {how === 'invite' ? (
+            <Field label="Their email address now" type="email" value={invite} onValue={setInvite} required
+                   hint={`Outside Inbox: where the invitation goes, and later any password reset. They sign in with ${at}.${sending ? '' : ' Sending isn’t set up yet, so you’ll get the link to pass on.'}`} />
+          ) : (
+            <>
+              <Field label="Signs in with (optional)" type="email" value={email} onValue={setEmail} hint={`Empty: their new address, ${at}.`} />
+              <Field label="Starting password" type="password" value={password} onValue={setPassword} autoComplete="new-password" required hint="Tell them; they can change it in My settings > Sign-in." />
+            </>
+          )}
           <Select label="Role" value={role} onValue={setRole} options={[['user', 'User: reads and sends their mail'], ['owner', 'Owner: also manages Inbox']]} />
+          <div class="form-grid">
+            <Field label="Domains of their own" type="number" value={ownDomains} onValue={setOwnDomains} hint="How many they may add. 0: none." />
+            <Field label="Addresses of their own" type="number" value={ownAddresses} onValue={setOwnAddresses} hint="Extra addresses they may add." />
+          </div>
           {error && <Notice tone="error">{error}</Notice>}
         </div>
-        <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy}>Add</Button></div>
+        <div class="ui-modal__foot"><Button variant="primary" type="submit" busy={busy}>{how === 'invite' ? 'Add and invite' : 'Add'}</Button></div>
       </form>
+    </Modal>
+  );
+}
+
+function InviteSent({ invite, onClose }: { invite: Invite & { name: string }; onClose: () => void }) {
+  return (
+    <Modal title={invite.invite_sent ? `Invitation sent to ${invite.name}` : `Send ${invite.name} this link`} onClose={onClose}>
+      <div class="ui-modal__body">
+        {invite.invite_sent
+          ? <p>They'll get an email with a link to choose their password. It works once, for 7 days. If it doesn't arrive, you can pass on this link yourself:</p>
+          : <p>Sending isn't set up yet (Settings &gt; Sending), so no email went. Pass this link on to them: it lets them choose their password, once, within 7 days.</p>}
+        <CopyText text={invite.invite_url} />
+      </div>
+      <div class="ui-modal__foot"><Button variant="primary" onClick={onClose}>Done</Button></div>
     </Modal>
   );
 }
@@ -630,6 +694,106 @@ function Server({ s }: { s: AllSettings }) {
 // ---------------------------------------------------------------------------- Files
 
 interface FileLimitView { max_file_mb: number; can_change: boolean; why_not: string | null; min_mb: number; max_mb: number }
+
+// ---------------------------------------------------------------------------- Branding
+
+/** Too light for white words on it (the same rule as the emails: emaillook.py). */
+function light(colour: string): boolean {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(colour.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.4;
+}
+
+/** The look of Inbox's own emails (invitations, password resets, notices): on its own install,
+ * set here; behind StudioHub, its Business settings. */
+function BrandingTab({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
+  const b = s.branding;
+  const [accent, setAccent] = useState(b.accent);
+  const [footer, setFooter] = useState(b.email_footer);
+  const [trading, setTrading] = useState(b.trading_name);
+  const [address, setAddress] = useState<BrandAddress>(b.address);
+  const [saved, setSaved] = useState('');
+  const [busy, error, run] = useAction();
+  const setLine = (k: keyof BrandAddress) => (v: string) => setAddress({ ...address, [k]: v });
+  const shownName = trading || s.business.name || b.shown_name || 'Your business';
+  const colour = /^#[0-9a-fA-F]{6}$/.test(accent) ? accent : b.default_accent;
+  const place = [address.city, address.region, address.postcode].filter(Boolean).join(' ');
+  const footerLines = [footer, shownName, address.line1, address.line2, place].join('\n').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (b.from_hub) {
+    return (
+      <Card title="Branding">
+        <p>The logo, colour and footer in Inbox's emails come from StudioHub: change them in StudioHub's Business settings.</p>
+      </Card>
+    );
+  }
+  return (
+    <div class="branding">
+      <div>
+        <Card title="Logo">
+          <p class="muted">At the top of Inbox's emails: invitations, password resets and notices. PNG, JPEG, GIF or WebP, under 1 MB; about 400 pixels wide looks sharp. Without one, the business's name is shown.</p>
+          {b.logo && <div class="branding__logo"><img src={b.logo} alt="The logo" /></div>}
+          <div class="row">
+            <label class="btn btn--plain">
+              {b.logo ? 'Change the logo' : 'Upload a logo'}
+              <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (file) void run(async () => { await upload('/settings/branding/logo', file); setSaved('Logo saved.'); onSaved(); });
+              }} />
+            </label>
+            {b.logo && <Button variant="danger" busy={busy} onClick={() => void run(async () => { await api('/settings/branding/logo', 'DELETE'); setSaved('Logo taken away.'); onSaved(); })}>Remove</Button>}
+          </div>
+        </Card>
+        <form class="card form" onSubmit={(e) => {
+          e.preventDefault();
+          setSaved('');
+          void run(async () => { await api('/settings/branding', 'PUT', { accent, email_footer: footer, trading_name: trading, address }); setSaved('Saved.'); onSaved(); });
+        }}>
+          <h2 class="card__title">Colour and footer</h2>
+          <div class="form-grid">
+            <div class="field">
+              <span>Accent colour</span>
+              <span class="row">
+                <input type="color" class="branding__colour" value={colour} onInput={(e) => setAccent(e.currentTarget.value)} aria-label="Pick the accent colour" />
+                <input class="input" value={accent} placeholder={b.default_accent} onInput={(e) => setAccent(e.currentTarget.value.trim())} aria-label="Accent colour as a hex code" />
+              </span>
+              <small class="muted">Along the top of the emails, and their buttons.</small>
+            </div>
+            <Field label="Name shown (optional)" value={trading} onValue={setTrading} hint={`Empty: ${s.business.name || 'the business name'} (Settings > Domains).`} />
+          </div>
+          <TextArea label="Footer" value={footer} onValue={setFooter} rows={2} hint="A line or two above the business's name and address, such as a sign-off or phone number." />
+          <div class="form-grid">
+            <Field label="Address" value={address.line1} onValue={setLine('line1')} autoComplete="address-line1" />
+            <Field label="Address, second line" value={address.line2} onValue={setLine('line2')} autoComplete="address-line2" />
+            <Field label="Town or city" value={address.city} onValue={setLine('city')} autoComplete="address-level2" />
+            <Field label="State or region" value={address.region} onValue={setLine('region')} autoComplete="address-level1" />
+            <Field label="Postcode" value={address.postcode} onValue={setLine('postcode')} autoComplete="postal-code" />
+            <Field label="Country (2 letters)" value={address.country} onValue={(v) => setLine('country')(v.toUpperCase().slice(0, 2))} hint="Such as AU or NZ." />
+          </div>
+          {error && <Notice tone="error">{error}</Notice>}
+          {saved && <Notice tone="success">{saved}</Notice>}
+          <div><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
+        </form>
+      </div>
+      <div class="branding__preview" aria-label="How Inbox's emails look">
+        <p class="muted small">How Inbox's emails look</p>
+        <div class="email-preview">
+          <div class="email-preview__card" style={{ borderTopColor: colour }}>
+            {b.logo
+              ? <img class="email-preview__logo" src={b.logo} alt="" />
+              : <div class="email-preview__name" style={{ color: light(colour) ? '#1f2933' : colour }}>{shownName}</div>}
+            <p>Hi Ruby,</p>
+            <p>You've been given an email address at {shownName}. Choose a password to start using it:</p>
+            <p><span class="email-preview__button" style={{ background: colour, color: light(colour) ? '#111827' : '#ffffff' }}>Choose my password</span></p>
+          </div>
+          <div class="email-preview__footer">{footerLines.map((l) => <div key={l}>{l}</div>)}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** The biggest file anyone can upload: in Files, Save to Files, and from Finder or Explorer. */
 function FilesLimit() {

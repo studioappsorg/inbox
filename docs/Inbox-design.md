@@ -78,6 +78,15 @@ Steps that can't be automated (for example DNS not on Cloudflare) show the exact
 - **Aliases** are managed in Inbox settings (Owner only).
 - **Quota (decided 10 Dec 2026):** **5 GB** per mailbox by default. The Owner can change the default and any single mailbox. A usage bar shows in settings, with warnings at 80% and 95% (in-app and by email). Shared mailboxes get their own 5 GB.
 
+**On its own, as behind StudioHub (0.37.0):** what StudioHub does for Inbox behind it, Inbox does for itself when installed alone (`signin.py`, `branding.py`):
+
+- **Invitations:** Settings > People > Add a person emails an invitation to an address outside Inbox. The person chooses their own password from the link (7 days, once) and signs in with their new mailbox address; the outside address is kept as their recovery address. With no sending set up, the Owner gets the link to pass on. A starting password set by the Owner is still an option.
+- **Forgotten passwords:** the sign-in screen emails a link (an hour, once) to the person's recovery address, or their sign-in email when that isn't a mailbox here. It answers the same whether or not the person exists. Using it signs them out everywhere else.
+- **Two-step sign-in:** My settings > Sign-in: an authenticator app, passkeys (which can also sign in on their own) and ten recovery codes, with `studioapps.auth` as StudioHub uses. The authenticator's secret is sealed with Inbox's own key. An Owner can turn off someone's two-step sign-in (Settings > People), and `inbox reset-two-step --email …` does it on the server.
+- **Branding:** Settings > Branding sets the logo, accent colour, footer and business address of Inbox's emails, in the same shared settings sections StudioHub's Business settings fill. The logo is kept in the database (so backups have it) and served at `/p/logo/<name>`. Buttons get dark words on light accents.
+
+Behind StudioHub all of these are the hub's, and Inbox's own are hidden.
+
 **Authentication:** people sign in to StudioHub (or Inbox standalone) as usual. The Inbox API uses the stored per-user credential to talk to Stalwart, so users never see a mailbox password. A later option is Stalwart trusting the hub's identity provider (OIDC or SCIM) instead of stored credentials.
 
 ## 6. Client — v1 features

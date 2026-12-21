@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Cookie, Request, Response
 from pydantic import EmailStr, Field
 
-from .. import accounts, mailboxes
+from .. import accounts, mailboxes, signin
 from ..config import Settings
 from ..db import transaction
 from ..deps import Db, UserPrincipal
@@ -103,12 +103,27 @@ def login(body: Login, request: Request, response: Response, conn: Db) -> dict[s
         throttle.failed(*keys)
         raise ProblemError(401, "bad-login", "Wrong email or password", None)
     throttle.succeeded(keys[0])
+    return after_password(conn, request, response, user["id"])
+
+
+def signed_in(conn: Db, request: Request, response: Response, user_id: str) -> dict[str, Any]:
+    """Start a session for someone who's finished signing in."""
     with transaction(conn):
-        token = accounts.start_session(conn, user["id"])
+        token = accounts.start_session(conn, user_id)
     _set_cookie(response, request, token)
     session = accounts.load_session(conn, token)
     assert session is not None
-    return _me(conn, user["id"], session.csrf_token)
+    return _me(conn, user_id, session.csrf_token)
+
+
+def after_password(conn: Db, request: Request, response: Response, user_id: str) -> dict[str, Any]:
+    """The password was right: signed in, or, for someone with two-step sign-in, a token for the
+    second step (`two_step`), and no session until it's done."""
+    if signin.has_factor(conn, user_id):
+        with transaction(conn):
+            token = signin.start_step(conn, user_id, "second")
+        return {"two_step": {"token": token, "methods": signin.methods(conn, user_id)}}
+    return signed_in(conn, request, response, user_id)
 
 
 @router.post("/logout", status_code=204, summary="Log out")

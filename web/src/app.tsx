@@ -3,11 +3,11 @@
  * shows the first-run screen, the sign-in screen, or the app.
  */
 
-import { Ic } from './icons';
 import { Button, Field, Notice } from '@studioapps/ui';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, onSessionEnded, setCsrfToken, type AuthStatus, type Session } from './api';
 import { Shell } from './pages/Shell';
+import { LinkPage, SignIn, linkPage } from './pages/SignIn';
 import { HUB, navigate } from './router';
 import { SessionContext } from './session';
 import { describe, useAction } from './ui';
@@ -42,6 +42,10 @@ export function App() {
       .catch((error: unknown) => setState({ kind: 'error', message: describe(error) }));
   }, [signedIn, signedOut]);
 
+  // A link by email (an invitation, a password reset) opens its own page, signed in or not.
+  const link = HUB ? null : linkPage(location.pathname);
+  if (link && state.kind !== 'loading') return <LinkPage purpose={link} onDone={signedIn} />;
+
   switch (state.kind) {
     case 'loading':
       return null;
@@ -68,27 +72,6 @@ export function App() {
       );
     }
   }
-}
-
-function SignIn({ onDone }: { onDone: (s: Session) => void }) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [busy, error, run] = useAction();
-  return (
-    <main class="auth">
-      <form class="card auth__card" onSubmit={(e) => {
-        e.preventDefault();
-        void run(async () => onDone(await api<Session>('/auth/login', 'POST', { email, password })));
-      }}>
-        <h1><Ic name="mail" /> <span class="brand__accent">Inbox</span></h1>
-        <Field label="Email" type="email" value={email} onValue={setEmail} autoComplete="username" required />
-        <Field label="Password" type="password" value={password} onValue={setPassword} autoComplete="current-password" required />
-        {error && <Notice tone="error">{error}</Notice>}
-        <Button variant="primary" type="submit" busy={busy}>Sign in</Button>
-        <p class="hint">Forgotten your password? Ask an owner of Inbox to set a new one.</p>
-      </form>
-    </main>
-  );
 }
 
 function FirstRun({ onDone }: { onDone: (s: Session) => void }) {
