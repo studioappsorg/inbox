@@ -15,7 +15,9 @@ from __future__ import annotations
 import itertools
 import os
 import smtplib
+import threading
 import time
+import urllib.request
 from collections.abc import Iterator
 from dataclasses import replace
 from email.message import EmailMessage
@@ -144,6 +146,8 @@ def mail_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[MailServer
     )
     server = MailServer(settings)
     server.start()
+    global _SHARED_LOGS
+    _SHARED_LOGS = settings.stalwart_dir / "logs"
     assert server.configured, server.last_error
     # Test mail comes from 127.0.0.1 with no SPF or DKIM: Stalwart's spam filter would (rightly)
     # put much of it in Junk. These tests are about Inbox, so it's off for them.
@@ -183,8 +187,35 @@ def client(settings: Settings, server: MailServer) -> Iterator[TestClient]:
         deadline = time.monotonic() + 30
         while not server.configured and time.monotonic() < deadline:
             time.sleep(0.1)
-        assert server.configured, server.last_error
+        assert server.configured, _why_not_configured(server)
         yield test_client
+
+
+def _why_not_configured(server: MailServer) -> str:
+    """Where the mail server's set-up is, and what the shared Stalwart last said: so a CI run
+    that stalls here says why."""
+    import sys
+    import traceback
+
+    lines = [f"last_error={server.last_error!r}"]
+    for thread in threading.enumerate():
+        if thread.name == "mail-server-start" and thread.ident in sys._current_frames():
+            stack = traceback.format_stack(sys._current_frames()[thread.ident])
+            lines.append("mail-server-start is at:\n" + "".join(stack[-6:]))
+    try:
+        started = time.monotonic()
+        with urllib.request.urlopen(f"{server.settings.jmap_url}/jmap/session", timeout=10) as answer:
+            lines.append(f"Stalwart answered {answer.status} in {time.monotonic() - started:.1f}s")
+    except Exception as exc:
+        lines.append(f"Stalwart didn't answer: {exc!r}")
+    if _SHARED_LOGS is not None:
+        for log in sorted(_SHARED_LOGS.glob("*"))[-2:]:
+            tail = log.read_text(errors="replace").splitlines()[-25:]
+            lines.append(f"--- {log.name}\n" + "\n".join(tail))
+    return "\n".join(lines)
+
+
+_SHARED_LOGS: Path | None = None
 
 
 class Browser:
