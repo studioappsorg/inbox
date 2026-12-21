@@ -156,9 +156,18 @@ def _no_downloads_at_start(settings: Settings, jmap: Jmap) -> bool:
         set_result(answer, "singleton", action="updated")
         changed = True
     if not settings.spam_network_checks:
+        # Off by pointing the lists at an empty file: Stalwart puts back its own lists (GitHub,
+        # hundreds of MB to fetch and parse) at the next start when set to Disabled.
+        empty = settings.stalwart_dir / "no-ip-lists.csv"
+        if not empty.exists():
+            empty.write_text("")
+        lists = {f"file://{empty}": True}
         asn = _one(jmap, "x:Asn/get", {"ids": ["singleton"]})["list"]
-        if asn and asn[0].get("@type") != "Disabled":
-            answer = _one(jmap, "x:Asn/set", {"update": {"singleton": {"@type": "Disabled"}}})
+        if asn and (asn[0].get("asnUrls") != lists or asn[0].get("geoUrls") != lists):
+            answer = _one(
+                jmap, "x:Asn/set",
+                {"update": {"singleton": {"@type": "Resource", "asnUrls": lists, "geoUrls": lists}}},
+            )  # fmt: skip
             set_result(answer, "singleton", action="updated")
             changed = True
     return changed
