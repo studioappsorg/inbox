@@ -144,7 +144,7 @@ function Rail({ path }: { path: string }) {
   }, []);
   const on = (tool: string) => path === `/${tool}` || path.startsWith(`/${tool}/`);
   return (
-    <ToolRail label="Mail, contacts, calendar, files, notes and passwords" items={[
+    <ToolRail label="Mail, contacts, calendar, files and notes" items={[
       { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: <MailIcon />, count, active: on('mail') },
       { href: '/contacts', label: 'Contacts', icon: <ContactsIcon />, active: contacts },
       { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: <CalendarIcon />, active: on('calendar') },
