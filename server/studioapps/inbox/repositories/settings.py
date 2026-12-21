@@ -71,31 +71,12 @@ class DnsProvider(BaseModel):
         return bool(self.cloudflare_token)
 
 
-class Passwords(BaseModel):
-    """Passwords (passwords.py): off until the owner turns it on; then for everyone with a
-    mailbox here, or the people chosen."""
-
-    enabled: bool = False
-    who: Literal["everyone", "chosen"] = "everyone"
-    people: list[str] = Field(default_factory=list, max_length=2000)
-    """Their email addresses, when it's for the people chosen."""
-
-    @field_validator("people")
-    @classmethod
-    def _people(cls, value: list[str]) -> list[str]:
-        return sorted({v.strip().lower() for v in value if v.strip()})
-
-    def for_address(self, address: str) -> bool:
-        return self.enabled and (self.who == "everyone" or address.lower() in self.people)
-
-
 GROUPS: dict[str, type[BaseModel]] = {
     "business": Business,
     "mail": MailDomain,
     "relay": Relay,
     "mailboxes": Mailboxes,
     "dns": DnsProvider,
-    "passwords": Passwords,
 }
 
 SECRETS: dict[str, tuple[str, ...]] = {"relay": ("password",), "dns": ("cloudflare_token",)}

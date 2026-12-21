@@ -43,16 +43,6 @@ jobs:
           tar -xzf "$RUNNER_TEMP/stalwart.tgz" -C "$RUNNER_TEMP" stalwart
           chmod 755 "$RUNNER_TEMP/stalwart"
           grep -q "STALWART_VERSION=${STALWART_VERSION}" Dockerfile || { echo "::error::Dockerfile bundles another Stalwart"; exit 1; }
-      - name: Vaultwarden, for the Passwords tests (the image the Dockerfile copies it from)
-        run: |
-          image=$(grep -oE 'vaultwarden/server:[^ ]+' Dockerfile | head -1)
-          docker pull "docker.io/$image"
-          echo "Vaultwarden image: $(docker inspect --format '{{index .RepoDigests 0}}' "docker.io/$image")"
-          id=$(docker create "docker.io/$image")
-          mkdir -p "$RUNNER_TEMP/vw"
-          docker cp "$id:/vaultwarden" "$RUNNER_TEMP/vw/vaultwarden"
-          docker cp "$id:/web-vault" "$RUNNER_TEMP/vw/web-vault"
-          docker rm "$id"
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
@@ -60,8 +50,6 @@ jobs:
       - run: pytest -q -rs
         env:
           INBOX_TEST_STALWART_BIN: ${{ runner.temp }}/stalwart
-          INBOX_TEST_VAULTWARDEN_BIN: ${{ runner.temp }}/vw/vaultwarden
-          INBOX_TEST_VAULTWARDEN_WEB: ${{ runner.temp }}/vw/web-vault
 
   upgrade:
     # An install made by the last Inbox on Stalwart 0.16 (mail, a file, an event), then this Inbox

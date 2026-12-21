@@ -95,9 +95,9 @@ def _password_folders(settings: Settings) -> list[Path]:
 
 
 def _passwords_into(source: Path, target: Path) -> None:
-    """Passwords' data (passwords.py): its database copied safely while it runs (SQLite's own
-    backup), and its keys and attachments as they are. Every password in it is already encrypted
-    by the person's own device; the backup is encrypted again as a whole."""
+    """The vault data kept from when Inbox had Passwords (up to 0.30): still backed up and
+    restored as it is, so nobody's saved passwords are lost. Its database is copied with SQLite's
+    own backup; every password in it was encrypted on the person's own device."""
     if not source.exists():
         return
     target.mkdir(parents=True, exist_ok=True)

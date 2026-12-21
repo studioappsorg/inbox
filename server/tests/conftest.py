@@ -15,7 +15,9 @@ from __future__ import annotations
 import itertools
 import os
 import smtplib
+import threading
 import time
+import urllib.request
 from collections.abc import Iterator
 from dataclasses import replace
 from email.message import EmailMessage
@@ -29,6 +31,31 @@ from studioapps.inbox.app import create_app
 from studioapps.inbox.config import MailPorts, Settings
 from studioapps.inbox.server import MailServer
 from studioapps.inbox.stalwart.process import admin_password
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _quick_dns_check() -> Iterator[None]:
+    """Each time Stalwart builds its settings it checks the DNS resolver can validate DNSSEC.
+    Where the resolver doesn't answer those queries (GitHub's runners), the check waits out
+    Stalwart's default timeouts, about 15s, at every start and every reload: set-up then misses
+    its deadlines. The tests need no outside DNS, so every mail server they start gives up fast."""
+    from studioapps.inbox.stalwart import admin as server_admin
+
+    real = server_admin.start_settings
+
+    def start_settings(settings: Settings, jmap: Any) -> bool:
+        changed = real(settings, jmap)
+        quick = {"timeout": 500, "attempts": 1, "tcpOnError": False}
+        have = server_admin._one(jmap, "x:DnsResolver/get", {"ids": ["singleton"]})["list"]
+        if have and any(have[0].get(k) != v for k, v in quick.items()):
+            server_admin._one(jmap, "x:DnsResolver/set", {"update": {"singleton": quick}})
+            changed = True
+        return changed
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(server_admin, "start_settings", start_settings)
+        yield
+
 
 OWNER = {"name": "Olive Owner", "email": "olive@owners.example", "password": "correct horse battery"}
 PORTS = MailPorts(smtp=22525, submission=25587, submissions=24465, imaps=29993, http=28085)
@@ -119,6 +146,8 @@ def mail_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[MailServer
     )
     server = MailServer(settings)
     server.start()
+    global _SHARED_LOGS
+    _SHARED_LOGS = settings.stalwart_dir / "logs"
     assert server.configured, server.last_error
     # Test mail comes from 127.0.0.1 with no SPF or DKIM: Stalwart's spam filter would (rightly)
     # put much of it in Junk. These tests are about Inbox, so it's off for them.
@@ -142,9 +171,6 @@ def settings(tmp_path: Path, mail_server: MailServer) -> Settings:
         mail_host="mail.example.test",
         stalwart_url=shared.jmap_url,
         stalwart_admin=f"admin:{admin_password(shared)}",
-        # Passwords (test_passwords.py): a Vaultwarden to run, when there is one.
-        vaultwarden_bin=os.environ.get("INBOX_TEST_VAULTWARDEN_BIN", ""),
-        vaultwarden_web=os.environ.get("INBOX_TEST_VAULTWARDEN_WEB", ""),
     )
 
 
@@ -161,8 +187,35 @@ def client(settings: Settings, server: MailServer) -> Iterator[TestClient]:
         deadline = time.monotonic() + 30
         while not server.configured and time.monotonic() < deadline:
             time.sleep(0.1)
-        assert server.configured, server.last_error
+        assert server.configured, _why_not_configured(server)
         yield test_client
+
+
+def _why_not_configured(server: MailServer) -> str:
+    """Where the mail server's set-up is, and what the shared Stalwart last said: so a CI run
+    that stalls here says why."""
+    import sys
+    import traceback
+
+    lines = [f"last_error={server.last_error!r}"]
+    for thread in threading.enumerate():
+        if thread.name == "mail-server-start" and thread.ident in sys._current_frames():
+            stack = traceback.format_stack(sys._current_frames()[thread.ident])
+            lines.append("mail-server-start is at:\n" + "".join(stack[-6:]))
+    try:
+        started = time.monotonic()
+        with urllib.request.urlopen(f"{server.settings.jmap_url}/jmap/session", timeout=10) as answer:
+            lines.append(f"Stalwart answered {answer.status} in {time.monotonic() - started:.1f}s")
+    except Exception as exc:
+        lines.append(f"Stalwart didn't answer: {exc!r}")
+    if _SHARED_LOGS is not None:
+        for log in sorted(_SHARED_LOGS.glob("*"))[-2:]:
+            tail = log.read_text(errors="replace").splitlines()[-25:]
+            lines.append(f"--- {log.name}\n" + "\n".join(tail))
+    return "\n".join(lines)
+
+
+_SHARED_LOGS: Path | None = None
 
 
 class Browser:

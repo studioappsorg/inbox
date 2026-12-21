@@ -82,7 +82,7 @@ def test_a_new_mail_server_starts_while_github_stalls(tmp_path: Path, github_sta
         spam = server_admin._one(jmap, "x:SpamSettings/get", {"ids": ["singleton"]})["list"][0]
         assert spam["spamFilterRulesUrl"] == f"file://{rules}"
         asn = server_admin._one(jmap, "x:Asn/get", {"ids": ["singleton"]})["list"][0]
-        assert asn["@type"] == "Disabled"
+        assert all(u.startswith("file://") for u in [*asn["asnUrls"], *asn["geoUrls"]])
         # And again, as after an update: still nothing to wait for.
         server.stop()
         again = time.monotonic()

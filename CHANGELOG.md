@@ -1,7 +1,11 @@
 # Changelog
 
-## 0.30.1 (21 Dec 2026)
+## 0.31.0 (21 Dec 2026)
 
+- **Passwords is taken out of Inbox.** The Passwords screen, its settings and the bundled
+  Vaultwarden are gone, and so are the `/passwords/` addresses the Bitwarden apps used. Vaults
+  already created stay in the data folder untouched, and are still backed up and restored, so
+  nothing anyone saved is lost.
 - **The mail server starts without waiting on GitHub.** A new Stalwart fetched files from GitHub
   as it first started, and waited for them: when GitHub was slow, a new install's mail server
   (and Inbox's own test runs) sat for minutes, or never started. Now:
@@ -12,11 +16,9 @@
     it tries to fetch fails at once instead of waiting;
   - the IP-location lists used for spam scoring still download, in the background.
   A new mail server with GitHub completely stalled now starts in a few seconds (it never did).
-- **Passwords' sign-in works behind StudioHub.** Opening Passwords showed "Failed to discover
-  OpenID provider … 403 Forbidden": behind StudioHub, Inbox answers only the hub's gateway, and
-  that turned away the vault's own call to sign someone in. The vault, in Inbox's container,
-  may now reach its sign-in paths (`/_passwords_sso/…`) on 127.0.0.1; nothing else gets past
-  from there, and those paths still answer nobody else.
+- **Inbox's tests no longer stall on GitHub's machines.** There Stalwart's check of the DNS
+  resolver waited about 15 seconds at every start and settings change; the tests now set it to
+  give up quickly, and when set-up does miss its deadline they say why.
 
 ## 0.30.0 (21 Dec 2026)
 

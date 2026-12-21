@@ -2,7 +2,6 @@
  * happened. Each part is a tab, so nothing has to be scrolled to. */
 
 import { Ic } from '../icons';
-import { PasswordsSettingsPage } from './Passwords';
 import {
   Badge, Button, Card, Checkbox, ConfirmDangerous, Field, Modal, Notice, PageHeader, Select, ServerPages, SettingsGate,
   StatusDot, Tabs, formatDate,
@@ -33,7 +32,6 @@ export function SettingsScreen({ path, address }: { path: string; address: strin
             ...(HUB ? [] : [['/settings/people', 'People', () => <People s={settings.data} />] as [string, string, () => preact.ComponentChildren]]),
             ['/settings/dns', 'DNS', () => <Dns s={settings.data} onSaved={reload} />],
             ['/settings/files', 'Files', () => <FilesLimit />],
-            ['/settings/passwords', 'Passwords', () => <PasswordsSettingsPage />],
             ['/settings/server', 'Server', () => <Server s={settings.data} />],
             ...(HUB ? [] : [['/settings/backups', 'Backups', () => <Backups />] as [string, string, () => preact.ComponentChildren]]),
             ['/settings/activity', 'Activity', () => <Activity />],

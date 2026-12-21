@@ -2,6 +2,8 @@
 
 *19 Dec 2026. Two more tools on Inbox's vertical toolbar, after Mail, Calendar and Files.*
 
+> **Update, 21 Dec 2026:** Passwords was taken out of Inbox in 0.31.0. The Passwords part of this design is kept only as a record.
+
 ---
 
 ## 1. Notes
