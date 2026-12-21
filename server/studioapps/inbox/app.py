@@ -9,8 +9,21 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
+from studioapps.hub import GatewayOnly
 
-from . import __version__, dav, devices, errors, hub, links_page, passwords, passwords_mail, public, web
+from . import (
+    __version__,
+    dav,
+    devices,
+    errors,
+    hub,
+    links_page,
+    passwords,
+    passwords_mail,
+    passwords_sso,
+    public,
+    web,
+)
 from .accounts import LoginThrottle
 from .api import auth, mail, mailboxes, me, system, users
 from .api import calendar as calendar_api
@@ -49,6 +62,23 @@ class BasePath:
                 await response(scope, receive, send)
                 return
         await self.app(scope, receive, send)
+
+
+LOOPBACK = frozenset({"127.0.0.1", "::1"})
+
+
+class GatewayOrLocalSignIn(GatewayOnly):
+    """Behind StudioHub only the hub's gateway may reach Inbox, except: Passwords' own vault, in
+    this container, signing someone in (passwords_sso.py). It calls 127.0.0.1 with the account in
+    the path, so those paths answer it, and nothing else, from here alone."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        peer = (scope.get("client") or ("", 0))[0]
+        path: str = scope.get("path", "")
+        if scope["type"] == "http" and peer in LOOPBACK and path.startswith(f"{passwords_sso.INTERNAL}/"):
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
 
 
 def create_app(settings: Settings | None = None, server: MailServer | None = None) -> FastAPI:
@@ -148,12 +178,11 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     if settings.base_path:
         app.add_middleware(BasePath, base=settings.base_path)
     if settings.hub:
-        from studioapps.hub import GatewayOnly
         from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
         app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=list(settings.gateway_ips))
         app.add_middleware(
-            GatewayOnly,
+            GatewayOrLocalSignIn,
             name="Inbox",
             gateway_ips=settings.gateway_ips,
             problems=errors.problems,

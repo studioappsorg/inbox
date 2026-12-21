@@ -512,3 +512,26 @@ def test_people_add_their_own_domains_and_addresses_within_their_limits(app: Tes
     gone = app.delete(f"{BASE}/me/domains/{domain_id}", headers=as_ben)
     assert gone.status_code == 200, gone.text
     assert gone.json()["domains"] == [] and gone.json()["used"] == {"domains": 0, "addresses": 1}
+
+
+def test_passwords_vault_signs_people_in_from_inside_the_container_only(app: TestClient) -> None:
+    """Passwords' vault (passwords_sso.py) calls Inbox on 127.0.0.1 with the account in the path,
+    past the gateway-only rule. Nothing else gets past it from there, and nothing from outside."""
+    assert app.post(
+        "/_studio/accounts/acme/provision", json={"account_id": IDS["acme"], "name": "Acme"}, headers=signed()
+    ).status_code in (200, 201)
+    inbox = app.app
+
+    def from_(peer: str) -> TestClient:
+        return TestClient(inbox, base_url="http://127.0.0.1:8080", client=(peer, 40000))
+
+    local = from_("127.0.0.1")
+    found = local.get("/_passwords_sso/acme/.well-known/openid-configuration")
+    assert found.status_code == 200, found.text
+    assert found.json()["issuer"] == "http://127.0.0.1:8080/_passwords_sso/acme"
+    assert local.get("/_passwords_sso/acme/jwks").json()["keys"]
+    assert local.get("/_passwords_sso/nobody/jwks").status_code == 404
+    # From here, only that: the rest of Inbox is still the gateway's alone.
+    assert local.get("/inbox/api/v1/auth/me").status_code == 403
+    # And not from anywhere else.
+    assert from_("203.0.113.9").get("/_passwords_sso/acme/jwks").status_code == 403
