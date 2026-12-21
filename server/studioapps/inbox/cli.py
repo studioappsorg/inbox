@@ -27,7 +27,6 @@ def _serve(args: argparse.Namespace) -> int:
         start_watch()
     if os.environ.get("INBOX_EXIT_WITH_LAUNCHER") == "1":
         _exit_with_launcher()
-    os.environ["INBOX_PORT"] = str(args.port)  # for Passwords' sign-in (passwords_sso.py)
     trusted = os.environ.get("INBOX_TRUSTED_PROXIES", "127.0.0.1")
     uvicorn.run(
         "studioapps.inbox.app:create_app",

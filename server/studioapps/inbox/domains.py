@@ -1,7 +1,7 @@
 """The domains the business receives mail for (docs/Domains-Design.md).
 
 One is the default: new people get `firstname@` on it, and the settings group `mail` keeps its
-name for the code that only needs the default (notices, Passwords' sender, the demo). A mailbox's
+name for the code that only needs the default (notices, the demo). A mailbox's
 address and its aliases can be on any of them. Each has an optional catch-all: mail to an address
 nobody has goes to a chosen mailbox (Stalwart's `catchAllAddress`).
 
@@ -239,7 +239,6 @@ def add(server: MailServer, conn: sqlite3.Connection, name: str, *, added_by: st
     if owner_box and not first:
         for reserved in RESERVED_ALIASES:
             mailboxes.add_reserved_alias(server, conn, owner_box, reserved, domain_id)
-    _passwords_changed(server)
     return domain_id
 
 
@@ -289,7 +288,6 @@ def remove(server: MailServer, conn: sqlite3.Connection, domain_id: str) -> None
         server.apply_routing()
     except (JmapError, MailServerDown) as exc:
         raise _problem(exc) from None
-    _passwords_changed(server)
 
 
 def set_catch_all(
@@ -334,16 +332,6 @@ def refresh_catch_alls(server: MailServer, conn: sqlite3.Connection, mailbox_id:
             set_catch_all(server, conn, str(r["id"]), mailbox_id)
         else:
             set_catch_all(server, conn, str(r["id"]), None)
-
-
-def _passwords_changed(server: MailServer) -> None:
-    """Passwords' sign-up is allowed for every domain here: its vault restarts with the list."""
-    try:
-        from . import passwords
-
-        passwords.domains_changed(server.settings)
-    except Exception:
-        pass
 
 
 # ---------------------------------------------------------------------------- StudioHub

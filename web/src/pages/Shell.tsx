@@ -1,6 +1,6 @@
 /** The signed-in layout: the app bar across the top, then the current screen, with what to do
  * next (or the folders, calendars or files of the tool you're in) on the left, and Mail, Contacts,
- * Calendar, Files, Notes and Passwords on the toolbar down the right. */
+ * Calendar, Files and Notes on the toolbar down the right. */
 
 import { UnlockHost } from '../crypto/unlock';
 import { PanelButtons, ToolRail, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
@@ -8,12 +8,11 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { HUB, Link, match, navigate, usePath } from '../router';
 import { useSession } from '../session';
-import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, PasswordsIcon } from '../icons';
+import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
 import { ContactsWindow, openContacts, useContactsOpen } from './Contacts';
 import { FilesScreen } from './Files';
 import { NotesScreen, quickNote } from './Notes';
-import { PasswordsScreen } from './Passwords';
 import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
@@ -43,7 +42,6 @@ export function Shell() {
   if (path === '/calendar') return <CalendarScreen />;
   if (path === '/files' || path.startsWith('/files/')) return <FilesScreen path={path} />;
   if (path === '/notes' || path.startsWith('/notes/')) return <NotesScreen path={path} />;
-  if (path === '/vault') return <PasswordsScreen />;
   if (path.startsWith('/settings')) {
     return <SettingsScreen path={path} address={path + query} />;
   }
@@ -152,7 +150,6 @@ function Rail({ path }: { path: string }) {
       { href: on('calendar') ? '/calendar' : lastPlace('calendar', '/calendar'), label: 'Calendar', icon: <CalendarIcon />, active: on('calendar') },
       ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: <FilesIcon />, active: on('files') }] : []),
       { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: <NotesIcon />, active: on('notes') },
-      { href: '/vault', label: 'Passwords', icon: <PasswordsIcon />, active: on('vault') },
     ]} />
   );
 }

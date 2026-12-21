@@ -18,9 +18,6 @@ from . import (
     errors,
     hub,
     links_page,
-    passwords,
-    passwords_mail,
-    passwords_sso,
     public,
     web,
 )
@@ -31,11 +28,9 @@ from .api import contacts as contacts_api
 from .api import domains as domains_api
 from .api import files as files_api
 from .api import notes as notes_api
-from .api import passwords_sso as passwords_sso_api
 from .api import settings as settings_api
 from .config import Settings
 from .db import migrate
-from .passwords_proxy import PasswordsProxy
 from .server import MailServer
 from .worker import Worker
 
@@ -62,23 +57,6 @@ class BasePath:
                 await response(scope, receive, send)
                 return
         await self.app(scope, receive, send)
-
-
-LOOPBACK = frozenset({"127.0.0.1", "::1"})
-
-
-class GatewayOrLocalSignIn(GatewayOnly):
-    """Behind StudioHub only the hub's gateway may reach Inbox, except: Passwords' own vault, in
-    this container, signing someone in (passwords_sso.py). It calls 127.0.0.1 with the account in
-    the path, so those paths answer it, and nothing else, from here alone."""
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        peer = (scope.get("client") or ("", 0))[0]
-        path: str = scope.get("path", "")
-        if scope["type"] == "http" and peer in LOOPBACK and path.startswith(f"{passwords_sso.INTERNAL}/"):
-            await self.app(scope, receive, send)
-            return
-        await super().__call__(scope, receive, send)
 
 
 def create_app(settings: Settings | None = None, server: MailServer | None = None) -> FastAPI:
@@ -109,8 +87,6 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
             thread = threading.Thread(target=runner.run, args=(stop,), name="inbox-worker", daemon=True)
             thread.start()
         yield
-        app.state.vaults.stop()
-        passwords_mail.stop()
         stop.set()
         if thread is not None:
             thread.join(timeout=30)
@@ -129,8 +105,6 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     app.state.mail = server
     app.state.login_throttle = LoginThrottle()
     app.state.setup_links = devices.SetupLinks()
-    app.state.vaults = passwords.VAULTS
-    passwords_mail.use(server)
     errors.install(app)
 
     @app.middleware("http")
@@ -159,7 +133,6 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
         files_api,
         notes_api,
         contacts_api,
-        passwords_sso_api,
     ):
         v1.include_router(module.router)
     v1.include_router(mailboxes.exports_router)
@@ -167,12 +140,9 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     app.include_router(public.router)
     app.include_router(links_page.router)
     app.include_router(dav.router)
-    app.include_router(passwords_sso_api.internal)  # Passwords' vault signing people in
     if settings.hub:
         app.include_router(hub.studio_router(settings, hub.hub_keys(settings), server))
     app.include_router(web.router)  # last: it answers every other GET with the web app
-    # /passwords/…: Vaultwarden (inside the hub's scope, so it's the right account's).
-    app.add_middleware(PasswordsProxy, settings=settings, vaults=app.state.vaults)
     if settings.hub:
         app.add_middleware(hub.HubScope, settings=settings, server=server)
     if settings.base_path:
@@ -182,7 +152,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
 
         app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=list(settings.gateway_ips))
         app.add_middleware(
-            GatewayOrLocalSignIn,
+            GatewayOnly,
             name="Inbox",
             gateway_ips=settings.gateway_ips,
             problems=errors.problems,

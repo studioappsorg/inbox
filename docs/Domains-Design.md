@@ -74,9 +74,8 @@ certificate of their own on the server; Outlook finds its settings through the
   catch-all mailbox. `mailboxes` and `aliases` get a `domain_id`, and an address is unique per
   domain rather than overall. An existing install's domain becomes its default domain.
 - The settings group `mail` keeps the **primary** domain's name, so the code that only needs the
-  primary (notices, Passwords' sender, the demo) is unchanged.
+  primary (notices, the demo) is unchanged.
 - **Routing**: every domain leaves through the account's sending provider route.
-- **Passwords**: sign-up is allowed for every domain here, not just the default.
 - **Catch-all**: kept on the mail server's domain as the chosen mailbox's address. It's
   updated when that mailbox's address changes, and switched off when the mailbox is deleted.
 - **Sending From an alias**: the draft carries `from`, which must be one of the mailbox's

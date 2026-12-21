@@ -520,14 +520,6 @@
 .note-row[draggable="true"] { -webkit-user-drag: element; }
 .notes__lockline { margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--ui-border); background: var(--ui-surface-hover); }
 
-/* Passwords (pages/Passwords.tsx) */
-.vault { display: grid; gap: 14px; }
-.vault__steps { margin: 0 0 10px; padding-left: 22px; display: grid; gap: 6px; line-height: 1.55; }
-.vault__address { display: flex; gap: 8px; margin: 8px 0; }
-.vault__address input { flex: 1; min-width: 0; padding: 8px 11px; border: 1px solid var(--ui-input-border); border-radius: 9px; background: var(--ui-surface-hover); color: var(--ui-text); font: inherit; }
-.vault__people { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 4px; }
-.vault__who { border: 0; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; justify-items: start; }
-.vault__who legend { font-weight: 600; font-size: 14px; margin-bottom: 4px; padding: 0; }
 
 /* Contacts (pages/Contacts.tsx) */
 .contact-card { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
@@ -583,10 +575,3 @@
 .contacts__back { display: inline-flex; }
 .contacts .contact-card__form { padding: 14px 18px 24px; max-width: none; }
 
-/* Passwords (pages/Passwords.tsx): the vault itself, in the screen, signed in with Inbox */
-.vault-frame { display: flex; flex-direction: column; gap: 10px; height: calc(100 * var(--ui-vh, 1dvh) - var(--studiohub-bar, 0px) - var(--bar-height, 49px) - 48px); min-height: 420px; }
-.vault-frame__bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.vault-frame__note { flex: 1; min-width: 220px; margin: 0; color: var(--ui-muted); font-size: 14px; }
-.vault-frame__vault { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--ui-border); border-radius: 12px; background: #fff; }
-.vault h3 { margin: 6px 0 0; font-size: 15px; }
-@media (max-width: 760px) { .vault-frame { height: auto; } .vault-frame__vault { height: 80vh; } }

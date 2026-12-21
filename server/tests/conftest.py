@@ -30,6 +30,31 @@ from studioapps.inbox.config import MailPorts, Settings
 from studioapps.inbox.server import MailServer
 from studioapps.inbox.stalwart.process import admin_password
 
+
+@pytest.fixture(scope="session", autouse=True)
+def _quick_dns_check() -> Iterator[None]:
+    """Each time Stalwart builds its settings it checks the DNS resolver can validate DNSSEC.
+    Where the resolver doesn't answer those queries (GitHub's runners), the check waits out
+    Stalwart's default timeouts, about 15s, at every start and every reload: set-up then misses
+    its deadlines. The tests need no outside DNS, so every mail server they start gives up fast."""
+    from studioapps.inbox.stalwart import admin as server_admin
+
+    real = server_admin.start_settings
+
+    def start_settings(settings: Settings, jmap: Any) -> bool:
+        changed = real(settings, jmap)
+        quick = {"timeout": 500, "attempts": 1, "tcpOnError": False}
+        have = server_admin._one(jmap, "x:DnsResolver/get", {"ids": ["singleton"]})["list"]
+        if have and any(have[0].get(k) != v for k, v in quick.items()):
+            server_admin._one(jmap, "x:DnsResolver/set", {"update": {"singleton": quick}})
+            changed = True
+        return changed
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(server_admin, "start_settings", start_settings)
+        yield
+
+
 OWNER = {"name": "Olive Owner", "email": "olive@owners.example", "password": "correct horse battery"}
 PORTS = MailPorts(smtp=22525, submission=25587, submissions=24465, imaps=29993, http=28085)
 SINK_PORT = 22600
@@ -142,9 +167,6 @@ def settings(tmp_path: Path, mail_server: MailServer) -> Settings:
         mail_host="mail.example.test",
         stalwart_url=shared.jmap_url,
         stalwart_admin=f"admin:{admin_password(shared)}",
-        # Passwords (test_passwords.py): a Vaultwarden to run, when there is one.
-        vaultwarden_bin=os.environ.get("INBOX_TEST_VAULTWARDEN_BIN", ""),
-        vaultwarden_web=os.environ.get("INBOX_TEST_VAULTWARDEN_WEB", ""),
     )
 
 

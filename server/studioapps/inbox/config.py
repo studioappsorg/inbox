@@ -97,9 +97,6 @@ class Settings:
     spam_rules: str = "/usr/share/inbox/spam-filter-rules.json.gz"
     """The spam filter's rules, shipped in the image (INBOX_SPAM_RULES): Stalwart reads them from
     here rather than fetching the latest from GitHub as it starts (stalwart/admin.py)."""
-    port: int = 8080
-    """Where Inbox listens inside the container (INBOX_PORT, set by `inbox serve`): the Passwords
-    vault reaches Inbox here to sign people in (passwords_sso.py)."""
     """Public address of this install. Behind StudioHub it includes the path (/inbox), and on a
     hosted hub holds {account}."""
 
@@ -131,12 +128,6 @@ class Settings:
     stalwart_bin: str = ""
     """The Stalwart program. Set (as in the Docker image): Inbox starts it, watches it, and stops
     it for backups. Empty: Stalwart is run by something else at `stalwart_url`."""
-
-    vaultwarden_bin: str = ""
-    """Vaultwarden, for Passwords (passwords.py). Set in the Docker image; empty: no Passwords."""
-
-    vaultwarden_web: str = "/usr/share/vaultwarden/web-vault"
-    """Bitwarden's web vault, as Vaultwarden serves it."""
 
     stalwart_url: str = ""
     """Stalwart's own API. Empty: http://127.0.0.1:<ports.http>."""
@@ -277,12 +268,7 @@ class Settings:
             mail_host=os.environ.get("INBOX_MAIL_HOST", "").strip().lower(),
             stalwart_bin=os.environ.get("INBOX_STALWART_BIN", "").strip(),
             stalwart_url=os.environ.get("INBOX_STALWART_URL", "").strip(),
-            vaultwarden_bin=os.environ.get("INBOX_VAULTWARDEN_BIN", "").strip(),
-            vaultwarden_web=os.environ.get(
-                "INBOX_VAULTWARDEN_WEB", "/usr/share/vaultwarden/web-vault"
-            ).strip(),
             stalwart_admin=os.environ.get("INBOX_STALWART_ADMIN", "").strip(),
-            port=int(os.environ.get("INBOX_PORT", "8080") or 8080),
             spam_rules=os.environ.get("INBOX_SPAM_RULES", "/usr/share/inbox/spam-filter-rules.json.gz"),
             ports=ports,
             spam_network_checks=_flag("INBOX_SPAM_NETWORK_CHECKS", "1"),

@@ -26,18 +26,11 @@ dependencies = [
   "pyrage>=1.2",
   # OpenPGP for "only I can read my mail" (privacy.py): encrypting with the person's public key.
   "pysequoia>=0.1.37",
-  # Passwords: Vaultwarden's mail comes to Inbox by SMTP on 127.0.0.1 (passwords_mail.py), and its
-  # requests and live notifications pass through Inbox (passwords_proxy.py).
-  "aiosmtpd>=1.4",
-  "httpx>=0.27",
-  "websockets>=13",
-  # The key to Vaultwarden's admin pages is given to it only as an Argon2id hash.
-  "argon2-cffi>=23",
   "studioapps-common @ https://github.com/studioappsorg/studioapps-common/archive/refs/tags/v0.4.1.tar.gz#subdirectory=python",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "httpx>=0.27", "aiosmtpd>=1.4"]
 
 [project.scripts]
 inbox = "studioapps.inbox.cli:main"

@@ -68,8 +68,7 @@ MANIFEST: dict[str, Any] = {
     "port": 8080,
     # A phone's set-up page (the QR code) opens without signing in; its link is random and short-lived.
     # /s/: files shared with "anyone with the link" (links.py); the link is random, off when turned off.
-    # /passwords/: Vaultwarden, with the Bitwarden apps' own sign-in (passwords_proxy.py).
-    "public_paths": ["/p/", "/s/", "/passwords/"],
+    "public_paths": ["/p/", "/s/"],
     # Sending comes from the hub's Business settings, so mail is set up in one place.
     "uses_settings": ["profile", "sending", "branding"],
     "stats": [
@@ -347,7 +346,6 @@ def _strip_sign_in_cookies(raw: str) -> str:
 OUTSIDE_PATHS = (
     "/api/v1/health",
     "/_studio",
-    "/_passwords_sso/",  # Passwords' own vault, from inside the container (passwords_sso.py)
     "/.well-known/",
     "/mail/config-v1.1.xml",
     "/autodiscover/",
@@ -357,8 +355,7 @@ OUTSIDE_PATHS = (
 """Reached without the base path: the hub's calls, the health check, and what the hub's Caddy sends
 from mail.<domain>, autoconfig.<domain> and autodiscover.<domain> (Let's Encrypt, mail apps, and
 WebDAV/CalDAV for desktops and phones),
-which come with no account: those answer from the address asked about. Passwords' sign-in
-calls name their account in the path."""
+which come with no account: those answer from the address asked about."""
 
 
 class HubScope:
