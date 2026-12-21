@@ -14,13 +14,13 @@ RUN npm run build
 
 # 2. Stalwart, unmodified, from its own release (AGPL-3.0; licence and source address kept below)
 FROM debian:bookworm-slim AS stalwart
-ARG STALWART_VERSION=1.3.1
+ARG STALWART_VERSION=1.3.2
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
     case "${TARGETARCH:-amd64}" in \
-      amd64) arch=x86_64; sum=9a6cfd249d047ba7e0a13c9b12590beac29a44d1ae286aaf9e08ac8d4df69bb7 ;; \
-      arm64) arch=aarch64; sum=8a99f0144a381580b3e613147dbf935d6f094aed515b4a6eff66c49d5c22f677 ;; \
+      amd64) arch=x86_64; sum=93f67daa04f446db3ed077549e116f0aa8cd25e23fc8d26616fcfcdc5c56aa45 ;; \
+      arm64) arch=aarch64; sum=b5d5b44c1280932595ca14d01ce7114dff4c6c5a51c52fc487ef7a63cbf916f9 ;; \
       *) echo "No Stalwart build for ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     curl -fsSL -o /tmp/stalwart.tgz "https://github.com/stalwartlabs/stalwart/releases/download/v${STALWART_VERSION}/stalwart-${arch}-unknown-linux-gnu.tar.gz"; \

@@ -7,6 +7,8 @@
   folder's messages and unread count in Mail, or whether My Vault is locked. On the right it shows
   storage used (mail and files together) and Inbox's version. On phones the tools already sit
   along the bottom, so the status bar is hidden there.
+- **Stalwart 1.3.2.** The mail server moves up from 1.3.1, a patch release. Stalwart has removed
+  1.3.1's downloads, so new Inbox images couldn't be built without this.
 
 ## 0.35.0 (21 Dec 2026)
 
