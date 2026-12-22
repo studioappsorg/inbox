@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import dataclasses
 import html
+import logging
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -30,8 +31,10 @@ from studioapps.settings import Branding, SettingsStore
 
 from . import emaillook
 from .config import Settings
-from .db import now
+from .db import now, transaction
 from .repositories import settings as stored
+
+log = logging.getLogger("inbox")
 
 SUBJECT_MAX = 150
 BODY_MAX = 5000
@@ -272,43 +275,70 @@ class Brand:
     name: str
     accent: str
     logo: str
+    """For light backgrounds: the usual one."""
     footer: tuple[str, ...]
     site_url: str
     logo_dark: str = ""
-    """For dark backgrounds: shown in the dark preview (mail apps get the light one)."""
+    """For dark backgrounds: shown when the reader's mail app is dark."""
 
 
-def _palette(dark: bool) -> dict[str, str]:
-    if dark:
-        return {"page": "#111318", "card": "#1c1f26", "ink": "#e8e9ee", "muted": "#9aa0ad", "line": "#2c303a"}
-    return {"page": "#f4f4f7", "card": "#ffffff", "ink": "#1f2330", "muted": "#6b7080", "line": "#e5e6eb"}
+PALETTES = {
+    "light": {"page": "#f4f4f7", "card": "#ffffff", "ink": "#1f2330", "muted": "#6b7080", "line": "#e5e6eb"},
+    "dark": {"page": "#111318", "card": "#1c1f26", "ink": "#e8e9ee", "muted": "#9aa0ad", "line": "#2c303a"},
+}
+BAND = {"light": "#ffffff", "dark": "#1f2330"}
+"""Behind a logo made for the other kind of background, when there's no logo for this one."""
 
 
 def brand(conn: sqlite3.Connection, settings: Settings) -> Brand:
     look = emaillook.look(conn)
     sender = look_settings(conn).sender_name.strip()
+    light, dark = _logos(conn)
     return Brand(
         name=sender or look.name or "Inbox",
         accent=look.accent,
-        logo=look.logo,
+        logo=light,
         footer=look.footer,
         site_url=settings.site_url or settings.public_url,
-        logo_dark=_dark_logo(conn),
+        logo_dark=dark,
     )
 
 
-def _dark_logo(conn: sqlite3.Connection) -> str:
+def _logos(conn: sqlite3.Connection) -> tuple[str, str]:
+    """The logos for light and dark backgrounds, from Owner > Business or StudioHub's Business."""
     try:
         store = SettingsStore(conn)
         store.create()
         found: Branding = store.get("branding")
     except Exception:  # an install that's never had shared settings
-        return ""
-    return "" if found.logo_dark.lower().endswith(".svg") else found.logo_dark
+        return "", ""
+    return found.logo_light, found.logo_dark
 
 
-def render_parts(subject: str, body: str, values: dict[str, str], b: Brand, dark: bool = False) -> Rendered:
-    colours = _palette(dark)
+def _header(b: Brand, scheme: str) -> str:
+    """The top of the email for a light or a dark background: that background's logo, else the
+    other one on a band of its own colour, else the name."""
+    own, other = (b.logo, b.logo_dark) if scheme == "light" else (b.logo_dark, b.logo)
+    ink = PALETTES[scheme]["ink"]
+    if own:
+        return f'<img src="{html.escape(own)}" alt="{html.escape(b.name)}" style="display:block;max-height:48px;max-width:240px;border:0">'
+    if other:
+        back = BAND["dark" if scheme == "light" else "light"]
+        return (
+            f'<div style="display:inline-block;padding:10px 14px;border-radius:8px;background:{back}">'
+            f'<img src="{html.escape(other)}" alt="{html.escape(b.name)}" style="display:block;max-height:44px;max-width:220px;border:0"></div>'
+        )
+    return f'<span style="font-size:18px;font-weight:700;color:{ink}">{html.escape(b.name)}</span>'
+
+
+def render_parts(
+    subject: str, body: str, values: dict[str, str], b: Brand, dark: bool = False, *, both: bool = False
+) -> Rendered:
+    """The email. `dark`: drawn for a dark background (the dark preview). `both`: for sending,
+    light as written, and dark where the reader's mail app is dark (prefers-color-scheme), each
+    with its own logo. Mail apps that don't follow it (Gmail) show the light one."""
+    scheme = "dark" if dark else "light"
+    colours = PALETTES[scheme]
     accent = b.accent
     light_accent = emaillook.ink(accent) != "#ffffff"
     link_colour = (colours["ink"] if not dark else accent) if light_accent else accent
@@ -337,38 +367,50 @@ def render_parts(subject: str, body: str, values: dict[str, str], b: Brand, dark
             continue
         lines = block.split("\n")
         joined = "<br>".join(_inline_html(line, found, link_colour) for line in lines)
-        html_blocks.append(f'<p style="margin:0 0 16px">{joined}</p>')
+        html_blocks.append(f'<p class="sa-text" style="margin:0 0 16px">{joined}</p>')
         text_blocks.append("\n".join(_inline_text(line, found) for line in lines))
 
     subject_marked, subject_found = _marked(subject, values)
     filled_subject = " ".join(_unmark(subject_marked, subject_found, False).split())
-    logo = (b.logo_dark or b.logo) if dark else b.logo
-    # Only a logo for dark backgrounds: shown on a dark band, so the email still has the logo.
-    band = ""
-    if not logo and b.logo_dark:
-        logo, band = b.logo_dark, ";background:#1f2330;border-radius:8px 8px 0 0"
-    header = (
-        f'<img src="{html.escape(logo)}" alt="{html.escape(b.name)}" style="max-height:48px;max-width:240px;border:0">'
-        if logo
-        else f'<span style="font-size:18px;font-weight:700;color:{colours["ink"]}">{html.escape(b.name)}</span>'
-    )
+    header = _header(b, scheme)
+    style = ""
+    if both:
+        d = PALETTES["dark"]
+        header = (
+            f'<div class="sa-light">{header}</div>'
+            f'<div class="sa-dark" style="display:none;max-height:0;overflow:hidden;mso-hide:all">{_header(b, "dark")}</div>'
+        )
+        style = (
+            "<style>:root{color-scheme:light dark;supported-color-schemes:light dark}"
+            "@media (prefers-color-scheme: dark){"
+            f".sa-page{{background:{d['page']}!important}}"
+            f".sa-card{{background:{d['card']}!important;border-color:{d['line']}!important}}"
+            f".sa-body,.sa-text,.sa-text strong{{color:{d['ink']}!important}}"
+            f".sa-text a{{color:{accent}!important}}"
+            f".sa-foot,.sa-foot a{{color:{d['muted']}!important;border-color:{d['line']}!important}}"
+            ".sa-light{display:none!important}"
+            ".sa-dark{display:block!important;max-height:none!important;overflow:visible!important}"
+            "}</style>"
+        )
     footer_html = "<br>".join(_inline_html(line, [], colours["muted"]) for line in b.footer)
     footer_html += ("<br>" if footer_html else "") + (
         f'<a href="{html.escape(b.site_url)}" style="color:{colours["muted"]}">{html.escape(b.site_url)}</a>'
     )
     font = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+    schemes = "light dark" if both else scheme
     document = (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-        f'<meta name="color-scheme" content="{"dark" if dark else "light"}"><title>{html.escape(filled_subject)}</title></head>'
-        f'<body style="margin:0;padding:0;background:{colours["page"]}">'
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{colours["page"]}">'
+        f'<meta name="color-scheme" content="{schemes}"><meta name="supported-color-schemes" content="{schemes}">'
+        f"<title>{html.escape(filled_subject)}</title>{style}</head>"
+        f'<body class="sa-page" style="margin:0;padding:0;background:{colours["page"]}">'
+        f'<table role="presentation" class="sa-page" width="100%" cellpadding="0" cellspacing="0" style="background:{colours["page"]}">'
         '<tr><td align="center" style="padding:24px 12px">'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;'
+        '<table role="presentation" class="sa-card" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;'
         f'background:{colours["card"]};border:1px solid {colours["line"]};border-top:4px solid {accent};border-radius:12px">'
-        f'<tr><td style="padding:24px 28px {"20px" if band else "8px"};font-family:{font}{band}">{header}</td></tr>'
-        f'<tr><td style="padding:12px 28px 8px;font:16px/1.55 {font};color:{colours["ink"]}">'
+        f'<tr><td style="padding:24px 28px 8px;font-family:{font}">{header}</td></tr>'
+        f'<tr><td class="sa-body" style="padding:12px 28px 8px;font:16px/1.55 {font};color:{colours["ink"]}">'
         f"{''.join(html_blocks)}</td></tr>"
-        f'<tr><td style="padding:16px 28px 24px;border-top:1px solid {colours["line"]};font:13px/1.5 {font};'
+        f'<tr><td class="sa-foot" style="padding:16px 28px 24px;border-top:1px solid {colours["line"]};font:13px/1.5 {font};'
         f'color:{colours["muted"]}">{footer_html}</td></tr>'
         "</table></td></tr></table></body></html>"
     )
@@ -391,46 +433,125 @@ def render(
 ) -> Rendered:
     """`key`'s email with these values (or with a subject and body being tried out).
 
-    `carry_logo`: the logo goes in the email itself (cid:), so it shows straight away: most mail
-    apps, Inbox's own among them, hold back pictures fetched from elsewhere until asked."""
+    `carry_logo`, for an email that goes out: light and dark in one email, and the logos inside
+    it (cid:), so they show straight away: most mail apps, Inbox's own among them, hold back
+    pictures fetched from elsewhere until asked. A logo that can't be carried is left out (the
+    business's name shows instead), never linked."""
     found = template(conn, key)
     b = brand(conn, settings)
     filled = {"site": b.name, **values}
-    pictures: tuple[Picture, ...] = ()
+    pictures: list[Picture] = []
     if carry_logo:
-        picture = _logo_picture(conn, b.logo or b.logo_dark)
-        if picture:
-            carried = f"cid:{picture.cid}"
-            b = dataclasses.replace(b, logo=carried) if b.logo else dataclasses.replace(b, logo_dark=carried)
-            pictures = (picture,)
+        carried: dict[str, str] = {}
+        for field_name in ("logo", "logo_dark"):
+            url = getattr(b, field_name)
+            picture = _logo_picture(conn, settings, url) if url else None
+            if picture:
+                pictures.append(picture)
+                carried[field_name] = f"cid:{picture.cid}"
+            else:
+                carried[field_name] = ""
+        b = dataclasses.replace(b, logo=carried["logo"], logo_dark=carried["logo_dark"])
     rendered = render_parts(
         subject if subject is not None else found["subject"],
         body if body is not None else found["body"],
         filled,
         b,
         dark,
+        both=carry_logo,
     )
-    return dataclasses.replace(rendered, pictures=pictures)
+    return dataclasses.replace(rendered, pictures=tuple(pictures))
 
 
-def _logo_picture(conn: sqlite3.Connection, url: str) -> Picture | None:
-    """The logo's picture, when it's one kept here (Owner > Business), not one elsewhere."""
+LOGO_FETCH_MAX = 2 * 1024 * 1024
+
+
+def _logo_picture(conn: sqlite3.Connection, settings: Settings, url: str) -> Picture | None:
+    """The logo's picture: one kept here (Owner > Business), or StudioHub's, fetched from the hub
+    once and kept (its name changes with the file). An SVG is drawn as a PNG, as mail apps don't
+    show SVG. None when it can't be had."""
     from . import branding
 
-    name = url.rsplit("/p/logo/", 1)[-1] if "/p/logo/" in url else ""
-    row = branding.logo_file(conn, name) if name else None
+    if "/p/logo/" in url:
+        name = url.rsplit("/p/logo/", 1)[-1]
+        row = branding.logo_file(conn, name)
+    elif "/_hub/brand/" in url and settings.hub:
+        name = "hub-" + url.rsplit("/", 1)[-1]
+        row = branding.logo_file(conn, name)
+        if row is None:
+            data = _fetch_hub_logo(settings, url)
+            if data is None:
+                return None
+            mime = _mime_of(data, url)
+            with transaction(conn):
+                conn.execute(
+                    "INSERT OR IGNORE INTO brand_files (name, type, data, created_at) VALUES (?, ?, ?, ?)",
+                    (name, mime, data, now()),
+                )
+            row = branding.logo_file(conn, name)
+    else:
+        return None
     if row is None:
         return None
-    return Picture(f"logo.{name}@inbox", bytes(row["data"]), str(row["type"]))
+    data, mime = bytes(row["data"]), str(row["type"])
+    if mime == "image/svg+xml":
+        drawn = _svg_to_png(data)
+        if drawn is None:
+            return None
+        data, mime = drawn, "image/png"
+        name = name.rsplit(".", 1)[0] + ".png"
+    return Picture(f"logo.{name}@inbox".replace("_", "-"), data, mime)
+
+
+def _fetch_hub_logo(settings: Settings, url: str) -> bytes | None:
+    """A logo from StudioHub's /_hub/brand/…, asked of the hub directly (inside the server)."""
+    import urllib.request
+    from urllib.parse import urlsplit
+
+    path = urlsplit(url).path
+    base = settings.hub_url or ""
+    if not base or "/_hub/brand/" not in path:
+        return None
+    address = base.rstrip("/") + path[path.index("/_hub/brand/") :]
+    try:
+        with urllib.request.urlopen(address, timeout=8) as reply:
+            data: bytes = reply.read(LOGO_FETCH_MAX + 1)
+    except (OSError, ValueError) as exc:
+        log.warning("Couldn't fetch the logo from StudioHub (%s): %s", address, exc)
+        return None
+    return data if 0 < len(data) <= LOGO_FETCH_MAX else None
+
+
+def _mime_of(data: bytes, url: str) -> str:
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith(b"GIF8"):
+        return "image/gif"
+    if url.lower().endswith(".svg") or b"<svg" in data[:2000]:
+        return "image/svg+xml"
+    return "application/octet-stream"
+
+
+def _svg_to_png(data: bytes) -> bytes | None:
+    """An SVG logo as a PNG, about twice the size it's shown, for sharp screens."""
+    try:
+        import resvg_py
+
+        return bytes(resvg_py.svg_to_bytes(svg_string=data.decode("utf-8"), height=96))
+    except Exception as exc:  # a malformed SVG, or the drawing library missing
+        log.warning("Couldn't draw the SVG logo as a picture: %s", exc)
+        return None
 
 
 def send(settings: Settings, conn: sqlite3.Connection, key: str, to: str, values: dict[str, str]) -> bool:
     """Email `key`'s email to an address outside Inbox. False (logged) when it couldn't go."""
     from . import outbound
 
-    # The logo travels in the email when Inbox sends it itself; through StudioHub's sending it's a link.
-    own = stored.get_group(conn, "relay", stored.Relay).configured
-    rendered = render(conn, settings, key, values, carry_logo=own)
+    rendered = render(conn, settings, key, values, carry_logo=True)
     look = look_settings(conn)
     return outbound.send_rendered(
         settings, conn, to, rendered, from_name=brand(conn, settings).name, reply_to=look.reply_to or None

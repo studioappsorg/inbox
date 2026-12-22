@@ -118,7 +118,10 @@ def _threading(b: Box, message_id: str | None) -> dict[str, Any]:
 
 _IMG_SRC = re.compile(r"""(<img\b[^>]*?\bsrc\s*=\s*)(["'])(.*?)\2""", re.I | re.S)
 _DATA = re.compile(r"^data:(image/(?:png|jpeg|gif|webp));base64,(.*)$", re.I | re.S)
-_OURS = re.compile(r"/api/v1/mail/[^/]+/messages/([^/?#]+)/blobs/([^/?#]+)")
+_OURS = re.compile(
+    r"/api/v1/mail/(?:[^/]+/messages/([^/?#]+)/blobs/([^/?#]+)"
+    r"|pictures/[^/?#]+/[^/?#]+/([^/?#]+)/([^/?#]+)/)"  # a picture's signed link (api/mail.py)
+)
 
 
 @dataclass
@@ -188,7 +191,8 @@ def _pictures(b: Box, html: str) -> tuple[str, list[Picture]]:
             return put(add(key, blob, kind, "picture." + kind[6:]))
         ours = _OURS.search(src)
         if ours:
-            message_id, blob_id = unquote(ours.group(1)), unquote(ours.group(2))
+            message_id = unquote(ours.group(1) or ours.group(3))
+            blob_id = unquote(ours.group(2) or ours.group(4))
             part = parts_of(message_id).get(blob_id)
             if part is None:
                 return match.group(0)

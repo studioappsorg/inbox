@@ -90,6 +90,8 @@ def clean(
         link_rel="noopener noreferrer nofollow",
         set_tag_attribute_values={"a": {"target": "_blank"}},
         strip_comments=True,
+        # Taken out with what's inside them: a whole page's <title> isn't part of the message.
+        clean_content_tags={"script", "style", "title"},
         # Checked before attribute(), which then rewrites or drops each one.
         url_schemes={"http", "https", "mailto", "tel", "cid", "data"},
     )

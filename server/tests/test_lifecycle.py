@@ -565,7 +565,7 @@ def test_pictures_in_the_text_go_inline(owner: Browser, relay) -> None:
     assert draft.status_code == 200, draft.text
     # Opened again, the draft's picture comes from Inbox; saved and sent, it's the same picture.
     shown = owner.get(f"/mail/{box}/messages/{draft.json()['id']}").json()
-    assert "/blobs/" in shown["html"] and "data:" not in shown["html"]
+    assert "/api/v1/mail/pictures/" in shown["html"] and "data:" not in shown["html"]
     sent = owner.post(f"/mail/{box}/send", {"to": [{"email": "a@b-inbox-tests.net"}], "subject": "Logo",
                                             "html": shown["html"], "draft_id": draft.json()["id"]})  # fmt: skip
     assert sent.status_code == 200, sent.text

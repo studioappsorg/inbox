@@ -562,7 +562,8 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
             ) : (
               /* The frame's own background is the message page's, so nothing flashes while it draws. */
               <iframe class="reader__body" title="Message" sandbox="allow-popups allow-popups-to-escape-sandbox"
-                      style={{ background: pageColour() }} srcdoc={frame(plain ? plain.html : m.html)} />
+                      style={{ background: pageColour(), colorScheme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light' }}
+                      srcdoc={frame(plain ? plain.html : m.html)} />
             )}
             {plain && plain.attachments.length > 0 && (
               <ul class="attachments">
@@ -591,11 +592,20 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
 /** The message's HTML in a page of its own: the frame allows no scripts at all (sandbox). */
 const pageColour = () => (document.documentElement.dataset.theme === 'dark' ? '#151c2c' : '#fff');
 
+/** Studio Apps' own emails (Inbox's Email designs) come in light and dark, switched by the mail
+ * app's dark mode. Incoming email's <style> is taken out (sanitize.py), so in dark mode the reader
+ * switches them itself: these classes only change colours and which header shows. */
+const DARK_EMAIL = '.sa-page{background:#111318!important}.sa-card{background:#1c1f26!important;border-color:#2c303a!important}'
+  + '.sa-body,.sa-text,.sa-text strong{color:#e8e9ee!important}.sa-foot,.sa-foot a{color:#9aa0ad!important;border-color:#2c303a!important}'
+  + '.sa-light{display:none!important}.sa-dark{display:block!important;max-height:none!important;overflow:visible!important}';
+
 function frame(html: string): string {
   const dark = document.documentElement.dataset.theme === 'dark';
+  // The page's light or dark: emails that have both (prefers-color-scheme) show the matching one.
   return `<!doctype html><html><head><meta charset="utf-8"><base target="_blank">
-<style>body{font:15px/1.5 system-ui,sans-serif;margin:12px;color:${dark ? '#e8ecf3' : '#1d2433'};background:${dark ? '#151c2c' : '#fff'};word-wrap:break-word}
-img{max-width:100%;height:auto}a{color:${dark ? '#8ab4f8' : '#2f5d8a'}}blockquote{border-left:3px solid #9aa;margin:0 0 0 4px;padding-left:10px;color:#667}</style>
+<meta name="color-scheme" content="${dark ? 'dark' : 'light'}">
+<style>:root{color-scheme:${dark ? 'dark' : 'light'}}body{font:15px/1.5 system-ui,sans-serif;margin:12px;color:${dark ? '#e8ecf3' : '#1d2433'};background:${dark ? '#151c2c' : '#fff'};word-wrap:break-word}
+img{max-width:100%;height:auto}a{color:${dark ? '#8ab4f8' : '#2f5d8a'}}blockquote{border-left:3px solid #9aa;margin:0 0 0 4px;padding-left:10px;color:#667}${dark ? DARK_EMAIL : ''}</style>
 </head><body>${html}</body></html>`;
 }
 
