@@ -122,6 +122,7 @@ def test(
         {**email_design.SAMPLE, "name": person.name or "there"},
         subject=body.subject,
         body=body.body,
+        carry_logo=True,
     )
     if not notices.place(request.app.state.mail, conn, row, rendered):
         raise ProblemError(

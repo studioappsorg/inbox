@@ -4,6 +4,7 @@ previewed, tested and put back; who the emails are from; and the emails sent fro
 from __future__ import annotations
 
 import email
+import time
 from email import policy
 from typing import Any
 
@@ -105,3 +106,37 @@ def test_only_owners(client: TestClient, owner: Browser, domain: str) -> None:
     owner.post("/users", {"name": "Sam", "address": "sam", "password": "a long enough password"})
     sam = sign_in(client, f"sam@{domain}", "a long enough password")
     assert sam.get("/email/templates").status_code == 403
+
+
+def test_the_logo_travels_in_the_email(client: TestClient, owner: Browser, relay: Sink) -> None:
+    """Mail apps hold back pictures fetched from elsewhere; the logo is in the email itself."""
+    from .test_signin import PNG
+
+    uploaded = client.post(
+        "/api/v1/settings/branding/logo",
+        files={"file": ("logo.png", PNG, "image/png")},
+        headers={"X-CSRF-Token": owner.csrf},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    owner.post("/users", {"name": "Kai Lee", "address": "kai", "invite": "kai@outside-inbox-tests.net"})
+    for _ in range(100):
+        sent = next((m for m in reversed(relay.messages) if "kai@outside-inbox-tests.net" in m["to"]), None)
+        if sent:
+            break
+        time.sleep(0.2)
+    assert sent, "The invitation never went"
+    parsed = email.message_from_string(sent["data"], policy=policy.default)
+    page = parsed.get_body(preferencelist=("html",))
+    assert page is not None
+    assert 'src="cid:logo.' in str(page.get_content())
+    pictures = [p for p in parsed.walk() if p.get_content_type() == "image/png"]
+    assert pictures and pictures[0]["Content-ID"].startswith("<logo.")
+    assert pictures[0].get_payload(decode=True) == PNG
+
+
+def test_only_a_dark_logo_sits_on_a_dark_band() -> None:
+    b = email_design.Brand(
+        "Acme", "#1f3a5f", "", (), "https://acme.example", logo_dark="https://x/p/logo/d.png"
+    )
+    out = email_design.render_parts("Hi", "Hello", {}, b)
+    assert 'src="https://x/p/logo/d.png"' in out.html and "background:#1f2330" in out.html
