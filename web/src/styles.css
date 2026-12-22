@@ -729,3 +729,9 @@
 @media (max-width: 640px) { .look__row { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .look__row { min-height: 50px; padding: 5px 0; } }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* The Colours box (the top bar's palette button), as in AstrologyStudio. */
+.look__rows--box { display: grid; padding: 0; }
+.look__bg.is-chosen, .look__dot.is-chosen { box-shadow: 0 0 0 2px var(--ui-surface), 0 0 0 4px var(--ui-text); }
+.look__custom { display: inline-flex; align-items: center; gap: 6px; }
+.colours__foot { align-items: center; }
+.colours__note { margin-right: auto; }

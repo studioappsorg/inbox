@@ -2,8 +2,11 @@
 
 ## 0.39.0 (22 Dec 2026)
 
-- **Appearance, for each person, on its own.** My settings > Appearance (and a palette button in
-  the top bar) has StudioHub's Appearance choices: light, dark or match my device; the light and
+- **Colours, as in AstrologyStudio.** On its own, the top bar has the light/dark button and, beside
+  it, a palette button that opens **Colours**: the light and dark backgrounds and an accent colour,
+  with previews, Standard colours and Done, the same box as AstrologyStudio's.
+- **Appearance, for each person, on its own.** My settings > Appearance has StudioHub's
+  Appearance choices: light, dark or match my device; the light and
   dark backgrounds; an accent colour (twelve, your own, or Inbox's blue); text size; and which side
   buttons sit. Each choice shows straight away and is kept for the person, so it follows them to
   another browser once they sign in. Behind StudioHub, the hub's Appearance does this as before.

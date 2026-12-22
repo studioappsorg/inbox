@@ -18,6 +18,7 @@ import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
 import { VaultScreen } from './Vault';
+import { Colours, PaletteIcon } from './Colours';
 
 /** The screen before Contacts was asked for, to stay on while its window opens. */
 let before = '/mail';
@@ -71,6 +72,7 @@ export function AppBar() {
   const path = usePath();
   const { session, signOut } = useSession();
   const [, setTheme] = useTheme();
+  const [colours, setColours] = useState(false);
   // What's showing now: Appearance (look.js) can change it too, so follow the page itself.
   const [, redraw] = useState(0);
   useEffect(() => {
@@ -86,6 +88,7 @@ export function AppBar() {
     ...(owner ? [settingsItem('/settings/domain', true, null, 'Settings')] : []),
   ];
   return (
+    <>
     <Toolbar
       brand={<InboxBrand />}
       items={items}
@@ -96,19 +99,22 @@ export function AppBar() {
           <button type="button" class="app-bar__link app-bar__button" title="A new note" aria-label="New note"
                   onClick={quickNote}><Ic name="pencil" /> Note</button>
           {!HUB && <span class="app-bar__who">{session.user.name || session.user.email}</span>}
-          {!HUB && (
-            <Link href="/me/appearance" class="app-bar__link app-bar__button" aria-label="Appearance">
-              <Ic name="palette" />
-            </Link>
-          )}
           <button type="button" class="app-bar__link app-bar__button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
                   aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
             <Ic name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
+          {!HUB && (
+            <button type="button" class="app-bar__link app-bar__button" onClick={() => setColours(true)}
+                    aria-label="Colours" title="Colours: background and accent">
+              <PaletteIcon />
+            </button>
+          )}
           {!HUB && <button type="button" class="app-bar__link app-bar__button" onClick={() => void signOut()}>Sign out</button>}
         </>
       }
     />
+    {colours && <Colours onClose={() => setColours(false)} />}
+    </>
   );
 }
 
