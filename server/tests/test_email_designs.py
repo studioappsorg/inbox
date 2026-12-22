@@ -82,6 +82,7 @@ def test_values_are_only_words() -> None:
 def test_who_it_is_from(owner: Browser, relay: Sink) -> None:
     look = owner.get("/email/look").json()
     assert look["sender_name"] == "" and not look["from_hub"]
+    assert look["logos"] == {"light": None, "dark": None}
     assert owner.put("/email/look", {"sender_name": "Acme Mail", "reply_to": "nope"}).status_code == 422
     saved = owner.put("/email/look", {"sender_name": "Acme Mail", "reply_to": "help@acme.example"})
     assert saved.status_code == 200 and saved.json()["reply_to"] == "help@acme.example"
@@ -133,6 +134,7 @@ def test_the_logo_travels_in_the_email(client: TestClient, owner: Browser, relay
     pictures = [p for p in parsed.walk() if p.get_content_type() == "image/png"]
     assert pictures and pictures[0]["Content-ID"].startswith("<logo.")
     assert pictures[0].get_payload(decode=True) == PNG
+    assert owner.get("/email/look").json()["logos"]["light"] is True
 
 
 def test_only_a_dark_logo_sits_on_a_dark_band() -> None:

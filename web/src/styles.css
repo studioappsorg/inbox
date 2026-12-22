@@ -762,3 +762,4 @@
 .segmented button.is-active { background: var(--ui-accent); color: var(--ui-on-accent, #fff); }
 .owner-row--wide-first { grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); }
 .owner-row > * { margin-top: 0; margin-bottom: 0; }
+.email-look__bad { color: var(--ui-danger, #c0392b); }
