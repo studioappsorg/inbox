@@ -71,12 +71,21 @@ class DnsProvider(BaseModel):
         return bool(self.cloudflare_token)
 
 
+class Legal(BaseModel):
+    """Where the sign-in page's Terms and Privacy policy links go. Empty: the website's /terms and
+    /privacy when Inbox serves one (website.py), else no link."""
+
+    terms_url: str = Field(default="", max_length=500, pattern=r"^(https?://\S+)?$")
+    privacy_url: str = Field(default="", max_length=500, pattern=r"^(https?://\S+)?$")
+
+
 GROUPS: dict[str, type[BaseModel]] = {
     "business": Business,
     "mail": MailDomain,
     "relay": Relay,
     "mailboxes": Mailboxes,
     "dns": DnsProvider,
+    "legal": Legal,
 }
 
 SECRETS: dict[str, tuple[str, ...]] = {"relay": ("password",), "dns": ("cloudflare_token",)}

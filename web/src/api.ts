@@ -264,8 +264,9 @@ export interface AllSettings {
 
 export interface BrandAddress { line1: string; line2: string; city: string; region: string; postcode: string; country: string }
 export interface Branding {
-  from_hub: boolean; logo: string; accent: string; default_accent: string; email_footer: string;
+  from_hub: boolean; logo: string; logo_dark: string; accent: string; default_accent: string; email_footer: string;
   trading_name: string; address: BrandAddress; shown_name: string;
+  terms_url: string; privacy_url: string; site_url: string; website_folder: string;
 }
 
 export interface DnsRecord {

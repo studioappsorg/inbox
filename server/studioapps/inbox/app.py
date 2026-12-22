@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -105,6 +106,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     app.state.settings = settings
     app.state.mail = server
     app.state.login_throttle = LoginThrottle()
+    app.state.login_key = secrets.token_bytes(32)  # signs sign-in's first-step tokens
     app.state.setup_links = devices.SetupLinks()
     errors.install(app)
 
@@ -162,4 +164,8 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
             problems=errors.problems,
             open_paths=["/api/v1/health"],
         )
+    if settings.site_hosts:
+        from .website import Website
+
+        app.add_middleware(Website, settings=settings)  # outermost: the root domain's website
     return app

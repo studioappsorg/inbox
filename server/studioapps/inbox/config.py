@@ -121,6 +121,15 @@ class Settings:
     app_credential: str = ""
     """Behind StudioHub: this install's credential for the hub's API."""
 
+    site_hosts: tuple[str, ...] = ()
+    """On its own: the root domain (and www.) when Inbox is on a subdomain of it, e.g.
+    ("wickedmail.email", "www.wickedmail.email") for inbox.wickedmail.email. Inbox serves a simple
+    website there (website.py), from the `website` folder, until the owner puts their own in it."""
+
+    host_data_dir: str = ""
+    """Where `data_dir` is on the server, outside the container (INBOX_HOST_DATA_DIR, set by the
+    installer): only to tell the owner where to put their website's files."""
+
     mail_host: str = ""
     """The mail server's name, e.g. mail.yourbusiness.com: what MX records, phones and
     certificates use. Empty: mail.<the domain of base_url>."""
@@ -177,6 +186,16 @@ class Settings:
     @property
     def backup_dir(self) -> Path:
         return self.folder / "backups"
+
+    @property
+    def website_dir(self) -> Path:
+        """The root domain's website (`site_hosts`): the owner's own files go here."""
+        return self.folder / "website"
+
+    @property
+    def site_url(self) -> str:
+        """The website's address, or "" when there isn't one."""
+        return f"https://{self.site_hosts[0]}" if self.site_hosts else ""
 
     @property
     def exports_dir(self) -> Path:
@@ -265,7 +284,15 @@ class Settings:
             ),
             hub_url=os.environ.get("STUDIO_HUB_URL", "").strip().rstrip("/"),
             app_credential=os.environ.get("STUDIO_APP_CREDENTIAL", "").strip(),
+            host_data_dir=os.environ.get("INBOX_HOST_DATA_DIR", "").strip().rstrip("/"),
             mail_host=os.environ.get("INBOX_MAIL_HOST", "").strip().lower(),
+            site_hosts=()
+            if hub
+            else tuple(
+                h.strip().lower().rstrip(".")
+                for h in os.environ.get("INBOX_SITE_HOSTS", "").split(",")
+                if h.strip()
+            ),
             stalwart_bin=os.environ.get("INBOX_STALWART_BIN", "").strip(),
             stalwart_url=os.environ.get("INBOX_STALWART_URL", "").strip(),
             stalwart_admin=os.environ.get("INBOX_STALWART_ADMIN", "").strip(),

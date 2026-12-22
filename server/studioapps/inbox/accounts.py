@@ -24,6 +24,9 @@ from .ids import new_id
 
 SESSION_COOKIE = "ib_session"
 SESSION_LIFETIME = timedelta(days=30)
+BRIEF_SESSION_LIFETIME = timedelta(hours=12)
+"""Without "Keep me signed in": the cookie ends with the browser, and the session after this
+without use."""
 _SEEN_RESOLUTION = timedelta(minutes=5)
 
 # scrypt cost: 2^16 * 8 * 128 bytes = 64 MiB per hash, comfortable on a small VPS.
@@ -133,21 +136,22 @@ class Session:
     csrf_token: str
 
 
-def start_session(conn: sqlite3.Connection, user_id: str) -> str:
+def start_session(conn: sqlite3.Connection, user_id: str, *, remember: bool = True) -> str:
     """Create a session and return the cookie value."""
     token = secrets.token_urlsafe(32)
     moment = datetime.now(UTC)
     conn.execute("DELETE FROM sessions WHERE expires_at < ?", (_iso(moment),))
     conn.execute(
-        "INSERT INTO sessions (token_hash, user_id, csrf_token, created_at, expires_at, last_seen_at)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO sessions (token_hash, user_id, csrf_token, created_at, expires_at, last_seen_at,"
+        " remember) VALUES (?, ?, ?, ?, ?, ?, ?)",
         (
             _token_hash(token),
             user_id,
             secrets.token_urlsafe(24),
             _iso(moment),
-            _iso(moment + SESSION_LIFETIME),
+            _iso(moment + (SESSION_LIFETIME if remember else BRIEF_SESSION_LIFETIME)),
             _iso(moment),
+            int(remember),
         ),
     )
     conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (_iso(moment), user_id))
@@ -157,7 +161,8 @@ def start_session(conn: sqlite3.Connection, user_id: str) -> str:
 def load_session(conn: sqlite3.Connection, token: str) -> Session | None:
     """The session for a cookie value, extending it while it's in use."""
     row = conn.execute(
-        "SELECT s.token_hash, s.csrf_token, s.expires_at, s.last_seen_at, u.id, u.name, u.email, u.role"
+        "SELECT s.token_hash, s.csrf_token, s.expires_at, s.last_seen_at, s.remember,"
+        " u.id, u.name, u.email, u.role"
         " FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.active = 1",
         (_token_hash(token),),
     ).fetchone()
@@ -167,7 +172,11 @@ def load_session(conn: sqlite3.Connection, token: str) -> Session | None:
     if datetime.fromisoformat(row["last_seen_at"]) < moment - _SEEN_RESOLUTION:
         conn.execute(
             "UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?",
-            (_iso(moment), _iso(moment + SESSION_LIFETIME), row["token_hash"]),
+            (
+                _iso(moment),
+                _iso(moment + (SESSION_LIFETIME if row["remember"] else BRIEF_SESSION_LIFETIME)),
+                row["token_hash"],
+            ),
         )
     return Session(
         user_id=row["id"],

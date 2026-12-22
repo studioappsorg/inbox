@@ -21,7 +21,7 @@ from studioapps.inbox.server import MailServer
 from studioapps.inbox.stalwart import admin as server_admin
 from studioapps.inbox.worker import Worker
 
-from .conftest import PORTS, Browser, deliver, folder_id, my_box, sign_in, wait_for_message
+from .conftest import PORTS, Browser, deliver, folder_id, login, my_box, sign_in, wait_for_message
 
 pytestmark = pytest.mark.stalwart
 
@@ -446,12 +446,7 @@ def test_a_leaver_is_forwarded_then_deleted(
     assert listed["status"] == "forwarding" and listed["forward_to"] == f"olive@{domain}"
     assert listed["delete_after"][:10] == (datetime.now(UTC) + timedelta(days=90)).date().isoformat()
     # They can't sign in, and their new mail reaches the owner.
-    assert (
-        client.post(
-            "/api/v1/auth/login", json={"email": f"lee@{domain}", "password": "a long enough password"}
-        ).status_code
-        == 401
-    )
+    assert login(client, f"lee@{domain}", "a long enough password").status_code == 401
     owner = sign_in(client, "olive@owners.example", "correct horse battery")
     deliver(f"lee@{domain}", "After leaving", sender="customer@client-inbox-tests.net")
     assert wait_for_message(owner, my_box(owner), "After leaving")

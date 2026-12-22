@@ -35,6 +35,8 @@ class Step(Strict):
 
 class MaybeStep(Strict):
     token: Token | None = None
+    remember: bool = True
+    """For a passkey alone (no token): Keep me signed in."""
 
 
 class CodeAnswer(Step):
@@ -67,6 +69,14 @@ class Rename(Strict):
     name: Annotated[str, Field(min_length=1, max_length=60)]
 
 
+SECOND = ("second", "second-brief")
+"""A sign-in waiting for its second step; "-brief" without Keep me signed in."""
+
+
+def _remember(step: Any) -> bool:
+    return not str(step["purpose"]).endswith("-brief")
+
+
 def _alone(request: Request) -> None:
     if request.app.state.settings.hub:
         raise ProblemError(409, "managed-by-studiohub", "Managed in StudioHub", "Sign-in is StudioHub's.")
@@ -94,7 +104,7 @@ def login_code(
     _alone(request)
     with transaction(conn):
         try:
-            step = signin.load_step(conn, body.token, "second")
+            step = signin.load_step(conn, body.token, *SECOND)
         except signin.SignInProblem as exc:
             raise _problem(exc) from exc
         used = signin.check_code(settings, conn, step["user_id"], body.code)
@@ -104,7 +114,7 @@ def login_code(
             signin.finish_step(conn, step)
     if used is None:
         raise ProblemError(422, "wrong-code", "That code isn't right", "Try the newest code in your app.")
-    return signed_in(conn, request, response, step["user_id"])
+    return signed_in(conn, request, response, step["user_id"], remember=_remember(step))
 
 
 @router.post("/auth/login/passkey/options", summary="Ask the device for a passkey to sign in with")
@@ -117,13 +127,15 @@ def login_passkey_options(
     with transaction(conn):
         try:
             if body.token:
-                step = signin.load_step(conn, body.token, "second")
+                step = signin.load_step(conn, body.token, *SECOND)
                 options = signin.sign_in_options(settings, conn, step["user_id"])
                 signin.set_challenge(conn, step, options.challenge)
                 token = body.token
             else:
                 options = signin.sign_in_options(settings, conn, None)
-                token = signin.start_step(conn, None, "passkey", options.challenge)
+                token = signin.start_step(
+                    conn, None, "passkey" if body.remember else "passkey-brief", options.challenge
+                )
         except signin.SignInProblem as exc:
             raise _problem(exc) from exc
     return {"options": options.json, "token": token}
@@ -136,14 +148,14 @@ def login_passkey(
     _alone(request)
     with transaction(conn):
         try:
-            step = signin.load_step(conn, body.token, "second", "passkey")
+            step = signin.load_step(conn, body.token, *SECOND, "passkey", "passkey-brief")
             if not step["challenge"]:
                 raise signin.SignInProblem("Ask for the passkey first")
             user_id = signin.check_passkey(settings, conn, step["challenge"], body.answer, step["user_id"])
         except signin.SignInProblem as exc:
             raise _problem(exc) from exc
         signin.finish_step(conn, step)
-    return signed_in(conn, request, response, user_id)
+    return signed_in(conn, request, response, user_id, remember=_remember(step))
 
 
 # ------------------------------------------------------------------------------ links by email

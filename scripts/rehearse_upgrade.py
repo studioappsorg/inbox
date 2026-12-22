@@ -99,8 +99,14 @@ def wait_for(check, what: str, timeout: float = 240):  # type: ignore[no-untyped
 
 def signed_in() -> tuple[httpx.Client, dict[str, str]]:
     c = client()
+    # The sign-in page's two steps (0.38.0): the user name, then the password with its token,
+    # no sooner than a person could type it.
+    start = c.post("/auth/login/start", json={"username": OWNER["email"]})
+    start.raise_for_status()
+    time.sleep(1.2)
     r = c.post(
-        "/auth/login", json={"email": OWNER["email"], "password": OWNER["password"]}
+        "/auth/login",
+        json={"username": OWNER["email"], "password": OWNER["password"], "token": start.json()["token"]},
     )
     r.raise_for_status()
     return c, {"X-CSRF-Token": r.json()["csrf_token"]}

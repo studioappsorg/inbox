@@ -25,6 +25,8 @@
 #   --caddy-extra TEXT          extra lines for Inbox's site in Caddy, e.g. "tls internal"
 #   --yes                       don't ask questions (needs --domain)
 #   --skip-dns-check            don't check the domain points here
+#   --no-website                don't serve a website at the email domain (example.com)
+#   --website                   serve it even if the check can't see the domain point here
 #   --no-encrypt                on a new server, don't put the data on an encrypted volume
 #   --dry-run                   write the files, but don't install or start anything
 #
@@ -92,7 +94,7 @@ usage() { sed -n '2,26p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 
 parse_args() {
   DOMAIN=""; MAIL_DOMAIN=""; ACME_EMAIL=""; DIR="$DEFAULT_DIR"; IMAGE=""; YES=0; DRY_RUN=0; SKIP_DNS=0; NO_ENCRYPT=0
-  EDGE_SCRIPT=""; CADDY_EXTRA=""
+  EDGE_SCRIPT=""; CADDY_EXTRA=""; WEBSITE=auto; SITE_HOSTS=""
   while [ $# -gt 0 ]; do
     case $1 in
       --domain) DOMAIN=${2:-}; shift 2 ;;
@@ -104,6 +106,8 @@ parse_args() {
       --caddy-extra) CADDY_EXTRA=${2:-}; shift 2 ;;
       --yes|-y) YES=1; shift ;;
       --skip-dns-check) SKIP_DNS=1; shift ;;
+      --no-website) WEBSITE=off; shift ;;
+      --website) WEBSITE=on; shift ;;
       --no-encrypt) NO_ENCRYPT=1; shift ;;
       --dry-run) DRY_RUN=1; shift ;;
       --help|-h) usage; exit 0 ;;
@@ -127,6 +131,7 @@ load_existing() {
         INBOX_MAIL_DOMAIN) [ -n "$MAIL_DOMAIN" ] || MAIL_DOMAIN=$value ;;
         ACME_EMAIL) [ -n "$ACME_EMAIL" ] || ACME_EMAIL=$value ;;
         INBOX_IMAGE) [ -n "$IMAGE" ] || IMAGE=$value ;;
+        INBOX_SITE_HOSTS) [ "$WEBSITE" = off ] || [ -z "$value" ] || { [ "$WEBSITE" = on ] || WEBSITE=kept; PREVIOUS_SITE_HOSTS=$value; } ;;
       esac
     done < "$DIR/.env"
     EXISTING=1
@@ -245,7 +250,7 @@ resolved_ips() {
 
 check_dns() {
   step "Checking $DOMAIN points to this server"
-  if [ "$SKIP_DNS" -eq 1 ] || [ "$DRY_RUN" -eq 1 ]; then say "${dim}(skipped)${reset}"; return; fi
+  if [ "$SKIP_DNS" -eq 1 ] || [ "$DRY_RUN" -eq 1 ]; then say "${dim}(skipped)${reset}"; site_unchecked; return; fi
   local ip found
   ip=$(public_ip)
   [ -n "$ip" ] || { warn "Couldn't find this server's public IP address; skipping the check."; return; }
@@ -255,6 +260,7 @@ check_dns() {
       ok "$DOMAIN → $ip"
       PUBLIC_IP=$ip
       check_mail_dns "$ip"
+      check_site_dns "$ip"
       return
     fi
     warn "$DOMAIN points to: ${found:-nothing yet}. It needs to point to this server: $ip"
@@ -275,6 +281,47 @@ check_mail_dns() {
   else
     warn "$MAIL_HOST doesn't point here yet (found: ${found:-nothing}). Add an A record for it: $ip"
     say "Inbox installs anyway; its Settings > DNS tab lists every mail record and checks them."
+  fi
+}
+
+# When Inbox is on a subdomain of the email domain (inbox.acme.com for @acme.com), it also serves a
+# simple website at acme.com (and www.), with its own certificate, until the owner puts theirs in
+# its folder. Only if acme.com points here: an existing website elsewhere is left alone.
+site_root() {
+  case $DOMAIN in
+    *."$MAIL_DOMAIN") printf '%s' "$MAIL_DOMAIN" ;;
+    *) printf '' ;;
+  esac
+}
+
+points_here() {
+  grep -qx "$2" <<< "$(getent ahostsv4 "$1" 2>/dev/null | awk '{print $1}' | sort -u)"
+}
+
+site_unchecked() {
+  local root
+  root=$(site_root)
+  [ -n "$root" ] || return 0
+  case $WEBSITE in
+    on) SITE_HOSTS="$root,www.$root" ;;
+    kept) SITE_HOSTS=${PREVIOUS_SITE_HOSTS:-} ;;
+  esac
+  return 0
+}
+
+check_site_dns() {
+  local ip=$1 root
+  root=$(site_root)
+  [ -n "$root" ] && [ "$WEBSITE" != off ] || return 0
+  if [ "$WEBSITE" = kept ]; then SITE_HOSTS=${PREVIOUS_SITE_HOSTS:-}; ok "Website: https://$root (kept)"; return 0; fi
+  if points_here "$root" "$ip" || [ "$WEBSITE" = on ]; then
+    SITE_HOSTS=$root
+    if points_here "www.$root" "$ip"; then SITE_HOSTS="$root,www.$root"; fi
+    ok "Website: https://$root (a simple page until you add your own site)"
+    points_here "www.$root" "$ip" || say "  Add an A record for www.$root too ($ip) to have www. go to it."
+  else
+    say "$root doesn't point here, so Inbox leaves it alone (your website stays where it is)."
+    say "  For Inbox to serve a simple website there instead, point $root at $ip and run the installer again."
   fi
 }
 
@@ -349,6 +396,8 @@ INBOX_MAIL_DOMAIN=$MAIL_DOMAIN
 INBOX_PUBLIC_IP=${PUBLIC_IP:-}
 ACME_EMAIL=$ACME_EMAIL
 INBOX_IMAGE=$IMAGE
+INBOX_SITE_HOSTS=$SITE_HOSTS
+INBOX_DIR=$DIR
 EOF
   chmod 600 "$DIR/.env"
 }
@@ -368,6 +417,9 @@ services:
       INBOX_MAIL_HOST: mail.${INBOX_MAIL_DOMAIN}
       INBOX_PUBLIC_IP: ${INBOX_PUBLIC_IP:-}
       INBOX_ACME_EMAIL: ${ACME_EMAIL:-}
+      # The website at the email domain (empty: none), and where its folder is on this server.
+      INBOX_SITE_HOSTS: ${INBOX_SITE_HOSTS:-}
+      INBOX_HOST_DATA_DIR: ${INBOX_DIR:-}/data
       # Requests come only through the server's shared Caddy, which is always at 172.31.250.2.
       # Forwarded client addresses (used to slow down password guessing) are trusted from it only.
       INBOX_TRUSTED_PROXIES: "172.31.250.2"
@@ -402,7 +454,8 @@ EOF
 write_site() {
   {
     printf '# Written by the Inbox installer (%s). Re-running it replaces this file.\n' "$DIR"
-    printf '%s, %s, autoconfig.%s, autodiscover.%s {\n' "$DOMAIN" "$MAIL_HOST" "$MAIL_DOMAIN" "$MAIL_DOMAIN"
+    printf '%s, %s, autoconfig.%s, autodiscover.%s%s {\n' "$DOMAIN" "$MAIL_HOST" "$MAIL_DOMAIN" "$MAIL_DOMAIN" \
+      "$(printf '%s' "$SITE_HOSTS" | tr ',' '\n' | sed '/^$/d; s/^/, /' | tr -d '\n')"
     printf '\timport studio %s\n' "$SITE_NAME"
     printf '\trequest_body {\n\t\tmax_size 40MB\n\t}\n'
     if [ -n "$CADDY_EXTRA" ]; then printf '%s\n' "$CADDY_EXTRA" | sed 's/^/\t/'; fi
@@ -636,6 +689,9 @@ finish() {
   say ""
   say "  Useful commands:  inbox status | logs | logs mail | update | backup"
   say "  Your data:        $DIR/data   (mail and settings; backed up daily to $DIR/data/backups)"
+  if [ -n "$SITE_HOSTS" ]; then
+    say "  Your website:     https://${SITE_HOSTS%%,*}   (put your own site's files in $DIR/data/website)"
+  fi
   say "  The shared Caddy: studioapps sites   (other Studio apps can now join this server)"
   say ""
 }

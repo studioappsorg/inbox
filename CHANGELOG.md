@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.38.0 (22 Dec 2026)
+
+- **A new sign-in page,** in the business's look: its logo at the top, a card in the middle, and
+  Terms, Privacy policy and the version underneath. Two steps, as a measure against bots: the
+  user name and Continue, then the password and Sign in. The server only takes the password with
+  the first step's token, and not sooner than a person could type it. A user name alone works for
+  addresses on the primary domain ("ruby" for ruby@wickedmail.email).
+- **Keep me signed in.** On: 30 days. Off: until the browser closes, or 12 hours without use.
+- **Terms and Privacy policy links,** set in Settings > Branding.
+- **A logo for dark backgrounds** in Settings > Branding, for the sign-in page in dark mode.
+- **A website at the email domain.** When Inbox is on a subdomain (inbox.wickedmail.email), the
+  installer also gives the domain itself (wickedmail.email, and www.) its address and certificate,
+  if it points at the server. Inbox shows a simple page there, with a link to sign in, and Terms
+  and Privacy policy pages, until you put your own site's files in `data/website`.
+  `--no-website` leaves the domain alone.
+
 ## 0.37.0 (22 Dec 2026)
 
 Inbox on its own now does what StudioHub does for it.

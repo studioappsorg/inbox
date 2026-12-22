@@ -650,3 +650,52 @@
 .branding .row { display: flex; gap: 8px; align-items: center; }
 .branding .field .branding__colour { width: 44px; flex: none; }
 .branding .field .row > .input { flex: 1; min-width: 0; width: auto; }
+
+/* ---- The sign-in pages on their own: the business's name at the top, a card, its links below ---- */
+.auth2 {
+  --auth-accent: var(--ui-accent); --auth-ink: #fff;
+  min-height: calc(100 * var(--ui-vh, 1dvh)); display: flex; flex-direction: column;
+  background: radial-gradient(ellipse 70% 60% at 50% 40%, color-mix(in srgb, var(--auth-accent) 22%, transparent), transparent 70%), var(--ui-bg);
+}
+.auth2__top { display: flex; align-items: center; justify-content: space-between; padding: 26px 40px; }
+.auth2__brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ui-text); font-size: 20px; font-weight: 700; text-decoration: none; }
+.auth2__brand svg { width: 28px; height: 28px; color: var(--auth-accent); }
+.auth2__logo { max-height: 36px; max-width: 160px; }
+.auth2__theme { border: 0; background: none; color: var(--ui-muted); cursor: pointer; padding: 6px; border-radius: 8px; }
+.auth2__theme:hover { color: var(--ui-text); background: var(--ui-surface-hover); }
+.auth2__main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 24px 16px 32px; }
+.auth2__card { width: min(460px, 100%); padding: 44px 40px 34px; background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 24px; box-shadow: 0 20px 60px rgba(0, 0, 0, .25); }
+.auth2__form { display: flex; flex-direction: column; gap: 16px; }
+.auth2__form h1 { margin: 0; font-size: 30px; letter-spacing: -.4px; }
+.auth2__sub { margin: -8px 0 4px; color: var(--ui-muted); }
+.auth2__form .field input, .auth2__password input { padding: 12px 14px; font-size: 16px; border-radius: 10px; }
+.auth2__keep { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.auth2__keep input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--auth-accent); }
+.auth2__keep small { display: block; color: var(--ui-muted); font-size: 13px; }
+.auth2__go { padding: 13px; border: 0; border-radius: 10px; background: var(--auth-accent); color: var(--auth-ink); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.auth2__go:hover:not(:disabled) { filter: brightness(1.08); }
+.auth2__go:disabled { opacity: .55; cursor: default; }
+.auth2__alt { display: inline-flex; justify-content: center; align-items: center; gap: 8px; padding: 11px; border: 1px solid var(--ui-input-border); border-radius: 10px; background: none; color: var(--ui-text); font: inherit; cursor: pointer; }
+.auth2__alt:hover { background: var(--ui-surface-hover); }
+.auth2__form hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--ui-border); }
+.auth2__small { margin: 0; text-align: center; font-size: 14px; color: var(--ui-muted); }
+.auth2__small a, .auth2__who a, .auth2__links a { color: var(--ui-link); }
+.auth2__who { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--ui-border); border-radius: 999px; }
+.auth2__avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--auth-accent); color: var(--auth-ink); font-weight: 700; font-size: 14px; }
+.auth2__whoname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auth2__password { display: flex; gap: 6px; }
+.auth2__password input { flex: 1; min-width: 0; }
+.auth2__password button { padding: 0 12px; border: 1px solid var(--ui-input-border); border-radius: 10px; background: none; color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; }
+.auth2__foot { margin-top: 28px; text-align: center; color: var(--ui-muted); font-size: 14px; }
+.auth2__foot p { margin: 0 0 8px; }
+.auth2__links { display: flex; justify-content: center; gap: 0; flex-wrap: wrap; }
+.auth2__links > * { padding: 0 12px; }
+.auth2__links > * + * { border-left: 1px solid var(--ui-border); }
+@media (max-width: 560px) { .auth2__top { padding: 18px 20px; } .auth2__card { padding: 32px 22px 26px; border-radius: 18px; } }
+.branding__logos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.branding__slot { display: flex; flex-direction: column; gap: 6px; }
+.branding__logo { display: grid; place-items: center; min-height: 76px; padding: 12px; border: 1px solid var(--ui-border); border-radius: 8px; width: auto; }
+.branding__logo--light { background: #fff; }
+.branding__logo--dark { background: #17151f; }
+.branding__logo img { display: block; max-width: 180px; max-height: 52px; }
+@media (max-width: 700px) { .branding__logos { grid-template-columns: 1fr; } }
