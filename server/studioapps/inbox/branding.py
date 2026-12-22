@@ -9,8 +9,10 @@ changes with the picture, so mail apps that keep a copy show the new one.
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 from studioapps.settings import Address, Branding, Profile, SettingsStore
@@ -60,6 +62,7 @@ def current(conn: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
         "logo": brand.logo_light,
         "logo_dark": brand.logo_dark,
         "accent": brand.accent,
+        "emails_dark": stored.get_group(conn, "email_look", stored.EmailLook).always_dark,
         "default_accent": emaillook.DEFAULT_ACCENT,
         "email_footer": brand.email_footer,
         "trading_name": profile.trading_name,
@@ -166,6 +169,30 @@ def remove_logo(conn: sqlite3.Connection, kind: str = "light") -> None:
     store = SettingsStore(conn)
     brand: Branding = store.get("branding")
     store.put("branding", brand.model_copy(update={_field(kind): ""}))
+
+
+_LOGO_NAME = re.compile(r"logo(-dark)?-[0-9a-f]{12}\.(png|jpg|gif|webp)")
+
+
+def own_logo(conn: sqlite3.Connection, settings: Settings, url: str) -> str | None:
+    """For a picture an email links to: where to show it from when it's this install's own logo
+    (Inbox's emails before 0.40 linked to it), so it isn't held back as another website's. One
+    that's since been changed shows as the logo now. None: it isn't ours."""
+    here = settings.public_url
+    if url.startswith(f"{here}/p/logo/"):
+        found = _LOGO_NAME.fullmatch(url.removeprefix(f"{here}/p/logo/"))
+        if not found:
+            return None
+        if logo_file(conn, found.group(0)):
+            return url
+        brand: Branding = ready(conn).get("branding")
+        return (brand.logo_dark if found.group(1) else brand.logo_light) or None
+    if settings.hub:  # StudioHub's logo, on the same address
+        parts = urlsplit(here)
+        hubs = re.escape(f"{parts.scheme}://{parts.netloc}/_hub/brand/")
+        if re.fullmatch(hubs + r"(?:[A-Za-z0-9_-]+/)?[A-Za-z0-9_-]+\.[a-z]+", url):
+            return url
+    return None
 
 
 def logo_file(conn: sqlite3.Connection, name: str) -> sqlite3.Row | None:

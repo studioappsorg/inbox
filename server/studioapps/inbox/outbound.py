@@ -1,5 +1,5 @@
 """Inbox's own email to addresses outside it: invitations, password resets and the My Vault
-export link. In the business's look (emaillook.py), from postmaster@ the business's domain,
+export link. In the business's look (email_design.py), from postmaster@ the business's domain,
 through the business's sending: Inbox's relay (Settings > Sending) or, behind StudioHub, the hub's.
 """
 
@@ -12,7 +12,6 @@ from typing import Any
 
 from studioapps.mail import Inline, Message
 
-from . import emaillook
 from .config import Settings
 from .repositories import settings as stored
 
@@ -36,24 +35,6 @@ def can_send(settings: Settings, conn: sqlite3.Connection) -> bool:
     if stored.get_group(conn, "relay", stored.Relay).configured:
         return True
     return bool(settings.hub and settings.hub_url and settings.app_credential)
-
-
-def send(
-    settings: Settings, conn: sqlite3.Connection, to: str, subject: str, text: str, *, button: str = "Open"
-) -> bool:
-    """Send one email in the plain look (a test of the sending settings). False (logged) when it
-    couldn't be sent, or sending isn't set up. Inbox's own emails go through email_design.send."""
-    look = emaillook.look(conn)
-    return _send(
-        settings,
-        conn,
-        to,
-        subject,
-        text,
-        emaillook.page(look, text, button=button),
-        look.name or "Inbox",
-        None,
-    )
 
 
 def send_rendered(

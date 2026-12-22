@@ -85,6 +85,9 @@ class EmailLook(BaseModel):
 
     sender_name: str = Field(default="", max_length=100)
     reply_to: str = Field(default="", max_length=320)
+    always_dark: bool = False
+    """Every email goes out dark, whatever the reader's mail app is set to. Off: each comes in
+    light and dark, and the mail app picks."""
 
 
 GROUPS: dict[str, type[BaseModel]] = {

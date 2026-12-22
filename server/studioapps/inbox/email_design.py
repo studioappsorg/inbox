@@ -134,6 +134,10 @@ _PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 # The look and the stored templates
 
 
+def always_dark(conn: sqlite3.Connection) -> bool:
+    return look_settings(conn).always_dark
+
+
 def look_settings(conn: sqlite3.Connection) -> stored.EmailLook:
     return stored.get_group(conn, "email_look", stored.EmailLook)
 
@@ -337,11 +341,14 @@ def render_parts(
     """The email. `dark`: drawn for a dark background (the dark preview). `both`: for sending,
     light as written, and dark where the reader's mail app is dark (prefers-color-scheme), each
     with its own logo. Mail apps that don't follow it (Gmail) show the light one."""
+    # Classes the reader recolours (Mail.tsx): a dark-only email stays dark in a light reader.
+    page_class = "sa-page sa-always-dark" if dark else "sa-page"
     scheme = "dark" if dark else "light"
     colours = PALETTES[scheme]
     accent = b.accent
     light_accent = emaillook.ink(accent) != "#ffffff"
-    link_colour = (colours["ink"] if not dark else accent) if light_accent else accent
+    dark_link = emaillook.on_dark(accent, PALETTES["dark"]["card"])
+    link_colour = dark_link if dark else colours["ink"] if light_accent else accent
     marked, found = _marked(body.replace("\r\n", "\n"), values)
     blocks = [x.strip() for x in re.split(r"\n\s*\n", marked) if x.strip()]
     html_blocks: list[str] = []
@@ -387,7 +394,7 @@ def render_parts(
             f".sa-card{{background:{d['card']}!important;"
             f"border-color:{accent} {d['line']} {d['line']}!important}}"
             f".sa-body,.sa-text,.sa-text strong{{color:{d['ink']}!important}}"
-            f".sa-text a{{color:{accent}!important}}"
+            f".sa-text a{{color:{dark_link}!important}}"
             f".sa-foot,.sa-foot a{{color:{d['muted']}!important;border-color:{d['line']}!important}}"
             ".sa-light{display:none!important}"
             ".sa-dark{display:block!important;max-height:none!important;overflow:visible!important}"
@@ -403,8 +410,8 @@ def render_parts(
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
         f'<meta name="color-scheme" content="{schemes}"><meta name="supported-color-schemes" content="{schemes}">'
         f"<title>{html.escape(filled_subject)}</title>{style}</head>"
-        f'<body class="sa-page" style="margin:0;padding:0;background:{colours["page"]}">'
-        f'<table role="presentation" class="sa-page" width="100%" cellpadding="0" cellspacing="0" style="background:{colours["page"]}">'
+        f'<body class="{page_class}" style="margin:0;padding:0;background:{colours["page"]}">'
+        f'<table role="presentation" class="{page_class}" width="100%" cellpadding="0" cellspacing="0" style="background:{colours["page"]}">'
         '<tr><td align="center" style="padding:24px 12px">'
         '<table role="presentation" class="sa-card" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;'
         f'background:{colours["card"]};border:1px solid {colours["line"]};border-top:4px solid {accent};border-radius:12px">'
@@ -441,26 +448,39 @@ def render(
     found = template(conn, key)
     b = brand(conn, settings)
     filled = {"site": b.name, **values}
-    pictures: list[Picture] = []
-    if carry_logo:
-        carried: dict[str, str] = {}
-        for field_name in ("logo", "logo_dark"):
-            url = getattr(b, field_name)
-            picture = _logo_picture(conn, settings, url) if url else None
-            if picture:
-                pictures.append(picture)
-                carried[field_name] = f"cid:{picture.cid}"
-            else:
-                carried[field_name] = ""
-        b = dataclasses.replace(b, logo=carried["logo"], logo_dark=carried["logo_dark"])
-    rendered = render_parts(
+    words = (
         subject if subject is not None else found["subject"],
         body if body is not None else found["body"],
-        filled,
-        b,
-        dark,
-        both=carry_logo,
     )
+    return (
+        _to_send(conn, settings, *words, filled, b) if carry_logo else render_parts(*words, filled, b, dark)
+    )
+
+
+def _to_send(
+    conn: sqlite3.Connection, settings: Settings, subject: str, body: str, values: dict[str, str], b: Brand
+) -> Rendered:
+    """An email that goes out: the logos inside it, in light and dark, or only dark when the owner
+    has it so (Owner > Email designs)."""
+    dark = always_dark(conn)
+    pictures: list[Picture] = []
+    carried: dict[str, str] = {}
+    for field_name in ("logo", "logo_dark"):
+        url = getattr(b, field_name)
+        # Only dark: just the logo it shows, not one more that some mail apps list as an attachment.
+        unused = dark and field_name == "logo" and b.logo_dark
+        picture = _logo_picture(conn, settings, url) if url and not unused else None
+        if picture:
+            pictures.append(picture)
+        carried[field_name] = f"cid:{picture.cid}" if picture else ""
+    if dark and b.logo and b.logo_dark and not carried["logo_dark"]:
+        # The dark logo couldn't be read: the light one, on its band.
+        picture = _logo_picture(conn, settings, b.logo)
+        if picture:
+            pictures.append(picture)
+            carried["logo"] = f"cid:{picture.cid}"
+    b = dataclasses.replace(b, logo=carried["logo"], logo_dark=carried["logo_dark"])
+    rendered = render_parts(subject, body, values, b, dark, both=not dark)
     return dataclasses.replace(rendered, pictures=tuple(pictures))
 
 
@@ -548,11 +568,20 @@ def _svg_to_png(data: bytes) -> bytes | None:
         return None
 
 
+def send_words(settings: Settings, conn: sqlite3.Connection, to: str, subject: str, words: str) -> bool:
+    """Send a few words that aren't one of the owner's templates (a test of the sending settings),
+    in the same look."""
+    return _send(settings, conn, to, _to_send(conn, settings, subject, words, {}, brand(conn, settings)))
+
+
 def send(settings: Settings, conn: sqlite3.Connection, key: str, to: str, values: dict[str, str]) -> bool:
     """Email `key`'s email to an address outside Inbox. False (logged) when it couldn't go."""
+    return _send(settings, conn, to, render(conn, settings, key, values, carry_logo=True))
+
+
+def _send(settings: Settings, conn: sqlite3.Connection, to: str, rendered: Rendered) -> bool:
     from . import outbound
 
-    rendered = render(conn, settings, key, values, carry_logo=True)
     look = look_settings(conn)
     return outbound.send_rendered(
         settings, conn, to, rendered, from_name=brand(conn, settings).name, reply_to=look.reply_to or None

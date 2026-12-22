@@ -55,9 +55,14 @@ _STYLE_URL = re.compile(r"url\s*\(\s*['\"]?\s*(?:https?:)?//[^)]*\)", re.I)
 
 
 def clean(
-    body: str, *, show_remote: bool, inline: Callable[[str], str | None] | None = None
+    body: str,
+    *,
+    show_remote: bool,
+    inline: Callable[[str], str | None] | None = None,
+    own: Callable[[str], str | None] | None = None,
 ) -> tuple[str, bool]:
-    """(safe HTML, whether remote pictures were held back)."""
+    """(safe HTML, whether remote pictures were held back). `own(url)`: where to show a picture
+    that's this install's own (its logo) from; those are never held back."""
     held = False
 
     def attribute(tag: str, name: str, value: str) -> str | None:
@@ -71,6 +76,9 @@ def clean(
             if value.lower().startswith("cid:"):
                 return inline(value[4:].strip("<>")) if inline else None
             if _REMOTE.match(value):
+                ours = own(value.strip()) if own else None
+                if ours:
+                    return ours
                 if show_remote:
                     return value
                 held = True
@@ -96,6 +104,23 @@ def clean(
         url_schemes={"http", "https", "mailto", "tel", "cid", "data"},
     )
     return cleaned, held
+
+
+_IMG = re.compile(r'<img((?:\s+[\w:-]+="[^"]*")*)\s*/?>')
+
+
+def name_missing(cleaned: str) -> str:
+    """In cleaned HTML, each picture there's nothing to show for (held back, or not in the message)
+    becomes its description: browsers draw a broken-link icon for it otherwise."""
+
+    def swap(match: re.Match[str]) -> str:
+        found = dict(re.findall(r'([\w:-]+)="([^"]*)"', match.group(1)))
+        if found.get("src"):
+            return match.group(0)
+        alt = html.escape(html.unescape(found.get("alt", "")).strip())
+        return f'<span class="ib-no-picture">{alt}</span>' if alt else ""
+
+    return _IMG.sub(swap, cleaned)
 
 
 def text_to_html(text: str) -> str:

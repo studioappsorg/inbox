@@ -625,20 +625,30 @@
 /* On phones the tools sit along the bottom instead. */
 @media (max-width: 760px) { .status-bar { display: none; } }
 
-/* ---- Settings > Branding: the settings beside a preview of an email ------- */
-.branding { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: 16px; align-items: start; }
-.branding > div > .card + .card { margin-top: 12px; }
-.branding__logo { padding: 12px; margin-bottom: 10px; background: #fff; border: 1px solid var(--ui-border); border-radius: 8px; width: fit-content; }
-.branding__logo img { display: block; max-width: 180px; max-height: 60px; }
-.branding__preview { position: sticky; top: 0; }
-.email-preview { padding: 18px 12px; background: #f3f4f6; border-radius: 10px; font-family: Helvetica, Arial, sans-serif; }
-.email-preview__card { padding: 22px; background: #fff; color: #1f2933; border-radius: 8px; border-top: 4px solid; font-size: 13.5px; line-height: 1.55; }
-.email-preview__card p { margin: 0 0 12px; }
-.email-preview__logo { display: block; max-width: 150px; max-height: 50px; margin-bottom: 16px; }
-.email-preview__name { margin-bottom: 16px; font-size: 16px; font-weight: 700; }
-.email-preview__button { display: inline-block; padding: 8px 16px; border-radius: 7px; font-weight: 600; }
-.email-preview__footer { padding: 10px 22px 0; color: #6b7280; font-size: 11px; line-height: 1.5; }
-@media (max-width: 1000px) { .branding { grid-template-columns: 1fr; } .branding__preview { position: static; } }
+/* ---- Owner > Business: the logos beside a preview of an email, then the details. It all fits
+   the window; what's less often needed (the website) opens in a box. ------------------- */
+.business { display: flex; flex-direction: column; gap: 12px; }
+.shell--app .content .business > .card { margin-top: 0; }
+.business .card > p { margin-bottom: 8px; }
+.business .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.business__fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px 22px; }
+.business__fields > .form:first-child .form-grid, .business__links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.business .card__title { margin-bottom: 0; }
+.business .actions { display: flex; align-items: center; gap: 10px; }
+.email-preview { display: grid; align-content: center; padding: 14px; background: #f4f4f7; border: 1px solid var(--ui-border); border-radius: 10px; font-family: Helvetica, Arial, sans-serif; }
+.email-preview__card { padding: 16px 20px 12px; background: #fff; color: #1f2330; border-radius: 8px; border-top: 4px solid; font-size: 13.5px; line-height: 1.5; }
+.email-preview__card p { margin: 0 0 10px; }
+.email-preview__logo { display: block; max-width: 150px; max-height: 40px; margin-bottom: 12px; }
+.email-preview__band { display: inline-block; margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; background: #1f2330; }
+.email-preview__band .email-preview__logo { margin: 0; }
+.email-preview__name { margin-bottom: 12px; font-size: 16px; font-weight: 700; }
+.email-preview__button { display: inline-block; padding: 7px 15px; border-radius: 7px; font-weight: 600; }
+.email-preview__footer { padding-top: 8px; border-top: 1px solid #e5e6eb; color: #6b7080; font-size: 11px; line-height: 1.5; }
+.email-preview--dark { background: #111318; }
+.email-preview--dark .email-preview__card { background: #1c1f26; color: #e8e9ee; }
+.email-preview--dark .email-preview__band { background: #fff; }
+.email-preview--dark .email-preview__footer { border-color: #2c303a; color: #9aa0ad; }
+@media (max-width: 760px) { .business .form-grid, .business__fields, .business__links, .business__fields > .form:first-child .form-grid { grid-template-columns: 1fr; } }
 
 /* ---- Sign-in ------------------------------------------------------------------ */
 .setup-key { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
@@ -647,9 +657,9 @@
 .recovery-codes li { margin-bottom: 4px; }
 .qr svg { width: 180px; height: 180px; background: #fff; padding: 8px; border-radius: 8px; }
 .branding__colour { flex: none; width: 44px; height: 36px; padding: 2px; border: 1px solid var(--ui-border); border-radius: 8px; background: none; cursor: pointer; }
-.branding .row { display: flex; gap: 8px; align-items: center; }
-.branding .field .branding__colour { width: 44px; flex: none; }
-.branding .field .row > .input { flex: 1; min-width: 0; width: auto; }
+.business .row { display: flex; gap: 8px; align-items: center; }
+.business .field .branding__colour { width: 44px; flex: none; }
+.business .field .row > .input { flex: 1; min-width: 0; width: auto; }
 
 /* ---- The sign-in pages on their own: the business's name at the top, a card, its links below ---- */
 .auth2 {
@@ -693,18 +703,16 @@
 .auth2__links > * + * { border-left: 1px solid var(--ui-border); }
 @media (max-width: 560px) { .auth2__top { padding: 18px 20px; } .auth2__card { padding: 32px 22px 26px; border-radius: 18px; } }
 .branding__logos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.branding__slot { display: flex; flex-direction: column; gap: 6px; }
-.branding__logo { display: grid; place-items: center; min-height: 76px; padding: 12px; border: 1px solid var(--ui-border); border-radius: 8px; width: auto; }
+/* The two sides line up row by row, however long their words are. */
+.branding__slot { display: grid; grid-row: span 4; grid-template-rows: subgrid; gap: 6px; }
+.branding__logo { display: grid; place-items: center; height: 72px; padding: 10px; border: 1px solid var(--ui-border); border-radius: 8px; width: auto; }
 .branding__logo--light { background: #fff; }
 .branding__logo--dark { background: #17151f; }
 .branding__logo img { display: block; max-width: 180px; max-height: 52px; }
 @media (max-width: 700px) { .branding__logos { grid-template-columns: 1fr; } }
 
-/* ---- My settings > Appearance (on its own install): StudioHub's Appearance screen ---- */
-.look .page-header { margin-bottom: 14px; }
-.look__rows { padding: 4px 20px; }
-.look__row { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; align-items: center; min-height: 58px; min-width: 0; margin: 0; padding: 8px 0; border: 0; }
-.look__row + .look__row { border-top: 1px solid var(--ui-border); }
+/* ---- Appearance (on its own install; the top bar's palette button): StudioHub's, in a box ---- */
+.look__row { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; align-items: center; min-height: 50px; min-width: 0; margin: 0; padding: 7px 0; border: 0; }
 .look__control, .look__dots { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .look label { position: relative; cursor: pointer; }
 .look__choice { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--ui-input-border); border-radius: 9px; overflow: hidden; }
@@ -714,32 +722,37 @@
 .look__choice label:has(:checked) { background: var(--ui-accent-soft); color: var(--ui-accent-text); }
 .look__choice label:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--ui-accent-text); }
 .look__bg { min-width: 112px; padding: 8px 14px; border: 1px solid var(--ui-input-border); border-radius: 9px; font-size: 14px; font-weight: 600; text-align: center; }
-.look__dot { width: 26px; height: 26px; border-radius: 50%; }
+.look__dots { gap: 6px; }
+.look__dot { width: 24px; height: 24px; border-radius: 50%; }
 .look__dot--app { background: #4768da; } /* Inbox's own blue */
 .look__bg:has(:checked), .look__dot:has(:checked), .look__custom.is-chosen { box-shadow: 0 0 0 2px var(--ui-surface), 0 0 0 4px var(--ui-text); }
 .look__bg:has(:focus-visible), .look__dot:has(:focus-visible) { outline: 2px solid var(--ui-accent-text); outline-offset: 5px; }
-.look__custom { padding: 4px 10px 4px 6px; }
+.look__custom { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; }
 .look__custom input { width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
-.look__previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 14px 0; }
+.look__previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 .look__preview { padding: 12px; border: 1px solid; border-radius: var(--radius); font-size: 14px; }
 .look__page { display: grid; gap: 7px; padding: 10px 14px; border: 1px solid; border-radius: 8px; }
 .look__note { padding: 4px 10px; border-left: 3px solid; border-radius: 4px; }
 .look__button { display: inline-block; padding: 5px 14px; border-radius: 8px; font-weight: 600; }
-.look__end { align-items: center; }
+.look__saved { align-self: center; }
 @media (max-width: 640px) { .look__row { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .look__row { min-height: 50px; padding: 5px 0; } }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-/* The Colours box (the top bar's palette button), as in AstrologyStudio. */
-.look__rows--box { display: grid; padding: 0; }
-.look__bg.is-chosen, .look__dot.is-chosen { box-shadow: 0 0 0 2px var(--ui-surface), 0 0 0 4px var(--ui-text); }
-.look__custom { display: inline-flex; align-items: center; gap: 6px; }
-.colours__foot { align-items: center; }
-.colours__note { margin-right: auto; }
+
+/* ---- Tabs (Owner, My settings): what's in one is exactly as wide as the line under the tabs. The
+   kit keeps room for a scrollbar inside that width; here it comes out of the space beside it
+   (--scrollbar: how wide this browser's is, main.tsx). ---- */
+@media (min-width: 761px) {
+  .shell--app .content__page:has(> .ui-tabpage) { max-width: 1100px; }
+  .shell--app .content__page > .ui-tabpage > .ui-tabpage__page { padding-right: calc(24px - var(--scrollbar, 0px)); }
+}
 
 /* Owner > Email designs (EmailDesigns.tsx) */
-.owner-row { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.owner-row { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 900px) { .owner-row { grid-template-columns: 1fr; } }
 .email-look__brand { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--ui-border); border-radius: 10px; }
+.email-look__brand--light { background: #fff; }
+.email-look__brand--dark { background: #1c1f26; }
 .email-look__logo { max-width: 160px; max-height: 40px; }
 .email-look__name { font-weight: 700; }
 .email-look__swatch { width: 22px; height: 22px; margin-left: auto; border-radius: 6px; border: 1px solid var(--ui-border); }
@@ -761,5 +774,6 @@
 .segmented button { padding: 5px 12px; border: 0; border-radius: 6px; background: none; color: var(--ui-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .segmented button.is-active { background: var(--ui-accent); color: var(--ui-on-accent, #fff); }
 .owner-row--wide-first { grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); }
-.owner-row > * { margin-top: 0; margin-bottom: 0; }
+/* Panels side by side start and end level (the kit spaces a card after a card). */
+.shell--app .content .owner-row > .card { margin-top: 0; margin-bottom: 0; }
 .email-look__bad { color: var(--ui-danger, #c0392b); }

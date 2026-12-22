@@ -18,7 +18,7 @@ import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
 import { VaultScreen } from './Vault';
-import { Colours, PaletteIcon } from './Colours';
+import { Appearance, PaletteIcon } from './Appearance';
 
 /** The screen before Contacts was asked for, to stay on while its window opens. */
 let before = '/mail';
@@ -76,7 +76,7 @@ export function AppBar() {
   const path = usePath();
   const { session, signOut } = useSession();
   const [, setTheme] = useTheme();
-  const [colours, setColours] = useState(false);
+  const [appearance, setAppearance] = useState(false);
   // What's showing now: Appearance (look.js) can change it too, so follow the page itself.
   const [, redraw] = useState(0);
   useEffect(() => {
@@ -108,8 +108,8 @@ export function AppBar() {
             <Ic name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
           {!HUB && (
-            <button type="button" class="app-bar__link app-bar__button" onClick={() => setColours(true)}
-                    aria-label="Colours" title="Colours: background and accent">
+            <button type="button" class="app-bar__link app-bar__button" onClick={() => setAppearance(true)}
+                    aria-label="Appearance" title="Appearance: colours, text size and buttons">
               <PaletteIcon />
             </button>
           )}
@@ -117,7 +117,7 @@ export function AppBar() {
         </>
       }
     />
-    {colours && <Colours onClose={() => setColours(false)} />}
+    {appearance && <Appearance onClose={() => setAppearance(false)} />}
     </>
   );
 }

@@ -1,7 +1,7 @@
 /*
  * Each person's own look: light or dark, the page background, one accent colour and which side
- * buttons sit. This is a copy of StudioHub's /_hub/look.js, for Inbox on its own (My settings >
- * Appearance); keep the two the same. Behind StudioHub, Inbox doesn't load this copy: the hub's
+ * buttons sit. This is a copy of StudioHub's /_hub/look.js, for Inbox on its own (Appearance,
+ * the palette button); keep the two the same. Behind StudioHub, Inbox doesn't load this copy: the hub's
  * bar brings the hub's own.
  *
  * It sets the --ui-* colours every Studio app is drawn with. The person picks one accent; the

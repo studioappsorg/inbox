@@ -16,7 +16,8 @@ from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import EmailStr, Field
 
-from .. import compose, files, labels, mail, mailboxes, sender_names
+from .. import branding, compose, files, labels, mail, mailboxes, secretbox, sender_names
+from ..config import Settings
 from ..db import transaction
 from ..deps import AppSettings, Db, UserPrincipal
 from ..errors import ProblemError
@@ -25,6 +26,7 @@ from ..server import NotReady
 from ..stalwart.client import JmapError, MailServerDown
 
 router = APIRouter(prefix="/mail", tags=["Mail"])
+pictures_router = APIRouter(include_in_schema=False)
 
 
 def _box(request: Request, conn: Db, person_id: str, box_id: str) -> mail.Box:
@@ -156,7 +158,7 @@ def read(
 ) -> dict[str, Any]:  # fmt: skip
     """Marks it read unless keep_unread. `remote=1` shows pictures from other servers."""
     b = _box(request, conn, person.id, box)
-    key: bytes = request.app.state.login_key
+    key = _picture_key(settings)
 
     def picture_url(blob: str, name: str) -> str:
         return picture_link(key, settings.public_url, person.id, box, message_id, blob, name)
@@ -169,6 +171,7 @@ def read(
             show_remote=remote,
             mark_seen=not keep_unread,
             picture_url=picture_url,
+            own_picture=lambda url: branding.own_logo(conn, settings, url),
         )
     )
     return _label_ids(_known_labels(conn, b), found)
@@ -215,6 +218,11 @@ PICTURE_TYPES = {
 }
 
 
+def _picture_key(settings: Settings) -> bytes:
+    """Kept, not made at each start, so pictures in a message left open survive an update."""
+    return secretbox.read_or_make(settings.secrets_dir / "pictures.key")
+
+
 def _picture_mac(key: bytes, person: str, box: str, message: str, blob: str, expires: int) -> str:
     text = f"picture|{person}|{box}|{message}|{blob}|{expires}"
     return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()[:32]
@@ -222,20 +230,21 @@ def _picture_mac(key: bytes, person: str, box: str, message: str, blob: str, exp
 
 def picture_link(key: bytes, base: str, person: str, box: str, message: str, blob: str, name: str) -> str:
     """A picture inside a message, for the reader's frame: signed for this person and a few hours,
-    because a sandboxed frame doesn't send the sign-in cookie."""
+    because a sandboxed frame doesn't send the sign-in cookie. Under /p/, which StudioHub's gateway
+    lets through without signing in (hub.py's public_paths)."""
     expires = (int(time.time()) // 3600 + 1) * 3600 + PICTURE_LIFETIME  # the same for an hour: cacheable
     mac = _picture_mac(key, person, box, message, blob, expires)
     parts = "/".join(urlquote(p, safe="") for p in (person, box, message, blob))
-    return f"{base}/api/v1/mail/pictures/{parts}/{expires}/{mac}?name={urlquote(name)}"
+    return f"{base}/p/pictures/{parts}/{expires}/{mac}?name={urlquote(name)}"
 
 
-@router.get("/pictures/{person}/{box}/{message_id}/{blob_id}/{expires}/{mac}", include_in_schema=False)
+@pictures_router.get("/p/pictures/{person}/{box}/{message_id}/{blob_id}/{expires}/{mac}")
 def picture(
     person: str, box: str, message_id: str, blob_id: str, expires: int, mac: str,
-    request: Request, conn: Db, name: str = "picture.png",
+    request: Request, conn: Db, settings: AppSettings, name: str = "picture.png",
 ) -> Response:  # fmt: skip
     """A picture inside a message, by its signed link (picture_link): only pictures, never a page."""
-    key: bytes = request.app.state.login_key
+    key = _picture_key(settings)
     good = hmac.compare_digest(_picture_mac(key, person, box, message_id, blob_id, expires), mac)
     kind = PICTURE_TYPES.get(name.rsplit(".", 1)[-1].lower())
     if not good or expires < time.time() or kind is None:
