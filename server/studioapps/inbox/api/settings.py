@@ -9,7 +9,7 @@ from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import branding, dns, domains, mailboxes
+from .. import branding, dns, domains, mailboxes, outbound
 from ..db import transaction
 from ..deps import AppSettings, Db, OwnerPrincipal, UserPrincipal
 from ..errors import ProblemError
@@ -189,6 +189,28 @@ def put_sending(
     except (JmapError, MailServerDown) as exc:
         raise mailboxes.problem_from(exc) from None
     return _all(conn, settings, request)
+
+
+class SendingTest(BaseModel):
+    to: str = Field(min_length=3, max_length=320)
+
+
+@router.post("/sending/test", summary="Send a test email through the sending settings")
+def sending_test(body: SendingTest, conn: Db, settings: AppSettings, _: OwnerPrincipal) -> dict[str, Any]:
+    to = body.to.strip()
+    if "@" not in to or " " in to:
+        raise ProblemError(422, "bad-address", "That address doesn't look right", None)
+    if not outbound.can_send(settings, conn):
+        raise ProblemError(409, "no-sending", "Sending isn't set up yet", "Save the SMTP server first.")
+    sent = outbound.send(
+        settings, conn, to, "A test from Inbox",
+        "This is a test of your sending settings. It arrived, so they work.",
+    )  # fmt: skip
+    if not sent:
+        raise ProblemError(
+            502, "not-sent", "The test couldn't be sent", "Check the server, port, username and password."
+        )
+    return {"to": to}
 
 
 @router.put("/mailboxes", summary="Mailbox defaults")

@@ -13,6 +13,20 @@ export const BASE: string = ((window as unknown as { __BASE__?: string }).__BASE
 export const HUB: boolean = (window as unknown as { __HUB__?: boolean }).__HUB__ === true;
 
 /** An app path ("/mail") as a full address path ("/inbox/mail" behind StudioHub). */
+/** The business's own area: Owner on its own install (as in AstrologyStudio), Settings behind
+ * StudioHub, where the hub's Settings sits beside it. */
+export const OWNER: string = HUB ? '/settings' : '/owner';
+export const OWNER_LABEL: string = HUB ? 'Settings' : 'Owner';
+
+const RENAMED: Record<string, string> = { sending: 'email', branding: 'business' };
+
+/** A section of the owner's area, from its name or an older /settings/… address. */
+export function ownerPath(section: string): string {
+  const name = section.replace(/^\/?(settings|owner)\/?/, '').replace(/^\//, '');
+  const [first = '', ...rest] = name.split('/');
+  return [OWNER, RENAMED[first] ?? first, ...rest].filter(Boolean).join('/');
+}
+
 export function href(path: string): string {
   return BASE + path;
 }

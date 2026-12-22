@@ -470,7 +470,9 @@ def test_a_leaver_is_forwarded_then_deleted(
         row = mailboxes.get(conn, person["mailbox"]["id"])
         soon = datetime.fromisoformat(row["delete_after"]) - timedelta(days=3)
         assert worker.forwarding(conn, soon) == 1
-        assert wait_for_message(owner, my_box(owner), f"lee@ will be deleted on {row['delete_after'][:10]}")
+        assert wait_for_message(
+            owner, my_box(owner), f"lee@{domain} will be deleted on {row['delete_after'][:10]}"
+        )
         assert (
             worker.forwarding(conn, datetime.fromisoformat(row["delete_after"]) + timedelta(minutes=1)) == 1
         )

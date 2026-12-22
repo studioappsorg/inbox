@@ -260,19 +260,13 @@ def export_for(
     return {"keys": found, "items": items(settings, conn, row["mailbox_id"])}
 
 
-def send_export_link(settings: Settings, conn: sqlite3.Connection, to: str, link: str, until: str) -> bool:
+def send_export_link(
+    settings: Settings, conn: sqlite3.Connection, to: str, link: str, until: str, name: str = ""
+) -> bool:
     """Email the one-off link to the person's outside address, through the business's sending
     (Inbox's relay, or StudioHub's). False (logged) when it couldn't be sent."""
-    from . import emaillook, outbound
+    from . import email_design
 
-    business = emaillook.look(conn).name or "your workplace"
-    text = (
-        f"Your mailbox at {business} is closing on {until[:10]}. The passwords you kept in My Vault "
-        "go with it, so here's a one-off link to take them with you.\n\n"
-        f"{link}\n\n"
-        "Open it and enter your My Vault passphrase: your passwords are opened on your own device and "
-        "saved as a file you can import into another password manager. Nobody at "
-        f"{business} can open them.\n\n"
-        "The link works once, until your mailbox closes."
+    return email_design.send(
+        settings, conn, "vault_export", to, {"name": name or "there", "link": link, "until": until[:10]}
     )
-    return outbound.send(settings, conn, to, "Take your passwords with you", text, button="Take my passwords")

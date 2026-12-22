@@ -10,7 +10,7 @@ import {
   api, apiUrl, sizeText, when, who, LABEL_COLOURS,
   type Attachment, type EmailAddress, type Folder, type Label, type LabelColour, type MessageDetail, type MessagePage, type MyBox, type Summary,
 } from '../api';
-import { navigate, usePath } from '../router';
+import { navigate, ownerPath, usePath } from '../router';
 import { useSession } from '../session';
 import { describe, useAction, useLoad } from '../ui';
 import { Compose, type ComposeStart } from './Compose';
@@ -195,7 +195,7 @@ export function MailScreen({ box }: { box: string | null }) {
     return (
       <Screen path={path}>
         {session.user.role === 'owner' && !session.mailbox
-          ? <EmptyState title="No mailbox yet" action={<Button variant="primary" onClick={() => navigate('/settings/domain')}>Choose your domain</Button>}>
+          ? <EmptyState title="No mailbox yet" action={<Button variant="primary" onClick={() => navigate(ownerPath('domain'))}>Choose your domain</Button>}>
               <p>Choose your email domain and your mailbox is made straight away.</p>
             </EmptyState>
           : <Notice tone="error">{boxes.error}</Notice>}

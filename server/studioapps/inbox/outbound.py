@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from typing import Any
 
 from . import emaillook
 from .config import Settings
@@ -25,15 +26,50 @@ def can_send(settings: Settings, conn: sqlite3.Connection) -> bool:
 def send(
     settings: Settings, conn: sqlite3.Connection, to: str, subject: str, text: str, *, button: str = "Open"
 ) -> bool:
-    """Send one email. False (logged) when it couldn't be sent, or sending isn't set up."""
+    """Send one email in the plain look (a test of the sending settings). False (logged) when it
+    couldn't be sent, or sending isn't set up. Inbox's own emails go through email_design.send."""
+    look = emaillook.look(conn)
+    return _send(
+        settings,
+        conn,
+        to,
+        subject,
+        text,
+        emaillook.page(look, text, button=button),
+        look.name or "Inbox",
+        None,
+    )
+
+
+def send_rendered(
+    settings: Settings,
+    conn: sqlite3.Connection,
+    to: str,
+    rendered: Any,
+    *,
+    from_name: str,
+    reply_to: str | None,
+) -> bool:
+    """Send an email made from one of the owner's templates (email_design.Rendered)."""
+    return _send(settings, conn, to, rendered.subject, rendered.text, rendered.html, from_name, reply_to)
+
+
+def _send(
+    settings: Settings,
+    conn: sqlite3.Connection,
+    to: str,
+    subject: str,
+    text: str,
+    page: str,
+    from_name: str,
+    reply_to: str | None,
+) -> bool:
     from studioapps.mail import HubSender, MailError, Message, SmtpSender
 
-    look = emaillook.look(conn)
     domain = stored.get_group(conn, "mail", stored.MailDomain).domain or "localhost"
-    business = look.name or "Inbox"
     message = Message(
-        to=to, subject=subject, text=text, html=emaillook.page(look, text, button=button),
-        from_name=f"{business} Inbox", from_email=f"postmaster@{domain}",
+        to=to, subject=subject, text=text, html=page,
+        from_name=from_name, from_email=f"postmaster@{domain}", reply_to=reply_to or "",
     )  # fmt: skip
     relay = stored.get_group(conn, "relay", stored.Relay)
     try:

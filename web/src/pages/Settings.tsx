@@ -1,5 +1,7 @@
-/** Settings (owners): the domain, sending, mailboxes, people, DNS and the mail server, and what's
- * happened. Each part is a tab, so nothing has to be scrolled to. */
+/** The owner's area: Owner on its own install, set out as AstrologyStudio's is (People, Activity,
+ * then Inbox's own: Mailboxes, Domains, DNS, Email, Email designs, Business, Files, Server,
+ * Backups); Settings behind StudioHub, which keeps people, branding and backups itself. Each
+ * part is a tab, so nothing has to be scrolled to. */
 
 import { Ic } from '../icons';
 import {
@@ -10,10 +12,13 @@ import { useEffect, useState } from 'preact/hooks';
 import {
   api, apiUrl, sizeText, upload, type AllSettings, type BrandAddress, type DnsRecord, type Domain, type DomainList, type Export, type Mailbox, type User,
 } from '../api';
-import { HUB, navigate } from '../router';
+import { HUB, OWNER, OWNER_LABEL, navigate, ownerPath } from '../router';
 import { useSession } from '../session';
 import { describe, useAction, useLoad } from '../ui';
+import { EmailDesigns } from './EmailDesigns';
 import { Screen } from './Shell';
+
+type Section = [string, string, () => preact.ComponentChildren];
 
 export function SettingsScreen({ path, address }: { path: string; address: string }) {
   const { session } = useSession();
@@ -22,25 +27,33 @@ export function SettingsScreen({ path, address }: { path: string; address: strin
   return (
     <Screen path={path}>
       <SettingsGate allowed={owner}>
-        <PageHeader title="Settings" intro={settings.state === 'ready' && settings.data.mail.domain ? `Email for @${settings.data.mail.domain}` : 'Set up email for your business'} />
+        <PageHeader title={OWNER_LABEL} intro={settings.state === 'ready' && settings.data.mail.domain ? `Email for @${settings.data.mail.domain}` : 'Set up email for your business'} />
         {settings.state === 'error' && <Notice tone="error">{settings.error}</Notice>}
         {settings.state === 'ready' && (
-          <Tabs label="Settings" address={address} tabs={[
-            ['/settings/domain', 'Domains', () => <Domains s={settings.data} onSaved={reload} />],
-            ['/settings/branding', 'Branding', () => <BrandingTab s={settings.data} onSaved={reload} />],
-            ['/settings/sending', 'Sending', () => <Sending s={settings.data} onSaved={reload} />],
-            ['/settings/mailboxes', 'Mailboxes', () => <Mailboxes s={settings.data} />],
-            ...(HUB ? [] : [['/settings/people', 'People', () => <People s={settings.data} />] as [string, string, () => preact.ComponentChildren]]),
-            ['/settings/dns', 'DNS', () => <Dns s={settings.data} onSaved={reload} />],
-            ['/settings/files', 'Files', () => <FilesLimit />],
-            ['/settings/server', 'Server', () => <Server s={settings.data} />],
-            ...(HUB ? [] : [['/settings/backups', 'Backups', () => <Backups />] as [string, string, () => preact.ComponentChildren]]),
-            ['/settings/activity', 'Activity', () => <Activity />],
-          ]} />
+          <Tabs label={OWNER_LABEL} address={address} tabs={sections(settings.data, reload)} />
         )}
       </SettingsGate>
     </Screen>
   );
+}
+
+function sections(s: AllSettings, reload: () => void): Section[] {
+  const at = (name: string) => `${OWNER}/${name}`;
+  const domains: Section = [at('domain'), 'Domains', () => <Domains s={s} onSaved={reload} />];
+  const mailboxes: Section = [at('mailboxes'), 'Mailboxes', () => <Mailboxes s={s} />];
+  const dns: Section = [at('dns'), 'DNS', () => <Dns s={s} onSaved={reload} />];
+  const email: Section = [at('email'), 'Email', () => <Sending s={s} onSaved={reload} />];
+  const designs: Section = [at('designs'), 'Email designs', () => <EmailDesigns base={OWNER} />];
+  const business: Section = [at('business'), 'Business', () => <BrandingTab s={s} onSaved={reload} />];
+  const files: Section = [at('files'), 'Files', () => <FilesLimit />];
+  const server: Section = [at('server'), 'Server', () => <Server s={s} />];
+  const activity: Section = [at('activity'), 'Activity', () => <Activity />];
+  if (HUB) return [domains, mailboxes, dns, email, designs, business, files, server, activity];
+  return [
+    [at('people'), 'People', () => <People s={s} />], activity,
+    mailboxes, domains, dns, email, designs, business, files, server,
+    [at('backups'), 'Backups', () => <Backups />],
+  ];
 }
 
 function Attention({ s }: { s: AllSettings }) {
@@ -49,7 +62,7 @@ function Attention({ s }: { s: AllSettings }) {
     <>
       {s.attention.map((a) => (
         <Notice key={a.key} tone={a.level === 'high' ? 'warning' : 'info'}
-                action={<Button onClick={() => navigate(a.link)}>Open</Button>}>{a.text}</Notice>
+                action={<Button onClick={() => navigate(ownerPath(a.link))}>Open</Button>}>{a.text}</Notice>
       ))}
     </>
   );
@@ -199,6 +212,7 @@ function Sending({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
     );
   }
   return (
+    <div class="owner-row owner-row--wide-first">
     <Card title="Sending">
       <p class="muted">All mail leaves through your sending provider's SMTP server, so it arrives and isn't marked as spam. Inbox never sends straight to other servers.</p>
       <form class="form" onSubmit={(e) => {
@@ -219,6 +233,30 @@ function Sending({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
         <div class="actions"><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
       </form>
     </Card>
+    <EmailTest ready={s.relay.host !== ''} />
+    </div>
+  );
+}
+
+/** Send a test through the saved settings, to any address. */
+function EmailTest({ ready }: { ready: boolean }) {
+  const { session } = useSession();
+  const [to, setTo] = useState(session.user.recovery_email || '');
+  const [sent, setSent] = useState('');
+  const [busy, error, run] = useAction();
+  return (
+    <form class="card form" onSubmit={(e) => {
+      e.preventDefault();
+      setSent('');
+      void run(async () => { const r = await api<{ to: string }>('/settings/sending/test', 'POST', { to }); setSent(r.to); });
+    }}>
+      <h2 class="card__title">Send a test</h2>
+      <p class="muted">Check the settings work: a short email goes to this address through your sending provider. An address outside Inbox shows it really leaves.</p>
+      <Field label="Send it to" type="email" value={to} onValue={setTo} required placeholder="you@gmail.com" />
+      {error && <Notice tone="error">{error}</Notice>}
+      {sent && <Notice tone="success">Sent to {sent}. If it hasn't arrived in a few minutes, look in Junk, then check the settings.</Notice>}
+      <div class="actions"><Button type="submit" busy={busy} disabled={!ready}>Send a test</Button></div>
+    </form>
   );
 }
 
@@ -568,7 +606,7 @@ function InviteSent({ invite, onClose }: { invite: Invite & { name: string }; on
       <div class="ui-modal__body">
         {invite.invite_sent
           ? <p>They'll get an email with a link to choose their password. It works once, for 7 days. If it doesn't arrive, you can pass on this link yourself:</p>
-          : <p>Sending isn't set up yet (Settings &gt; Sending), so no email went. Pass this link on to them: it lets them choose their password, once, within 7 days.</p>}
+          : <p>Sending isn't set up yet ({OWNER_LABEL} &gt; Email), so no email went. Pass this link on to them: it lets them choose their password, once, within 7 days.</p>}
         <CopyText text={invite.invite_url} />
       </div>
       <div class="ui-modal__foot"><Button variant="primary" onClick={onClose}>Done</Button></div>
@@ -782,7 +820,7 @@ function BrandingTab({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
               </span>
               <small class="muted">Along the top of the emails, and their buttons.</small>
             </div>
-            <Field label="Name shown (optional)" value={trading} onValue={setTrading} hint={`Empty: ${s.business.name || 'the business name'} (Settings > Domains).`} />
+            <Field label="Name shown (optional)" value={trading} onValue={setTrading} hint={`Empty: ${s.business.name || 'the business name'} (${OWNER_LABEL} > Domains).`} />
           </div>
           <TextArea label="Footer" value={footer} onValue={setFooter} rows={2} hint="A line or two above the business's name and address, such as a sign-off or phone number." />
           <div class="form-grid">

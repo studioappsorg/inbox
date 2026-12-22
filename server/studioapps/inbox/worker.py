@@ -58,11 +58,8 @@ class Worker:
             notices.to_owners(
                 self.server,
                 conn,
-                f"{row['local_part']}@ will be deleted on {when}",
-                f"The mailbox {row['local_part']}@ belonged to someone who has left. Its new mail is being "
-                f"forwarded, and it will be deleted, with all its mail, on {when}.\n\n"
-                "To keep a copy, open Inbox > Settings > Mailboxes and press Export. To keep the mailbox "
-                "longer, press Keep longer.",
+                "mailbox_deleting",
+                {"address": mailboxes.address_of(conn, row), "date": when},
             )
             with transaction(conn):
                 conn.execute("UPDATE mailboxes SET reminded_at = ? WHERE id = ?", (now(), row["id"]))
@@ -90,10 +87,8 @@ class Worker:
                     self.server,
                     conn,
                     row,
-                    f"Your mailbox is {percent}% full",
-                    f"Your mailbox is {percent}% full ({row['quota_gb']:g} GB). When it's full, new mail "
-                    "can't arrive.\n\nEmpty Deleted and Junk, or delete old mail with big attachments. "
-                    "If you need more room, ask an owner.",
+                    "mailbox_full",
+                    {"percent": str(percent), "size": f"{row['quota_gb']:g} GB"},
                 )
                 done += 1
             if level != row["warned_level"]:
