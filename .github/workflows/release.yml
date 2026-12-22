@@ -1,6 +1,7 @@
 # Publishes a release, started from Actions → Release → Run workflow (on main, with the version;
 # the release makes the tag) or by pushing a version tag (e.g. git tag -a v0.7.0 && git push origin v0.7.0):
-#   1. runs all the checks (ci.yml);
+#   1. runs all the checks (ci.yml), unless they've already passed on exactly these files (on the
+#      pull request, say);
 #   2. builds the image for Intel/AMD and ARM servers and pushes it to GHCR,
 #      tagged 0.7.0, 0.7, latest (and from 1.0 on, the major version too, e.g. 1);
 #      a pre-release tag like v1.0.0-rc.1 gets only its own version tag, never latest;
@@ -19,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: release
@@ -32,6 +34,8 @@ env:
 jobs:
   version:
     runs-on: ubuntu-latest
+    outputs:
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       - uses: actions/checkout@v5
       - name: The version is the one in the code, and not released yet
@@ -55,13 +59,33 @@ jobs:
           if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]] && git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
             echo "::error::The tag $TAG already exists; push it again, or delete it first"; exit 1
           fi
+      - name: Have these exact files passed the checks already?
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The same git tree means every file is the same, the checks themselves included.
+          tree=$(git rev-parse "HEAD^{tree}")
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=success&per_page=50" |
+            jq -r --arg tree "$tree" --arg repo "$GITHUB_REPOSITORY" \
+              '[.workflow_runs[] | select(.head_commit.tree_id == $tree and .head_repository.full_name == $repo)][0].html_url // empty') || run=""
+          if [[ -n $run ]]; then
+            echo "Passed already: $run"; echo "tested=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Not yet: checking now"; echo "tested=false" >> "$GITHUB_OUTPUT"
+          fi
 
   checks:
     needs: version
+    if: needs.version.outputs.tested != 'true'
     uses: ./.github/workflows/ci.yml
 
   image:
-    needs: checks
+    needs: [version, checks]
+    # Only once the checks have passed, here or before (then "checks" is skipped).
+    if: >-
+      !cancelled() && needs.version.result == 'success' &&
+      (needs.checks.result == 'success' || (needs.version.outputs.tested == 'true' && needs.checks.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -93,10 +117,11 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=min
 
   release:
     needs: image
+    if: ${{ !cancelled() && needs.image.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

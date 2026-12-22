@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.42.2 (22 Dec 2026)
+
+- **A new install's mail server always starts.** About one new install in 64 made an administrator
+  password starting with `_`, which Stalwart takes for one already hashed: its mail server then
+  never got set up ("The mail server didn't start"), however often it was restarted. Passwords are
+  now letters and digits only, and an install stuck this way mends itself as it starts.
+- For development: the checks take 2 to 3 minutes rather than 10, a release doesn't repeat checks
+  that have passed on the same files, and the image keeps its Python packages between releases.
+
 ## 0.42.1 (22 Dec 2026)
 
 - **The accent line stays in dark emails.** The line in your colour along the top of every email
