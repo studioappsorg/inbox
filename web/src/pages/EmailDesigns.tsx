@@ -16,6 +16,7 @@ interface EmailLook {
   accent: string;
   footer: string[];
   from_hub: boolean;
+  logos: { light: boolean | null; dark: boolean | null };
 }
 
 interface EmailTemplate {
@@ -71,6 +72,7 @@ function EmailLookCard({ base }: { base: string }) {
           : <span class="email-look__name">{value.sender_name || value.business_name || 'Inbox'}</span>}
         <span class="email-look__swatch" style={{ background: value.accent }} aria-label={`Accent colour ${value.accent}`} />
       </div>
+      <LogoCheck logos={value.logos} />
       <p class="muted small">
         {value.from_hub
           ? "The logo, accent colour and footer come from StudioHub's Business settings."
@@ -78,6 +80,19 @@ function EmailLookCard({ base }: { base: string }) {
       </p>
       <div class="actions"><Button type="submit" variant="primary" busy={busy}>Save</Button></div>
     </form>
+  );
+}
+
+/** Whether the logos go inside the emails: they're carried in the email itself, so they show
+ * straight away, and a logo that can't be read gives way to the name. */
+function LogoCheck({ logos }: { logos: EmailLook['logos'] }) {
+  const line = (label: string, ok: boolean | null) =>
+    ok === null ? `${label}: none uploaded` : ok ? `${label}: ✓ in every email` : `${label}: couldn't be read, so the name shows instead`;
+  const bad = logos.light === false || logos.dark === false;
+  return (
+    <p class={`small ${bad ? 'email-look__bad' : 'muted'}`}>
+      {line('Logo for light backgrounds', logos.light)}<br />{line('Logo for dark backgrounds', logos.dark)}
+    </p>
   );
 }
 

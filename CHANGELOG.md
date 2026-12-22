@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.42.0 (22 Dec 2026)
+
+- **See whether the logo goes in the emails.** Owner > Email designs says, for the logo for
+  light backgrounds and the one for dark, whether it goes inside every email, or couldn't be read
+  (and the business's name shows instead). Behind StudioHub, the sign-in emails (invitations,
+  password resets) are the hub's own: StudioHub 0.27.0 carries the logo inside those too.
+
 ## 0.41.0 (22 Dec 2026)
 
 - **The logo shows behind StudioHub too.** StudioHub's logos are fetched from the hub once and

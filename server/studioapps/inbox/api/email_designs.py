@@ -43,6 +43,11 @@ def _look(conn: Db, settings: AppSettings) -> dict[str, Any]:
         "accent": b.accent,
         "footer": list(b.footer),
         "from_hub": settings.hub,
+        # Whether each logo can go inside the emails (else the name shows instead).
+        "logos": {
+            kind: (None if not url else email_design._logo_picture(conn, settings, url) is not None)
+            for kind, url in (("light", b.logo), ("dark", b.logo_dark))
+        },
     }
 
 
