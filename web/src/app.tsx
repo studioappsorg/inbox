@@ -10,6 +10,7 @@ import { Shell } from './pages/Shell';
 import { LinkPage, SignIn, linkPage } from './pages/SignIn';
 import { HUB, navigate } from './router';
 import { SessionContext } from './session';
+import { startLook } from './look';
 import { describe, useAction } from './ui';
 
 type State =
@@ -23,6 +24,7 @@ export function App() {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const signedIn = useCallback((session: Session) => {
     setCsrfToken(session.csrf_token);
+    if (!HUB) startLook();
     setState({ kind: 'app', session });
   }, []);
   const signedOut = useCallback(() => {

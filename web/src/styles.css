@@ -699,3 +699,33 @@
 .branding__logo--dark { background: #17151f; }
 .branding__logo img { display: block; max-width: 180px; max-height: 52px; }
 @media (max-width: 700px) { .branding__logos { grid-template-columns: 1fr; } }
+
+/* ---- My settings > Appearance (on its own install): StudioHub's Appearance screen ---- */
+.look .page-header { margin-bottom: 14px; }
+.look__rows { padding: 4px 20px; }
+.look__row { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; align-items: center; min-height: 58px; min-width: 0; margin: 0; padding: 8px 0; border: 0; }
+.look__row + .look__row { border-top: 1px solid var(--ui-border); }
+.look__control, .look__dots { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.look label { position: relative; cursor: pointer; }
+.look__choice { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--ui-input-border); border-radius: 9px; overflow: hidden; }
+.look__choice label { padding: 7px 14px; font-size: 14px; font-weight: 600; color: var(--ui-label); }
+.look__choice label + label { border-left: 1px solid var(--ui-input-border); }
+.look__choice label:hover { background: var(--ui-surface-hover); }
+.look__choice label:has(:checked) { background: var(--ui-accent-soft); color: var(--ui-accent-text); }
+.look__choice label:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--ui-accent-text); }
+.look__bg { min-width: 112px; padding: 8px 14px; border: 1px solid var(--ui-input-border); border-radius: 9px; font-size: 14px; font-weight: 600; text-align: center; }
+.look__dot { width: 26px; height: 26px; border-radius: 50%; }
+.look__dot--app { background: #4768da; } /* Inbox's own blue */
+.look__bg:has(:checked), .look__dot:has(:checked), .look__custom.is-chosen { box-shadow: 0 0 0 2px var(--ui-surface), 0 0 0 4px var(--ui-text); }
+.look__bg:has(:focus-visible), .look__dot:has(:focus-visible) { outline: 2px solid var(--ui-accent-text); outline-offset: 5px; }
+.look__custom { padding: 4px 10px 4px 6px; }
+.look__custom input { width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+.look__previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 14px 0; }
+.look__preview { padding: 12px; border: 1px solid; border-radius: var(--radius); font-size: 14px; }
+.look__page { display: grid; gap: 7px; padding: 10px 14px; border: 1px solid; border-radius: 8px; }
+.look__note { padding: 4px 10px; border-left: 3px solid; border-radius: 4px; }
+.look__button { display: inline-block; padding: 5px 14px; border-radius: 8px; font-weight: 600; }
+.look__end { align-items: center; }
+@media (max-width: 640px) { .look__row { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .look__row { min-height: 50px; padding: 5px 0; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

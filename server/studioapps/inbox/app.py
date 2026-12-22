@@ -23,7 +23,7 @@ from . import (
     web,
 )
 from .accounts import LoginThrottle
-from .api import auth, mail, mailboxes, me, signin, system, users
+from .api import auth, looks, mail, mailboxes, me, signin, system, users
 from .api import calendar as calendar_api
 from .api import contacts as contacts_api
 from .api import domains as domains_api
@@ -127,6 +127,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
         system,
         auth,
         signin,
+        looks,
         users,
         settings_api,
         domains_api,

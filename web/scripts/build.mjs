@@ -31,7 +31,8 @@ const exportPage = {
   ...options, entryPoints: { 'vault-export': 'src/vault/export-page.ts' }, entryNames: '[name]', splitting: false,
 };
 
-const STATIC = [['index.html', 'dist/index.html']];
+// look.js: a copy of StudioHub's /_hub/look.js (each person's look), for Inbox on its own.
+const STATIC = [['index.html', 'dist/index.html'], ['src/look.js', 'dist/look.js']];
 // The shared look (@studioapps/ui) first, then Inbox's own styles on top of it.
 const STYLES = ['node_modules/@studioapps/ui/src/ui.css', 'node_modules/@studioapps/ui/src/app.css', 'src/styles.css'];
 const styles = async () => writeFile('dist/styles.css', (await Promise.all(STYLES.map((f) => readFile(f, 'utf8')))).join('\n'));

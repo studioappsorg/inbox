@@ -70,7 +70,15 @@ function InboxBrand() {
 export function AppBar() {
   const path = usePath();
   const { session, signOut } = useSession();
-  const [theme, setTheme] = useTheme();
+  const [, setTheme] = useTheme();
+  // What's showing now: Appearance (look.js) can change it too, so follow the page itself.
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const changed = () => redraw((n) => n + 1);
+    window.addEventListener('studiolook', changed);
+    return () => window.removeEventListener('studiolook', changed);
+  }, []);
+  const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
   const owner = session.user.role === 'owner';
   // Settings is the business's: only Owners see it.
   const items: ToolbarItem[] = [
@@ -88,6 +96,11 @@ export function AppBar() {
           <button type="button" class="app-bar__link app-bar__button" title="A new note" aria-label="New note"
                   onClick={quickNote}><Ic name="pencil" /> Note</button>
           {!HUB && <span class="app-bar__who">{session.user.name || session.user.email}</span>}
+          {!HUB && (
+            <Link href="/me/appearance" class="app-bar__link app-bar__button" aria-label="Appearance">
+              <Ic name="palette" />
+            </Link>
+          )}
           <button type="button" class="app-bar__link app-bar__button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
                   aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
             <Ic name={theme === 'dark' ? 'sun' : 'moon'} />
