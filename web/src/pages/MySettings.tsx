@@ -5,6 +5,7 @@ import { useRef, useState } from 'preact/hooks';
 import { api, type Device, type Domain, type MyAddresses, type MyBox, type NewDevice, type Prefs, type Rule, type ServerSettings } from '../api';
 import { RichEditor } from '../editor';
 import { HUB } from '../router';
+import { installed, useInstall } from '../phone';
 import { useSession } from '../session';
 import { useAction, useLoad } from '../ui';
 import { REMINDERS, reminderText, showHour } from '../calendar/dates';
@@ -39,7 +40,7 @@ export function MySettings({ address }: { address: string }) {
           ['/me/phones', 'Phones & apps', () => <Phones server={prefs.data.server} />],
           ['/me/privacy', 'Privacy', () => <Privacy />],
           ...(HUB ? [] : [
-            ['/me/sign-in', 'Sign-in', () => <SignInSettings />] as Parameters<typeof Tabs>[0]['tabs'][number],
+            ['/me/account', 'Account', () => <SignInSettings />] as Parameters<typeof Tabs>[0]['tabs'][number],
           ]),
         ]} />
       )}
@@ -62,28 +63,78 @@ function useSave(prefs: Prefs, onSaved: () => void) {
   return { busy, error, done, save };
 }
 
+/** The usual signature, and one of its own (or none) for any address you send from. */
 function Signature({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
+  const [boxes] = useLoad(() => api<{ data: MyBox[] }>('/mail'), []);
+  const [address, setAddress] = useState('');
+  const addresses = boxes.state === 'ready'
+    ? boxes.data.data.flatMap((b) => (b.addresses.length ? b.addresses : [b.address]).map((a) => [a, b.shared] as const))
+    : [];
+  const note = (a: string) => {
+    const own = prefs.signatures[a.toLowerCase()];
+    return own === undefined ? 'usual signature' : own ? 'its own' : 'no signature';
+  };
+  return (
+    <Card title="Signature">
+      <div class="form">
+        <p class="muted">Added under new messages and replies. Add your logo, links to your website or social pages,
+          and pictures: click a picture to change its size, link it or remove it.</p>
+        {addresses.length > 0 && (
+          <Select label="Signature for" value={address} onValue={setAddress}
+                  options={[['', 'Every address (your usual signature)'], ...addresses.map(([a, shared]): [string, string] => [a, `${a}${shared ? ' (shared)' : ''}: ${note(a)}`])]} />
+        )}
+        <SignatureFor key={address} address={address} prefs={prefs} onSaved={onSaved} />
+      </div>
+    </Card>
+  );
+}
+
+type Which = 'usual' | 'own' | 'none';
+
+function SignatureFor({ address, prefs, onSaved }: { address: string; prefs: Prefs; onSaved: () => void }) {
   const editor = useRef<HTMLDivElement>(null);
+  const kept = address ? prefs.signatures[address.toLowerCase()] : undefined;
+  const [which, setWhich] = useState<Which>(kept === undefined ? 'usual' : kept ? 'own' : 'none');
   const [problem, setProblem] = useState<string | null>(null);
-  const { busy, error, done, save } = useSave(prefs, onSaved);
+  const [done, setDone] = useState(false);
+  const usual = useSave(prefs, onSaved);
+  const [busy, error, run] = useAction();
   const html = () => {
     const box = editor.current;
     if (!box) return '';
     const empty = !box.innerText.trim() && !box.querySelector('img');
     return empty ? '' : box.innerHTML;
   };
+  const save = () => {
+    if (!address) return void usual.save({ signature: html() });
+    const own = which === 'own' ? html() : '';
+    if (which === 'own' && !own) return setProblem('Write the signature first, or choose No signature.');
+    void run(async () => {
+      setDone(false);
+      await api('/me/signatures', 'PUT', { address, signature: which === 'usual' ? null : own });
+      setDone(true);
+      onSaved();
+    });
+  };
+  const failed = problem || error || usual.error;
   return (
-    <Card title="Signature">
-      <form class="form" onSubmit={(e) => { e.preventDefault(); void save({ signature: html() }); }}>
-        <p class="muted">Added under new messages and replies. Add your logo, links to your website or social pages,
-          and pictures: click a picture to change its size, link it or remove it.</p>
-        <RichEditor editor={editor} label="Your signature" initial={prefs.signature} maxPictureWidth={800}
-                    class="signature-editor" onChange={() => setProblem(null)} onError={setProblem} />
-        {(problem || error) && <Notice tone="error">{problem || error}</Notice>}
-        {done && <Notice tone="success">Saved.</Notice>}
-        <div class="actions"><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
-      </form>
-    </Card>
+    <form class="form" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      {address && (
+        <div class="segmented" role="group" aria-label={`Signature for ${address}`}>
+          {([['usual', 'Usual signature'], ['own', 'Its own'], ['none', 'No signature']] as Array<[Which, string]>).map(([w, words]) => (
+            <button key={w} type="button" class={which === w ? 'is-active' : ''} aria-pressed={which === w}
+                    onClick={() => { setWhich(w); setDone(false); setProblem(null); }}>{words}</button>
+          ))}
+        </div>
+      )}
+      {(!address || which === 'own') && (
+        <RichEditor editor={editor} label={address ? `Signature for ${address}` : 'Your signature'} initial={address ? kept || prefs.signature : prefs.signature}
+                    maxPictureWidth={800} class="signature-editor" onChange={() => { setProblem(null); setDone(false); }} onError={setProblem} />
+      )}
+      {failed && <Notice tone="error">{failed}</Notice>}
+      {(done || (!address && usual.done)) && <Notice tone="success">Saved.</Notice>}
+      <div class="actions"><Button variant="primary" type="submit" busy={busy || usual.busy}>Save</Button></div>
+    </form>
   );
 }
 
@@ -365,9 +416,11 @@ const KINDS: Array<[string, string]> = [
 function Phones({ server }: { server: ServerSettings }) {
   const [devices, reload] = useLoad(() => api<{ data: Device[] }>('/me/devices'), []);
   const [adding, setAdding] = useState(false);
+  const [computer, setComputer] = useState(false);
   const [busy, error, run] = useAction();
   return (
     <>
+      <div class={!HUB && !installed() ? 'owner-row owner-row--wide-first phones-row' : undefined}>
       <Card title="Phones and mail apps">
         <p class="muted">Each phone or mail app gets its own password. Remove a lost phone and only that one stops.</p>
         {devices.state === 'ready' && devices.data.data.length > 0 && (
@@ -386,20 +439,45 @@ function Phones({ server }: { server: ServerSettings }) {
           </table>
         )}
         {error && <Notice tone="error">{error}</Notice>}
-        <div class="actions"><Button variant="primary" onClick={() => setAdding(true)}>Add a phone</Button></div>
+        <div class="actions"><Button variant="primary" onClick={() => setAdding(true)}>Add a phone</Button>{' '}<Button onClick={() => setComputer(true)}>Your files on a computer…</Button></div>
       </Card>
+      {!HUB && <OnThisDevice />}
+      </div>
       <Card title="Settings, if your app asks">
         <ServerTable server={server} />
       </Card>
-      <Card title="Your files on a computer">
-        <p class="muted">Files opens in Finder or File Explorer like any other drive. Add a password for the computer first (Add a phone, then <em>Something else</em>), and sign in with your email address and that password.</p>
-        <ul class="plain-list">
-          <li><strong>Mac:</strong> in Finder, choose Go, then Connect to Server, and type <CopyText text={server.files} /></li>
-          <li><strong>Windows:</strong> in File Explorer, right-click This PC, choose Map network drive, then <em>Connect to a Web site</em>, and type the same address.</li>
-        </ul>
-      </Card>
+      {computer && (
+        <Modal title="Your files on a computer" onClose={() => setComputer(false)}>
+          <div class="ui-modal__body">
+            <p class="muted">Files opens in Finder or File Explorer like any other drive. Add a password for the computer first (Add a phone, then <em>Something else</em>), and sign in with your email address and that password.</p>
+            <ul class="plain-list">
+              <li><span><strong>Mac:</strong> in Finder, choose Go, then Connect to Server, and type <CopyText text={server.files} /></span></li>
+              <li><span><strong>Windows:</strong> in File Explorer, right-click This PC, choose Map network drive, then <em>Connect to a Web site</em>, and type the same address.</span></li>
+            </ul>
+          </div>
+          <div class="ui-modal__foot"><Button variant="primary" onClick={() => setComputer(false)}>Done</Button></div>
+        </Modal>
+      )}
       {adding && <AddPhone onClose={() => { setAdding(false); reload(); }} />}
     </>
+  );
+}
+
+/** Inbox itself on the home screen, or installed on a computer. */
+function OnThisDevice() {
+  const install = useInstall();
+  if (installed()) return null;
+  const apple = /iPhone|iPad/.test(navigator.userAgent);
+  return (
+    <Card title="Or put Inbox itself on your phone">
+      <p class="muted">It opens full screen from its own icon, like any other app. There's nothing to set up: just sign in.</p>
+      {install
+        ? <div class="actions"><Button variant="primary" onClick={install}>Install Inbox on this device</Button></div>
+        : <ul class="plain-list">
+            {!/Android/.test(navigator.userAgent) && <li><span><strong>iPhone or iPad:</strong> open Inbox in Safari, tap Share, then <em>Add to Home Screen</em>.</span></li>}
+            {!apple && <li><span><strong>Android:</strong> open Inbox in Chrome, tap ⋮, then <em>Add to Home screen</em> or <em>Install app</em>.</span></li>}
+          </ul>}
+    </Card>
   );
 }
 

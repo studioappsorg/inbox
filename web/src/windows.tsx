@@ -3,11 +3,14 @@
  * of the mail area, each half its width. The first takes the right half, the next the left half,
  * and more open over the top of those, a little up and to the left. The list stays usable behind
  * them. Each can be made as big as the mail area and back again; clicking one brings it to the
- * front. On a narrow screen there's room for only one, so each fills the mail area.
+ * front. On a narrow screen there's room for only one, so each fills the mail area; on a phone, the
+ * whole screen, with a back arrow (and the phone's own Back) to close it.
  */
 
 import type { ComponentChildren } from 'preact';
+import { Ic } from './icons';
 import { screenScale } from '@studioapps/ui';
+import { useBackCloses, usePhone } from './phone';
 import { createPortal } from 'preact/compat';
 import { useEffect, useId, useLayoutEffect, useState } from 'preact/hooks';
 
@@ -89,10 +92,12 @@ function frame(area: Area, place: Place, big: boolean, wanted?: number): Record<
   return { left, top, width: right - left, height: Math.max(200, bottom - top) };
 }
 
-export function MailWindow({ title, place, width, onFront, onClose, children }: {
+export function MailWindow({ title, place, width, tools, onFront, onClose, children }: {
   title: string;
   /** A narrower window than the usual half of the mail area (Contacts), in pixels. */
   width?: number;
+  /** Small buttons at the end of the title bar. */
+  tools?: ComponentChildren;
   place: Place;
   onFront: () => void;
   onClose: () => void;
@@ -102,6 +107,10 @@ export function MailWindow({ title, place, width, onFront, onClose, children }: 
   const area = useArea();
   const [big, setBig] = useState(false);
   const narrow = area.width < NARROW;
+  const phone = usePhone();
+  // Contacts (the one with a width) stays above the bar of tools; mail covers it.
+  const cover = phone && !width;
+  useBackCloses(phone, onClose);
   // A window opened over others comes to the front with its first click; Esc closes it.
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
@@ -117,11 +126,13 @@ export function MailWindow({ title, place, width, onFront, onClose, children }: 
   // On the page itself, not inside the mail area: the area's layout would otherwise be where
   // "fixed" is measured from.
   return createPortal(
-    <section class={`mail-window${big || narrow ? ' is-big' : ''}`} role="dialog" aria-labelledby={id}
-             style={{ ...frame(area, place, big, width), zIndex: 100 + place.z }}
+    <section class={`mail-window${big || narrow ? ' is-big' : ''}${phone ? ' is-phone' : ''}${cover ? ' is-cover' : ''}`} role="dialog" aria-labelledby={id}
+             style={{ ...(cover ? {} : frame(area, place, big, width)), zIndex: 100 + place.z }}
              onPointerDownCapture={onFront} onFocusCapture={onFront}>
       <header class="mail-window__head">
+        {phone && <button type="button" class="mail-window__button" aria-label="Back" onClick={onClose}><Ic name="chevron-left" /></button>}
         <h2 id={id} title={title}>{title}</h2>
+        {tools}
         {!narrow && (
           <button type="button" class="mail-window__button" onClick={() => setBig(!big)}
                   aria-label={big ? 'Make smaller again' : 'Make it as big as the mail area'}
@@ -131,7 +142,7 @@ export function MailWindow({ title, place, width, onFront, onClose, children }: 
               : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 6V1h5M15 10v5h-5M1 1l5 5M15 15l-5-5" /></svg>}
           </button>
         )}
-        <button type="button" class="mail-window__button" aria-label="Close" title="Close" onClick={onClose}>×</button>
+        {!phone && <button type="button" class="mail-window__button" aria-label="Close" title="Close" onClick={onClose}>×</button>}
       </header>
       {children}
     </section>,

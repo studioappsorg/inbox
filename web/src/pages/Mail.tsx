@@ -4,7 +4,7 @@
  */
 
 import { Ic, type IconName } from '../icons';
-import { Badge, Button, EmptyState, Field, Modal, Notice, Select, ServerPages, type PanelContent } from '@studioapps/ui';
+import { Badge, Button, EmptyState, Field, Modal, Notice, Select, ServerPages, openDrawer, type PanelContent } from '@studioapps/ui';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   api, apiUrl, sizeText, when, who, LABEL_COLOURS,
@@ -149,7 +149,7 @@ export function MailScreen({ box }: { box: string | null }) {
     count: unread,
     body: (
       <div class="folders">
-        <Button variant="primary" onClick={() => current && setComposing({ box: current.id })} disabled={!current}><Ic name="pencil" /> New message</Button>
+        <Button variant="primary" onClick={() => { if (current) { openDrawer(null); setComposing({ box: current.id }); } }} disabled={!current}><Ic name="pencil" /> New message</Button>
         {all.map((b) => (
           <section key={b.id} class="folders__box">
             {all.length > 1 && <h3 class="side-title" title={b.address}>{b.shared ? `${b.name || b.address} (shared)` : 'Mine'}</h3>}
@@ -203,6 +203,7 @@ export function MailScreen({ box }: { box: string | null }) {
       </Screen>
     );
   }
+  const write = () => { if (current) { openDrawer(null); setComposing({ box: current.id }); } };
   const status = label ? `Label: ${label.name}`
     : folder ? `${folder.name}: ${folder.total === 1 ? '1 message' : `${folder.total} messages`}${folder.unread && folder.role !== 'sent' ? `, ${folder.unread} unread` : ''}`
     : current ? 'All mail' : null;
@@ -214,6 +215,7 @@ export function MailScreen({ box }: { box: string | null }) {
                      onCompose={setComposing} onRead={(id, order) => windows.read(current.id, id, order)} />
       )}
       {boxes.state === 'loading' && <p class="muted">Loading…</p>}
+      {current && <button type="button" class="btn btn--primary phone-write" onClick={write}><Ic name="pencil" /> Write</button>}
       {windows.wins.map((w) => {
         const docked = { place: w.place, onFront: () => windows.front(w.key) };
         if (w.kind === 'write') {
@@ -353,7 +355,7 @@ function MessageList({ box, folder, label, again, onChanged, onCompose, onRead }
         <label class="check check--inline"><input type="checkbox" checked={filters.attachments} onChange={(e) => setFilters({ ...filters, attachments: e.currentTarget.checked })} /> Attachments</label>
         {searching && <button type="button" class="link-button" onClick={() => { setTyped(''); setFilters(start); }}>Clear</button>}
       </form>
-      <div class="mail__bulk" aria-live="polite">
+      <div class={`mail__bulk${selected.size ? ' is-on' : ''}`} aria-live="polite">
         <label class="check check--inline">
           <input type="checkbox" checked={all} aria-label="Select all on this page"
                  onChange={() => setSelected(all ? new Set() : new Set(shown.map((m) => m.id)))} />
@@ -449,6 +451,7 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
 }) {
   const [remote, setRemote] = useState(false);
   const [saving, setSaving] = useState<Attachment | null>(null);
+  const [headers, setHeaders] = useState<string | null>(null);
   const [message, reloadMessage] = useLoad(() => api<MessageDetail>(`/mail/${box.id}/messages/${id}${remote ? '?remote=1' : ''}`), [id, remote]);
   const [busy, error, run] = useAction();
   const at = order.indexOf(id);
@@ -503,26 +506,34 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
   const sealedError = m?.encrypted && opened?.id === m.id ? opened.error : null;
   const readable = m && (!m.encrypted || plain) ? (plain ? { ...m, html: plain.html, text: plain.text } : m) : null;
   if (!m && message.state !== 'error') return null;
+  // Reply all: only when it went to someone besides you and the sender.
+  const answered = new Set([...(box.addresses ?? [box.address]), ...(m?.reply_to.length ? m.reply_to : m?.from ?? []).map((a) => a.email)].map((a) => a.toLowerCase()));
+  const others = Boolean(m && [...m.to, ...m.cc].some((a) => !answered.has(a.email.toLowerCase())));
   return (
     <>
-    <MailWindow title={m ? m.subject || '(no subject)' : 'Message'} place={place} onFront={onFront} onClose={onClose}>
+    <MailWindow title={m ? m.subject || '(no subject)' : 'Message'} place={place} onFront={onFront} onClose={onClose} tools={m && (
+      <>
+        <button type="button" class="mail-window__button" disabled={at <= 0} onClick={() => onOpen(order[at - 1]!)} aria-label="Newer" title="Newer"><Ic name="chevron-left" /></button>
+        <button type="button" class="mail-window__button" disabled={at < 0 || at >= order.length - 1} onClick={() => onOpen(order[at + 1]!)} aria-label="Older" title="Older"><Ic name="chevron-right" /></button>
+        <button type="button" class="mail-window__button" onClick={() => setHeaders(m.id)} aria-label="Show full headers" title="Show full headers"><Ic name="code" /></button>
+      </>
+    )}>
+      {m && (
+        // Words while they fit; in a narrower window the last four are icons (styles.css).
+        <div class="reader__actions" role="toolbar" aria-label="What to do with this message">
+          <Act icon="reply" words="Reply" main disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'reply' })} />
+          {others && <Act icon="reply-all" words="Reply all" disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'all' })} />}
+          <Act icon="forward" words="Forward" disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'forward' })} />
+          <Act more icon="star" filled={m.flagged} words={m.flagged ? 'Starred' : 'Star'} disabled={stale || busy} onClick={() => void change({ flagged: !m.flagged }, false)} />
+          <Act more icon="unread" words="Mark unread" short="Unread" disabled={stale || busy} onClick={() => void change({ seen: false })} />
+          <Act more icon={inJunk ? 'inbox' : 'junk'} words={inJunk ? 'Not junk' : 'Junk'} disabled={stale || busy} onClick={() => void change({ junk: !inJunk })} />
+          <Act more danger icon="trash" words="Delete" disabled={stale || busy} onClick={() => void change({ trash: true })} />
+        </div>
+      )}
       <div class="ui-modal__body reader">
         {message.state === 'error' && <Notice tone="error">{message.error}</Notice>}
         {m && (
           <>
-            <div class="reader__actions">
-              <Button variant="primary" disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'reply' })}><Ic name="reply" /> Reply</Button>
-              {m.to.length + m.cc.length > 1 && <Button disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'all' })}>Reply all</Button>}
-              <Button disabled={stale || !readable} onClick={() => readable && onCompose({ box: box.id, reply: readable, mode: 'forward' })}><Ic name="forward" /> Forward</Button>
-              <Button busy={busy} disabled={stale} onClick={() => void change({ flagged: !m.flagged }, false)}>{m.flagged ? <><Ic name="star" filled /> Starred</> : <><Ic name="star" /> Star</>}</Button>
-              <Button busy={busy} disabled={stale} onClick={() => void change({ seen: false })}>Mark unread</Button>
-              <Button busy={busy} disabled={stale} onClick={() => void change({ junk: !inJunk })}>{inJunk ? 'Not junk' : 'Junk'}</Button>
-              <Button variant="danger" busy={busy} disabled={stale} onClick={() => void change({ trash: true })}>Delete</Button>
-              <span class="reader__nav">
-                <button type="button" class="btn" disabled={at <= 0} onClick={() => onOpen(order[at - 1]!)} aria-label="Newer"><Ic name="chevron-left" /></button>
-                <button type="button" class="btn" disabled={at < 0 || at >= order.length - 1} onClick={() => onOpen(order[at + 1]!)} aria-label="Older"><Ic name="chevron-right" /></button>
-              </span>
-            </div>
             {error && <Notice tone="error">{error}</Notice>}
             {m.invitation && <InvitationCard key={m.id} box={box.id} messageId={m.id} />}
             <dl class="reader__head">
@@ -586,12 +597,44 @@ function Reader({ box, id, order, place, onFront, onOpen, onClose, onChanged, on
         )}
       </div>
     </MailWindow>
+    {headers && <Headers box={box.id} id={headers} onClose={() => setHeaders(null)} />}
     {saving && <SaveToFiles box={box.id} attachment={saving} onClose={() => setSaving(null)} />}
     </>
   );
 }
 
 /** The message's HTML in a page of its own: the frame allows no scripts at all (sandbox). */
+/** One of an open message's buttons: an icon and its words, either of which can be hidden by its size. */
+function Act({ icon, words, short, main, more, danger, filled, disabled, onClick }: {
+  icon: IconName; words: string; short?: string; main?: boolean; more?: boolean; danger?: boolean; filled?: boolean; disabled: boolean; onClick: () => void;
+}) {
+  return (
+    <button type="button" class={`btn act${main ? ' btn--primary' : ''}${more ? ' act--more' : ''}${danger ? ' btn--danger' : ''}`}
+            title={words} aria-label={words} disabled={disabled} onClick={onClick}>
+      <Ic name={icon} filled={filled} /><span class="act__words">{words}</span><span class="act__short" aria-hidden="true">{short ?? words}</span>
+    </button>
+  );
+}
+
+/** Everything a message's headers say, as they arrived: for finding out where it really came from. */
+function Headers({ box, id, onClose }: { box: string; id: string; onClose: () => void }) {
+  const [found] = useLoad(() => api<{ headers: string }>(`/mail/${box}/messages/${id}/headers`), [box, id]);
+  const [copied, setCopied] = useState(false);
+  const text = found.state === 'ready' ? found.data.headers : '';
+  return (
+    <Modal title="Full headers" intro="The route this email took and what each server said about it. Useful when you're not sure who really sent it." onClose={onClose}>
+      <div class="ui-modal__body">
+        {found.state === 'error' && <Notice tone="error">{found.error}</Notice>}
+        {text && <pre class="headers" tabIndex={0}>{text}</pre>}
+      </div>
+      <div class="ui-modal__foot">
+        <Button variant="primary" disabled={!text} onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy'}</Button>
+        <Button onClick={onClose}>Close</Button>
+      </div>
+    </Modal>
+  );
+}
+
 function frame(html: string, c: ThemeColours): string {
   const scheme = c.dark ? 'dark' : 'light';
   // Studio Apps' own emails (Inbox's Email designs) take the theme's colours, as if part of the app:

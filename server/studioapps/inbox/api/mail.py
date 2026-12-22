@@ -177,6 +177,15 @@ def read(
     return _label_ids(_known_labels(conn, b), found)
 
 
+@router.get("/{box}/messages/{message_id}/headers", summary="A message's full headers")
+def message_headers(
+    box: str, message_id: str, request: Request, conn: Db, person: UserPrincipal
+) -> dict[str, str]:
+    """As they arrived, top to bottom: the way it came, and what the servers on it said."""
+    b = _box(request, conn, person.id, box)
+    return {"headers": _guard(lambda: mail.headers(b, message_id))}
+
+
 @router.get("/{box}/messages/{message_id}/blobs/{blob_id}", summary="An attachment")
 def attachment(
     box: str, message_id: str, blob_id: str, request: Request, conn: Db, person: UserPrincipal,

@@ -53,9 +53,15 @@ interface Ready {
   html: string;
   attachments: Uploaded[];
   error: string | null;
+  signatures: Signatures | null;
   /** The address it's From, when it isn't the mailbox's own: a draft's, or the one a reply was sent to. */
   fromAddress: string;
 }
+
+type Signatures = Pick<Prefs, 'signature' | 'signatures'>;
+
+/** The signature for mail from this address: its own, or the usual one. */
+const signatureFor = (s: Signatures | null, address: string): string => s?.signatures[address.toLowerCase()] ?? s?.signature ?? '';
 
 /** Of the box's addresses, the first that `list` has (case ignored), or "". */
 function oneOf(box: MyBox | undefined, list: Array<{ email: string }>): string {
@@ -68,7 +74,7 @@ function oneOf(box: MyBox | undefined, list: Array<{ email: string }>): string {
 }
 
 async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
-  const blank: Ready = { to: '', cc: '', bcc: '', subject: '', html: '<p><br></p>', attachments: [], error: null, fromAddress: '' };
+  const blank: Ready = { to: '', cc: '', bcc: '', subject: '', html: '<p><br></p>', attachments: [], error: null, signatures: null, fromAddress: '' };
   const box = boxes.find((b) => b.id === start.box);
   if (start.draft) {
     try {
@@ -88,9 +94,11 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
       return { ...blank, error: describe(e) };
     }
   }
-  const sig = await api<Prefs>('/me/prefs').then((p) => p.signature).catch(() => '');
-  const signed = sig ? `<p><br></p><div class="signature">${sig}</div>` : '';
+  blank.signatures = await api<Prefs>('/me/prefs').catch(() => null);
   const m = start.reply;
+  // A reply or forward is From the address the message came to, when that's one of this mailbox's.
+  const fromAddress = m ? oneOf(box, [...m.to, ...m.cc]) : '';
+  const signed = `<p><br></p><div class="signature">${signatureFor(blank.signatures, fromAddress || box?.address || '')}</div>`;
   if (start.files?.length) {
     try {
       const got = await api<{ data: Uploaded[] }>(`/mail/${start.box}/attachments/from-files`, 'POST', { ids: start.files });
@@ -101,8 +109,6 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
     }
   }
   if (!m) return { ...blank, to: start.to ?? '', html: `<p><br></p>${signed}` };
-  // A reply or forward is From the address the message came to, when that's one of this mailbox's.
-  const fromAddress = oneOf(box, [...m.to, ...m.cc]);
   if (start.mode === 'forward') return { ...blank, fromAddress, subject: prefix(m.subject, 'Fwd:'), html: `<p><br></p>${signed}${forwarded(m)}` };
   const mine = new Set((box?.addresses ?? [box?.address ?? '']).map((a) => a.toLowerCase()));
   const replyTo = m.reply_to.length ? m.reply_to : m.from;
@@ -144,6 +150,17 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
   const [busy, setBusy] = useState<'' | 'send' | 'save' | 'upload'>('');
   const editor = useRef<HTMLDivElement>(null);
   const changed = useRef(Boolean(ready.attachments.length));
+
+  // Another From address: its signature takes the place of the one there, unless that's been changed.
+  const signed = useRef<string | null>(null);
+  const ourSignature = () => editor.current?.querySelector<HTMLElement>(':scope > .signature') ?? null;
+  useEffect(() => { if (ready.signatures) signed.current = ourSignature()?.innerHTML ?? null; }, []);
+  const signAs = (address: string) => {
+    const there = ourSignature();
+    if (!there || signed.current === null || there.innerHTML !== signed.current) return;
+    there.innerHTML = signatureFor(ready.signatures, address);
+    signed.current = there.innerHTML;
+  };
 
   const body = (): DraftBody | null => {
     const lists = [parseAddresses(to), parseAddresses(cc), parseAddresses(bcc)];
@@ -239,6 +256,7 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
                 <select value={chosen} onChange={(e) => {
                   const [box, address] = e.currentTarget.value.split('|') as [string, string];
                   setFrom(box);
+                  signAs(address);
                   setFromAddress(address === boxes.find((b) => b.id === box)?.address ? '' : address);
                   changed.current = true;
                 }}>

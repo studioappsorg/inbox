@@ -11,7 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 
-from .. import devices, domains, labels, mailboxes, own_addresses, sanitize, sieve
+from .. import devices, domains, labels, mailboxes, own_addresses, sieve, signatures
 from ..db import now, transaction
 from ..deps import AppSettings, Db, UserPrincipal
 from ..errors import ProblemError
@@ -56,6 +56,7 @@ def get_prefs(conn: Db, person: UserPrincipal, settings: AppSettings) -> dict[st
     prefs = _load(conn, row["id"])
     return {
         **prefs.model_dump(mode="json"),
+        "signatures": signatures.chosen(conn, row["id"]),
         "address": mailboxes.address_of(conn, row),
         "server": devices.server_settings(settings, mailboxes.address_of(conn, row)),
     }
@@ -125,12 +126,36 @@ def put_prefs(
             " updated_at = excluded.updated_at",
             (
                 row["id"],
-                sanitize.clean(body.signature, show_remote=True)[0] if body.signature.strip() else "",
+                signatures.cleaned(body.signature),
                 json.dumps({"rules": [r.model_dump(mode="json") for r in body.rules],
                             "out_of_office": body.out_of_office.model_dump(mode="json")}),
                 now(),
             ),
         )  # fmt: skip
+    return get_prefs(conn, person, settings)
+
+
+class SignatureIn(Strict):
+    address: Annotated[str, Field(min_length=3, max_length=318)]
+    signature: Annotated[str, Field(max_length=3_000_000)] | None
+    """HTML. Empty: no signature on mail from this address. null: back to the usual one."""
+
+
+@router.put("/signatures", summary="My signature for one of the addresses I send from")
+def put_signature(
+    body: SignatureIn, request: Request, conn: Db, person: UserPrincipal, settings: AppSettings
+) -> dict[str, Any]:
+    from .. import mail
+
+    try:
+        boxes = mail.boxes(request.app.state.mail, conn, person.id)
+    except (JmapError, MailServerDown) as exc:
+        raise mailboxes.problem_from(exc) from None
+    address = body.address.strip().lower()
+    if address not in {a.lower() for b in boxes for a in (b.address, *b.aliases)}:
+        raise ProblemError(422, "not-yours", "That isn't an address you send from", None)
+    with transaction(conn):
+        signatures.set_for(conn, boxes[0].mailbox_id, address, body.signature)
     return get_prefs(conn, person, settings)
 
 

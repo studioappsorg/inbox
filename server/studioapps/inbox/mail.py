@@ -534,6 +534,17 @@ def read(
     }
 
 
+def headers(b: Box, message_id: str) -> str:
+    """The message's headers as text, unchanged (long ones stay folded over several lines)."""
+    got = b.jmap.one("Email/get", {"accountId": b.account, "ids": [message_id], "properties": ["headers"]})[
+        "list"
+    ]
+    if not got:
+        raise ProblemError(404, "not-found", "Message not found", "It may have been moved or deleted.")
+    lines = (f"{h['name']}:{h['value']}".rstrip() for h in got[0].get("headers") or [])
+    return "\n".join(lines).replace("\r\n", "\n")
+
+
 def _encrypted_part(e: dict[str, Any]) -> dict[str, Any] | None:
     """The OpenPGP part of an encrypted message (RFC 3156), or None for an ordinary one."""
     structure = e.get("bodyStructure") or {}

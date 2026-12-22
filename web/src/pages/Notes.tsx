@@ -14,6 +14,7 @@
  * The address says where: /notes (your own, all notes), /notes/<mailbox>/<all | folder | deleted>.
  */
 
+import { useBackCloses, usePhone } from '../phone';
 import { Ic } from '../icons';
 import { Button, EmptyState, Modal, Notice, type PanelContent } from '@studioapps/ui';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -44,14 +45,6 @@ interface Open {
   attachments: Attached[];
   /** Locked with the mail passphrase: saved encrypted, as locked-note.asc. */
   locked: boolean;
-}
-
-/** Quick note: the ✎ Note button in the bar at the top starts a new note, from anywhere. */
-const quick = { wanted: false, listeners: new Set<() => void>() };
-export function quickNote(): void {
-  quick.wanted = true;
-  navigate('/notes');
-  quick.listeners.forEach((l) => l());
 }
 
 export const notesHref = (box: string, where = 'all') => `/notes/${encodeURIComponent(box)}/${encodeURIComponent(where)}`;
@@ -295,21 +288,12 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
       setLoading(false);
     }
   };
+  const phone = usePhone();
   const fresh = async () => {
     await flush();
     setOpen({ id: null, uuid: newUuid(), folder: folder?.id ?? root?.id ?? null, pinned: false, html: '', deleted: false, attachments: [], locked: false });
   };
-  // Quick note (the ✎ in the bar at the top): /notes?new=1 starts one straight away.
-  useEffect(() => {
-    const go = () => {
-      if (!quick.wanted || deleted || !root) return; // only once the folders are there
-      quick.wanted = false;
-      void fresh();
-    };
-    go();
-    quick.listeners.add(go);
-    return () => { quick.listeners.delete(go); };
-  }, [root?.id]);
+  useBackCloses(phone && open !== null, () => void flush().then(() => setOpen(null)));
   const [needKey, setNeedKey] = useState(false);
   const toggleLock = () =>
     run(async () => {
