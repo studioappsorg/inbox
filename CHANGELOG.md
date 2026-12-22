@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.40.0 (22 Dec 2026)
+
+- **The logo always shows in Inbox's emails.** It now travels inside the email itself instead of
+  being fetched from Inbox's server, so it shows straight away, also in mail apps (Inbox's own
+  among them) that hold back pictures from elsewhere until asked. With only a logo for dark
+  backgrounds, it's shown on a dark band at the top. Behind StudioHub, emails that go through the
+  hub's sending still link to the logo.
+
 ## 0.39.0 (22 Dec 2026)
 
 - **Owner, as in AstrologyStudio.** On its own, the top bar's Settings is now **Owner**, set out as

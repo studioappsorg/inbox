@@ -7,13 +7,41 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from dataclasses import dataclass
+from email.message import EmailMessage
 from typing import Any
+
+from studioapps.mail import Message
 
 from . import emaillook
 from .config import Settings
 from .repositories import settings as stored
 
 log = logging.getLogger("inbox")
+
+
+@dataclass
+class WithPictures(Message):
+    """A message with pictures shown in its HTML (the logo), carried in the email itself."""
+
+    pictures: tuple[Any, ...] = ()
+
+    def to_email(self) -> EmailMessage:
+        msg = super().to_email()
+        add_pictures(msg, self.pictures)
+        return msg
+
+
+def add_pictures(msg: EmailMessage, pictures: tuple[Any, ...]) -> None:
+    """Put each picture beside the HTML part (multipart/related), for cid: to find."""
+    page = msg.get_body(preferencelist=("html",))
+    if page is None:
+        return
+    for picture in pictures:
+        main, _, sub = picture.mime.partition("/")
+        page.add_related(
+            picture.data, maintype=main, subtype=sub, cid=f"<{picture.cid}>", disposition="inline"
+        )
 
 
 def can_send(settings: Settings, conn: sqlite3.Connection) -> bool:
@@ -51,7 +79,17 @@ def send_rendered(
     reply_to: str | None,
 ) -> bool:
     """Send an email made from one of the owner's templates (email_design.Rendered)."""
-    return _send(settings, conn, to, rendered.subject, rendered.text, rendered.html, from_name, reply_to)
+    return _send(
+        settings,
+        conn,
+        to,
+        rendered.subject,
+        rendered.text,
+        rendered.html,
+        from_name,
+        reply_to,
+        rendered.pictures,
+    )
 
 
 def _send(
@@ -63,13 +101,15 @@ def _send(
     page: str,
     from_name: str,
     reply_to: str | None,
+    pictures: tuple[Any, ...] = (),
 ) -> bool:
-    from studioapps.mail import HubSender, MailError, Message, SmtpSender
+    from studioapps.mail import HubSender, MailError, SmtpSender
 
     domain = stored.get_group(conn, "mail", stored.MailDomain).domain or "localhost"
-    message = Message(
+    message = WithPictures(
         to=to, subject=subject, text=text, html=page,
         from_name=from_name, from_email=f"postmaster@{domain}", reply_to=reply_to or "",
+        pictures=pictures,
     )  # fmt: skip
     relay = stored.get_group(conn, "relay", stored.Relay)
     try:

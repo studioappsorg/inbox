@@ -19,6 +19,7 @@ placed straight in their Inbox (notices.py).
 # ruff: noqa: E501  (the email's HTML reads best a tag to a line)
 from __future__ import annotations
 
+import dataclasses
 import html
 import re
 import sqlite3
@@ -250,10 +251,20 @@ _BUTTON = re.compile(r"^\[\[([^|\]]+)\|([^\]]+)\]\]$")
 
 
 @dataclass(frozen=True, slots=True)
+class Picture:
+    """A picture carried in the email itself, shown where the HTML says cid:<cid>."""
+
+    cid: str
+    data: bytes
+    mime: str
+
+
+@dataclass(frozen=True, slots=True)
 class Rendered:
     subject: str
     text: str
     html: str
+    pictures: tuple[Picture, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,6 +343,10 @@ def render_parts(subject: str, body: str, values: dict[str, str], b: Brand, dark
     subject_marked, subject_found = _marked(subject, values)
     filled_subject = " ".join(_unmark(subject_marked, subject_found, False).split())
     logo = (b.logo_dark or b.logo) if dark else b.logo
+    # Only a logo for dark backgrounds: shown on a dark band, so the email still has the logo.
+    band = ""
+    if not logo and b.logo_dark:
+        logo, band = b.logo_dark, ";background:#1f2330;border-radius:8px 8px 0 0"
     header = (
         f'<img src="{html.escape(logo)}" alt="{html.escape(b.name)}" style="max-height:48px;max-width:240px;border:0">'
         if logo
@@ -350,7 +365,7 @@ def render_parts(subject: str, body: str, values: dict[str, str], b: Brand, dark
         '<tr><td align="center" style="padding:24px 12px">'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;'
         f'background:{colours["card"]};border:1px solid {colours["line"]};border-top:4px solid {accent};border-radius:12px">'
-        f'<tr><td style="padding:24px 28px 8px;font-family:{font}">{header}</td></tr>'
+        f'<tr><td style="padding:24px 28px {"20px" if band else "8px"};font-family:{font}{band}">{header}</td></tr>'
         f'<tr><td style="padding:12px 28px 8px;font:16px/1.55 {font};color:{colours["ink"]}">'
         f"{''.join(html_blocks)}</td></tr>"
         f'<tr><td style="padding:16px 28px 24px;border-top:1px solid {colours["line"]};font:13px/1.5 {font};'
@@ -372,25 +387,50 @@ def render(
     dark: bool = False,
     subject: str | None = None,
     body: str | None = None,
+    carry_logo: bool = False,
 ) -> Rendered:
-    """`key`'s email with these values (or with a subject and body being tried out)."""
+    """`key`'s email with these values (or with a subject and body being tried out).
+
+    `carry_logo`: the logo goes in the email itself (cid:), so it shows straight away: most mail
+    apps, Inbox's own among them, hold back pictures fetched from elsewhere until asked."""
     found = template(conn, key)
     b = brand(conn, settings)
     filled = {"site": b.name, **values}
-    return render_parts(
+    pictures: tuple[Picture, ...] = ()
+    if carry_logo:
+        picture = _logo_picture(conn, b.logo or b.logo_dark)
+        if picture:
+            carried = f"cid:{picture.cid}"
+            b = dataclasses.replace(b, logo=carried) if b.logo else dataclasses.replace(b, logo_dark=carried)
+            pictures = (picture,)
+    rendered = render_parts(
         subject if subject is not None else found["subject"],
         body if body is not None else found["body"],
         filled,
         b,
         dark,
     )
+    return dataclasses.replace(rendered, pictures=pictures)
+
+
+def _logo_picture(conn: sqlite3.Connection, url: str) -> Picture | None:
+    """The logo's picture, when it's one kept here (Owner > Business), not one elsewhere."""
+    from . import branding
+
+    name = url.rsplit("/p/logo/", 1)[-1] if "/p/logo/" in url else ""
+    row = branding.logo_file(conn, name) if name else None
+    if row is None:
+        return None
+    return Picture(f"logo.{name}@inbox", bytes(row["data"]), str(row["type"]))
 
 
 def send(settings: Settings, conn: sqlite3.Connection, key: str, to: str, values: dict[str, str]) -> bool:
     """Email `key`'s email to an address outside Inbox. False (logged) when it couldn't go."""
     from . import outbound
 
-    rendered = render(conn, settings, key, values)
+    # The logo travels in the email when Inbox sends it itself; through StudioHub's sending it's a link.
+    own = stored.get_group(conn, "relay", stored.Relay).configured
+    rendered = render(conn, settings, key, values, carry_logo=own)
     look = look_settings(conn)
     return outbound.send_rendered(
         settings, conn, to, rendered, from_name=brand(conn, settings).name, reply_to=look.reply_to or None

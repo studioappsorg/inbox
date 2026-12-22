@@ -13,7 +13,7 @@ import sqlite3
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
-from . import email_design, mailboxes
+from . import email_design, mailboxes, outbound
 from .repositories import settings as stored
 from .server import MailServer, NotReady
 from .stalwart.client import JmapError, MailServerDown
@@ -28,7 +28,7 @@ def deliver(
     folder. False (logged) when it couldn't be."""
     person = conn.execute("SELECT name FROM users WHERE id = ?", (row["user_id"],)).fetchone()
     filled = {"name": (person["name"] if person else "") or "there", **values}
-    return place(server, conn, row, email_design.render(conn, server.settings, key, filled))
+    return place(server, conn, row, email_design.render(conn, server.settings, key, filled, carry_logo=True))
 
 
 def place(
@@ -46,6 +46,7 @@ def place(
     message["Auto-Submitted"] = "auto-generated"
     message.set_content(rendered.text)
     message.add_alternative(rendered.html, subtype="html")
+    outbound.add_pictures(message, rendered.pictures)
     try:
         jmap = mailboxes.login(server, conn, row)
         account = jmap.account_id
