@@ -11,7 +11,6 @@ import { REMINDERS, reminderText, showHour } from '../calendar/dates';
 import { useCalendarPrefs } from './Calendar';
 import { Privacy } from './Privacy';
 import { SignInSettings } from './SignIn';
-import { Appearance } from './Appearance';
 import { DnsTable } from './Settings';
 
 export function MySettings({ address }: { address: string }) {
@@ -41,7 +40,6 @@ export function MySettings({ address }: { address: string }) {
           ['/me/privacy', 'Privacy', () => <Privacy />],
           ...(HUB ? [] : [
             ['/me/sign-in', 'Sign-in', () => <SignInSettings />] as Parameters<typeof Tabs>[0]['tabs'][number],
-            ['/me/appearance', 'Appearance', () => <Appearance />] as Parameters<typeof Tabs>[0]['tabs'][number],
           ]),
         ]} />
       )}

@@ -156,16 +156,44 @@ def test_relay_from_the_hubs_sending() -> None:
     )
 
 
+def test_a_picture_with_nothing_to_show_is_its_description() -> None:
+    """Held back, or not in the message: words, never the browser's broken-link icon."""
+    body, held = sanitize.clean(
+        '<img alt="Acme &lt;b&gt; > Co" src="https://t.example/logo.png"><img src="cid:gone" alt="">'
+        '<img src="cid:here" alt="Here"><img src="https://mine.example/p/logo/a.png" alt="Mine">',
+        show_remote=False,
+        inline=lambda cid: "/att/here" if cid == "here" else None,
+        own=lambda url: url if url.startswith("https://mine.example/") else None,
+    )
+    shown = sanitize.name_missing(body)
+    assert held and "t.example" not in shown and shown.count("<img") == 2
+    assert '<span class="ib-no-picture">Acme &lt;b&gt; &gt; Co</span>' in shown
+    assert 'src="/att/here"' in shown and 'src="https://mine.example/p/logo/a.png"' in shown
+
+
+def test_link_colours_can_be_read_on_dark() -> None:
+    from studioapps.inbox import emaillook
+
+    assert emaillook.on_dark("#c8f31d", "#1c1f26") == "#c8f31d"  # light enough as it is
+    assert emaillook.on_dark("#1f3a5f", "#1c1f26") != "#1f3a5f"
+    assert emaillook.on_dark("#000000", "#1c1f26") >= "#7f7f7f"
+
+
 def test_notices_are_in_the_business_look(conn: sqlite3.Connection) -> None:
     from studioapps.settings import SettingsStore
 
-    from studioapps.inbox import emaillook
+    from studioapps.inbox import email_design, emaillook
+    from studioapps.inbox.config import Settings
     from studioapps.inbox.repositories import settings as stored
+
+    def drawn(words: str) -> str:
+        b = email_design.brand(conn, Settings(data_dir=Path("unused")))
+        return email_design.render_parts("Hi", words, {}, b).html
 
     with transaction(conn):
         stored.put_group(conn, "business", stored.Business(name="Northbeam"))
-    plain = emaillook.page(emaillook.look(conn), "Your mailbox is 80% full.")
-    assert f"border-top:4px solid {emaillook.DEFAULT_ACCENT}" in plain and ">Northbeam</p>" in plain
+    plain = drawn("Your mailbox is 80% full.")
+    assert f"border-top:4px solid {emaillook.DEFAULT_ACCENT}" in plain and ">Northbeam</span>" in plain
 
     store = SettingsStore(conn)
     store.create()
@@ -178,7 +206,7 @@ def test_notices_are_in_the_business_look(conn: sqlite3.Connection) -> None:
             },
             version=3,
         )  # fmt: skip
-    page = emaillook.page(emaillook.look(conn), "Your mailbox is 80% full.\n\nEmpty <Deleted>.")
+    page = drawn("Your mailbox is 80% full.\n\nEmpty <Deleted>.")
     assert "border-top:4px solid #c2410c" in page
     assert 'src="https://hub.example.com/b/logo.png"' in page
     assert "Thanks.<br>Northbeam Studio<br>12 Hay St<br>Perth" in page

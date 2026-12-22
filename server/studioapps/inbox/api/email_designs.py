@@ -40,6 +40,7 @@ def _look(conn: Db, settings: AppSettings) -> dict[str, Any]:
         **chosen.model_dump(),
         "business_name": emaillook.look(conn).name,
         "logo": b.logo,
+        "logo_dark": b.logo_dark,
         "accent": b.accent,
         "footer": list(b.footer),
         "from_hub": settings.hub,
@@ -56,14 +57,18 @@ def get_look(conn: Db, settings: AppSettings, _: OwnerPrincipal) -> dict[str, An
     return _look(conn, settings)
 
 
-@router.put("/look", summary="The sender's name and the reply-to address")
+@router.put("/look", summary="The sender's name, the reply-to address, and always dark")
 def put_look(body: stored.EmailLook, conn: Db, settings: AppSettings, _: OwnerPrincipal) -> dict[str, Any]:
     reply = body.reply_to.strip()
     if reply and ("@" not in reply or " " in reply):
         raise ProblemError(422, "bad-reply-to", "That reply-to address doesn't look right", None)
     with transaction(conn):
         stored.put_group(
-            conn, "email_look", stored.EmailLook(sender_name=body.sender_name.strip(), reply_to=reply)
+            conn,
+            "email_look",
+            stored.EmailLook(
+                sender_name=body.sender_name.strip(), reply_to=reply, always_dark=body.always_dark
+            ),
         )
         stored.event(conn, "email.look", "Changed who emails are from")
     return _look(conn, settings)
@@ -103,7 +108,13 @@ def preview(key: str, body: Draft, conn: Db, settings: AppSettings, _: OwnerPrin
     dark = email_design.render(
         conn, settings, key, email_design.SAMPLE, subject=body.subject, body=body.body, dark=True
     )
-    return {"subject": light.subject, "text": light.text, "html": light.html, "html_dark": dark.html}
+    return {
+        "subject": light.subject,
+        "text": light.text,
+        "html": light.html,
+        "html_dark": dark.html,
+        "always_dark": email_design.look_settings(conn).always_dark,
+    }
 
 
 @router.post("/templates/{key}/test", summary="Put a test of an email in your own Inbox")

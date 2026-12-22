@@ -43,7 +43,7 @@ function sections(s: AllSettings, reload: () => void): Section[] {
   const mailboxes: Section = [at('mailboxes'), 'Mailboxes', () => <Mailboxes s={s} />];
   const dns: Section = [at('dns'), 'DNS', () => <Dns s={s} onSaved={reload} />];
   const email: Section = [at('email'), 'Email', () => <Sending s={s} onSaved={reload} />];
-  const designs: Section = [at('designs'), 'Email designs', () => <EmailDesigns base={OWNER} />];
+  const designs: Section = [at('designs'), 'Email designs', () => <EmailDesigns base={OWNER} onSaved={reload} />];
   const business: Section = [at('business'), 'Business', () => <BrandingTab s={s} onSaved={reload} />];
   const files: Section = [at('files'), 'Files', () => <FilesLimit />];
   const server: Section = [at('server'), 'Server', () => <Server s={s} />];
@@ -780,6 +780,7 @@ function BrandingTab({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
   const [terms, setTerms] = useState(b.terms_url);
   const [privacy, setPrivacy] = useState(b.privacy_url);
   const [saved, setSaved] = useState('');
+  const [website, setWebsite] = useState(false);
   const [busy, error, run] = useAction();
   const setLine = (k: keyof BrandAddress) => (v: string) => setAddress({ ...address, [k]: v });
   const shownName = trading || s.business.name || b.shown_name || 'Your business';
@@ -793,80 +794,88 @@ function BrandingTab({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
       </Card>
     );
   }
+  // As the emails go out: dark when they always do, each with that background's logo, or the other
+  // one on a band of its own colour (email_design.py's _header).
+  const dark = b.emails_dark;
+  const own = dark ? b.logo_dark : b.logo;
+  const other = dark ? b.logo : b.logo_dark;
+  const logoSaved = (said: string) => { setSaved(said); onSaved(); };
   return (
-    <div class="branding">
-      <div>
+    <div class="business">
+      <div class="owner-row owner-row--wide-first">
         <Card title="Logo">
-          <p class="muted">At the top of Inbox's emails (invitations, password resets and notices) and of the sign-in page. PNG, JPEG, GIF or WebP, under 1 MB; about 400 pixels wide looks sharp. Without one, the business's name is shown.</p>
+          <p class="muted small">At the top of Inbox's emails and sign-in page; without one, the business's name. PNG, JPEG, GIF or WebP, under 1 MB.</p>
           <div class="branding__logos">
-            <LogoSlot title="For light backgrounds" hint="Emails, and the sign-in page in light mode." url={b.logo} kind="light"
-                      busy={busy} run={run} onSaved={(said) => { setSaved(said); onSaved(); }} />
-            <LogoSlot title="For dark backgrounds" hint="The sign-in page in dark mode, usually with white words." url={b.logo_dark} kind="dark"
-                      busy={busy} run={run} onSaved={(said) => { setSaved(said); onSaved(); }} />
+            <LogoSlot title="For light backgrounds" hint="Emails and sign-in in light mode." url={b.logo} kind="light" busy={busy} run={run} onSaved={logoSaved} />
+            <LogoSlot title="For dark backgrounds" hint="Emails and sign-in in dark mode." url={b.logo_dark} kind="dark" busy={busy} run={run} onSaved={logoSaved} />
           </div>
         </Card>
-        <form class="card form" onSubmit={(e) => {
-          e.preventDefault();
-          setSaved('');
-          void run(async () => { await api('/settings/branding', 'PUT', { accent, email_footer: footer, trading_name: trading, address, terms_url: terms, privacy_url: privacy }); setSaved('Saved.'); onSaved(); });
-        }}>
-          <h2 class="card__title">Colour and footer</h2>
-          <div class="form-grid">
-            <div class="field">
-              <span>Accent colour</span>
-              <span class="row">
-                <input type="color" class="branding__colour" value={colour} onInput={(e) => setAccent(e.currentTarget.value)} aria-label="Pick the accent colour" />
-                <input class="input" value={accent} placeholder={b.default_accent} onInput={(e) => setAccent(e.currentTarget.value.trim())} aria-label="Accent colour as a hex code" />
-              </span>
-              <small class="muted">Along the top of the emails, and their buttons.</small>
+        <div class={`email-preview${dark ? ' email-preview--dark' : ''}`} role="group" aria-label="Preview of an email">
+          <div class="email-preview__card" style={{ borderTopColor: colour }}>
+            {own
+              ? <img class="email-preview__logo" src={own} alt="" />
+              : other
+                ? <span class="email-preview__band"><img class="email-preview__logo" src={other} alt="" /></span>
+                : <div class="email-preview__name">{shownName}</div>}
+            <p>You've been given an email address at {shownName}. Choose a password to start using it:</p>
+            <p><span class="email-preview__button" style={{ background: colour, color: light(colour) ? '#111827' : '#ffffff' }}>Choose my password</span></p>
+            <div class="email-preview__footer">{footerLines.join(' · ')}</div>
+          </div>
+        </div>
+      </div>
+      <form class="card form" onSubmit={(e) => {
+        e.preventDefault();
+        setSaved('');
+        void run(async () => { await api('/settings/branding', 'PUT', { accent, email_footer: footer, trading_name: trading, address, terms_url: terms, privacy_url: privacy }); setSaved('Saved.'); onSaved(); });
+      }}>
+        <div class="business__fields">
+          <div class="form">
+            <h2 class="card__title">Colour and footer</h2>
+            <div class="form-grid">
+              <div class="field">
+                <span>Accent colour</span>
+                <span class="row">
+                  <input type="color" class="branding__colour" value={colour} onInput={(e) => setAccent(e.currentTarget.value)} aria-label="Pick the accent colour" />
+                  <input class="input" value={accent} placeholder={b.default_accent} onInput={(e) => setAccent(e.currentTarget.value.trim())} aria-label="Accent colour as a hex code" />
+                </span>
+              </div>
+              <Field label="Name shown (optional)" value={trading} onValue={setTrading} placeholder={s.business.name} />
             </div>
-            <Field label="Name shown (optional)" value={trading} onValue={setTrading} hint={`Empty: ${s.business.name || 'the business name'} (${OWNER_LABEL} > Domains).`} />
+            <TextArea label="Footer" value={footer} onValue={setFooter} rows={2} hint="Above the business's name and address: a sign-off or phone number." />
           </div>
-          <TextArea label="Footer" value={footer} onValue={setFooter} rows={2} hint="A line or two above the business's name and address, such as a sign-off or phone number." />
-          <div class="form-grid">
-            <Field label="Address" value={address.line1} onValue={setLine('line1')} autoComplete="address-line1" />
-            <Field label="Address, second line" value={address.line2} onValue={setLine('line2')} autoComplete="address-line2" />
-            <Field label="Town or city" value={address.city} onValue={setLine('city')} autoComplete="address-level2" />
-            <Field label="State or region" value={address.region} onValue={setLine('region')} autoComplete="address-level1" />
-            <Field label="Postcode" value={address.postcode} onValue={setLine('postcode')} autoComplete="postal-code" />
-            <Field label="Country (2 letters)" value={address.country} onValue={(v) => setLine('country')(v.toUpperCase().slice(0, 2))} hint="Such as AU or NZ." />
+          <div class="form">
+            <h2 class="card__title">Address</h2>
+            <div class="form-grid">
+              <Field label="Address" value={address.line1} onValue={setLine('line1')} autoComplete="address-line1" />
+              <Field label="Second line" value={address.line2} onValue={setLine('line2')} autoComplete="address-line2" />
+              <Field label="Town or city" value={address.city} onValue={setLine('city')} autoComplete="address-level2" />
+              <Field label="State or region" value={address.region} onValue={setLine('region')} autoComplete="address-level1" />
+              <Field label="Postcode" value={address.postcode} onValue={setLine('postcode')} autoComplete="postal-code" />
+              <Field label="Country (AU, NZ…)" value={address.country} onValue={(v) => setLine('country')(v.toUpperCase().slice(0, 2))} />
+            </div>
           </div>
-          <h2 class="card__title">Terms and privacy</h2>
-          <p class="muted">Linked at the foot of the sign-in page.</p>
-          <div class="form-grid">
-            <Field label="Terms address" type="url" value={terms} onValue={setTerms}
-                   hint={b.site_url ? `Empty: ${b.site_url}/terms, on your website.` : 'Empty: no Terms link.'} />
-            <Field label="Privacy policy address" type="url" value={privacy} onValue={setPrivacy}
-                   hint={b.site_url ? `Empty: ${b.site_url}/privacy, on your website.` : 'Empty: no Privacy policy link.'} />
-          </div>
-          {error && <Notice tone="error">{error}</Notice>}
-          {saved && <Notice tone="success">{saved}</Notice>}
-          <div><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
-        </form>
-        {b.site_url && (
-          <Card title="Your website">
+        </div>
+        <div class="business__links">
+          <Field label="Terms address, linked on the sign-in page" type="url" value={terms} onValue={setTerms} placeholder={b.site_url ? `${b.site_url}/terms` : 'No link'} />
+          <Field label="Privacy policy address" type="url" value={privacy} onValue={setPrivacy} placeholder={b.site_url ? `${b.site_url}/privacy` : 'No link'} />
+        </div>
+        <div class="actions">
+          <Button variant="primary" type="submit" busy={busy}>Save</Button>
+          {b.site_url && <Button onClick={() => setWebsite(true)}>Your website…</Button>}
+          <span class={`small ${error ? 'danger' : 'muted'}`} role="status">{error || saved}</span>
+        </div>
+      </form>
+      {website && (
+        <Modal title="Your website" onClose={() => setWebsite(false)}>
+          <div class="ui-modal__body">
             <p>Inbox serves a simple page at <a href={b.site_url} target="_blank" rel="noopener">{b.site_url}</a>, with your logo
               and a link to sign in to webmail, until you put your own site there.</p>
             <p class="muted">Copy your site's files (index.html and the rest) into this folder on the server:</p>
             <CopyText text={b.website_folder} />
-            <p class="muted small">Its address and its certificate are already set up. A terms.html and privacy.html there are what the sign-in page's Terms and Privacy policy links show, unless you set other addresses above.</p>
-          </Card>
-        )}
-      </div>
-      <div class="branding__preview" aria-label="How Inbox's emails look">
-        <p class="muted small">How Inbox's emails look</p>
-        <div class="email-preview">
-          <div class="email-preview__card" style={{ borderTopColor: colour }}>
-            {b.logo
-              ? <img class="email-preview__logo" src={b.logo} alt="" />
-              : <div class="email-preview__name" style={{ color: light(colour) ? '#1f2933' : colour }}>{shownName}</div>}
-            <p>Hi Ruby,</p>
-            <p>You've been given an email address at {shownName}. Choose a password to start using it:</p>
-            <p><span class="email-preview__button" style={{ background: colour, color: light(colour) ? '#111827' : '#ffffff' }}>Choose my password</span></p>
+            <p class="muted small">Its address and its certificate are already set up. A terms.html and privacy.html there are what the sign-in page's Terms and Privacy policy links show, unless you set other addresses.</p>
           </div>
-          <div class="email-preview__footer">{footerLines.map((l) => <div key={l}>{l}</div>)}</div>
-        </div>
-      </div>
+        </Modal>
+      )}
     </div>
   );
 }

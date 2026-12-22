@@ -1,19 +1,35 @@
+/** Appearance: the palette button's box in the top bar, for Inbox on its own. Everything StudioHub's
+ * Appearance has: light or dark, the backgrounds, the accent colour, text size and which side
+ * buttons sit, with small previews of light and dark. Each choice shows, and saves, straight away. */
+
+import { Button, Modal, Notice, TEXT_SIZES, useTextSize, type TextSize } from '@studioapps/ui';
 import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { look, saveLook, useLook, type Look, type Mode } from '../look';
-import { Button, Notice, TEXT_SIZES, useTextSize, type TextSize } from '@studioapps/ui';
 import { describe } from '../ui';
 
-/** Your own look for Inbox (My settings > Appearance, on its own install): the same screen as
- * StudioHub's Appearance. Each choice shows, and saves, straight away. */
-export function Appearance() {
+/** The palette: a drawing in the colour of the text around it. */
+export function PaletteIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+         stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z" />
+      <circle cx="7.5" cy="11" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="7.3" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="14.5" cy="7.3" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="17.2" cy="11" r="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function Appearance({ onClose }: { onClose: () => void }) {
   const kit = look();
   const mine = useLook();
   const [size, setSize] = useTextSize();
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  if (!kit) return <Notice tone="error">Couldn't load this screen. Reload the page to try again.</Notice>;
+  if (!kit) return null;
 
   // Until something's chosen, keep showing the light or dark they have now.
   const picked = /(?:^|;\s*)studio_theme=(light|dark)/.exec(document.cookie)?.[1] as Mode | undefined;
@@ -40,9 +56,10 @@ export function Appearance() {
   };
 
   return (
-    <div class="look">
+    <Modal title="Appearance" intro="Each choice shows straight away, and is kept for your account." onClose={onClose}>
+      <div class="ui-modal__body look">
       {error && <Notice tone="error">{error}</Notice>}
-      <div class="card look__rows">
+      <div class="look__rows">
         <Row label="Light or dark">
           <Choice name="mode" value={now.mode} onValue={(mode) => choose({ mode })}
                   options={[['light', 'Light'], ['dark', 'Dark'], ['system', 'Match my device']]} />
@@ -95,11 +112,13 @@ export function Appearance() {
         <Preview look={now} mode="light" />
         <Preview look={now} mode="dark" />
       </div>
-      <div class="actions look__end">
-        <Button onClick={reset} disabled={!mine}>Use the standard look</Button>
-        <span class="muted small" role="status">{saved ? 'Saved' : ''}</span>
       </div>
-    </div>
+      <div class="ui-modal__foot">
+        <Button variant="primary" onClick={onClose}>Done</Button>
+        <Button onClick={reset} disabled={!mine}>Use the standard look</Button>
+        <span class="muted small look__saved" role="status">{saved ? 'Saved' : ''}</span>
+      </div>
+    </Modal>
   );
 }
 

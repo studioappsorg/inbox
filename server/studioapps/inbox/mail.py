@@ -430,9 +430,11 @@ def read(
     show_remote: bool = False,
     mark_seen: bool = True,
     picture_url: Callable[[str, str], str] | None = None,
+    own_picture: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """`picture_url(blob, name)`: the address of a picture inside the message, for one that has
-    to work without the sign-in cookie (the reader's sandboxed frame doesn't send it)."""
+    to work without the sign-in cookie (the reader's sandboxed frame doesn't send it).
+    `own_picture(url)`: where a linked picture that's this install's own logo is (branding.own_logo)."""
     got = b.jmap.one(
         "Email/get",
         {
@@ -496,7 +498,10 @@ def read(
             },
         }
     if html_parts:
-        body, held = sanitize.clean("".join(html_parts), show_remote=show_remote, inline=inline)
+        body, held = sanitize.clean(
+            "".join(html_parts), show_remote=show_remote, inline=inline, own=own_picture
+        )
+        body = sanitize.name_missing(body)
     else:
         body = sanitize.text_to_html("\n".join(text_parts))
     if mark_seen and not (e.get("keywords") or {}).get("$seen"):

@@ -9,7 +9,7 @@ from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import branding, dns, domains, mailboxes, outbound
+from .. import branding, dns, domains, email_design, mailboxes, outbound
 from ..db import transaction
 from ..deps import AppSettings, Db, OwnerPrincipal, UserPrincipal
 from ..errors import ProblemError
@@ -202,7 +202,7 @@ def sending_test(body: SendingTest, conn: Db, settings: AppSettings, _: OwnerPri
         raise ProblemError(422, "bad-address", "That address doesn't look right", None)
     if not outbound.can_send(settings, conn):
         raise ProblemError(409, "no-sending", "Sending isn't set up yet", "Save the SMTP server first.")
-    sent = outbound.send(
+    sent = email_design.send_words(
         settings, conn, to, "A test from Inbox",
         "This is a test of your sending settings. It arrived, so they work.",
     )  # fmt: skip

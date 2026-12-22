@@ -2,7 +2,7 @@
  * wording. Clicking an email opens it in a window to change, with a preview in light, dark and
  * plain text, a test put in your own Inbox, and a way back to the original. */
 
-import { Badge, Button, Card, Field, Modal, Notice, TextArea } from '@studioapps/ui';
+import { Badge, Button, Card, Checkbox, Field, Modal, Notice, TextArea } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError } from '../api';
 import { navigate } from '../router';
@@ -11,8 +11,10 @@ import { describe, useAction, useLoad } from '../ui';
 interface EmailLook {
   sender_name: string;
   reply_to: string;
+  always_dark: boolean;
   business_name: string;
   logo: string;
+  logo_dark: string;
   accent: string;
   footer: string[];
   from_hub: boolean;
@@ -30,19 +32,19 @@ interface EmailTemplate {
   customised: boolean;
 }
 
-interface Preview { subject: string; text: string; html: string; html_dark: string }
+interface Preview { subject: string; text: string; html: string; html_dark: string; always_dark: boolean }
 
-export function EmailDesigns({ base }: { base: string }) {
+export function EmailDesigns({ base, onSaved }: { base: string; onSaved: () => void }) {
   return (
     <div class="owner-row">
-      <EmailLookCard base={base} />
+      <EmailLookCard base={base} onSaved={onSaved} />
       <EmailList />
     </div>
   );
 }
 
 /** Who the emails are from, where replies go, and (from Business) the look they share. */
-function EmailLookCard({ base }: { base: string }) {
+function EmailLookCard({ base, onSaved }: { base: string; onSaved: () => void }) {
   const [look] = useLoad(() => api<EmailLook>('/email/look'), []);
   const [value, setValue] = useState<EmailLook | null>(null);
   const [saved, setSaved] = useState(false);
@@ -50,13 +52,17 @@ function EmailLookCard({ base }: { base: string }) {
   useEffect(() => { if (look.state === 'ready') setValue(look.data); }, [look.state]);
   if (look.state === 'error') return <Notice tone="error">{look.error}</Notice>;
   if (!value) return null;
+  // The logo on the background the emails have.
+  const logo = value.always_dark ? value.logo_dark || value.logo : value.logo || value.logo_dark;
+  const onDark = logo === value.logo_dark && logo !== value.logo;
   const set = (change: Partial<EmailLook>) => { setValue({ ...value, ...change }); setSaved(false); };
   return (
     <form class="card form" onSubmit={(e) => {
       e.preventDefault();
       void run(async () => {
-        setValue(await api<EmailLook>('/email/look', 'PUT', { sender_name: value.sender_name, reply_to: value.reply_to }));
+        setValue(await api<EmailLook>('/email/look', 'PUT', { sender_name: value.sender_name, reply_to: value.reply_to, always_dark: value.always_dark }));
         setSaved(true);
+        onSaved();
       });
     }}>
       <h2 class="card__title">The look of every email</h2>
@@ -66,9 +72,11 @@ function EmailLookCard({ base }: { base: string }) {
              placeholder={value.business_name || 'Inbox'} hint="Shown as who it's from, and as {site} in the emails. Empty: the business's name." />
       <Field label="Reply-to address" type="email" value={value.reply_to} onValue={(v) => set({ reply_to: v })} id="email-reply-to"
              hint="Where replies go. Empty: replies go nowhere." />
-      <div class="email-look__brand">
-        {value.logo
-          ? <img src={value.logo} alt="" class="email-look__logo" />
+      <Checkbox label="Always send emails in dark mode" checked={value.always_dark} onChecked={(always_dark) => set({ always_dark })}
+                hint="Off: each email comes in light and dark, and follows the reader's mail app." />
+      <div class={`email-look__brand${logo ? ` email-look__brand--${onDark ? 'dark' : 'light'}` : ''}`}>
+        {logo
+          ? <img src={logo} alt="" class="email-look__logo" />
           : <span class="email-look__name">{value.sender_name || value.business_name || 'Inbox'}</span>}
         <span class="email-look__swatch" style={{ background: value.accent }} aria-label={`Accent colour ${value.accent}`} />
       </div>
@@ -131,10 +139,14 @@ function TemplateEditor({ template, onSaved }: { template: EmailTemplate; onSave
   const [subject, setSubject] = useState(template.subject);
   const [body, setBody] = useState(template.body);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [view, setView] = useState<View>(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  const [picked, setView] = useState<View>(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, error, run] = useAction();
+
+  // Emails that always go out dark have no light version to look at.
+  const views: View[] = preview?.always_dark ? ['dark', 'plain'] : ['light', 'dark', 'plain'];
+  const view = views.includes(picked) ? picked : 'dark';
 
   // The preview follows the typing, a moment after the last key.
   useEffect(() => {
@@ -185,7 +197,7 @@ function TemplateEditor({ template, onSaved }: { template: EmailTemplate; onSave
         </div>
         <div class="email-editor__preview">
           <div class="segmented" role="group" aria-label="Preview">
-            {(['light', 'dark', 'plain'] as View[]).map((v) => (
+            {views.map((v) => (
               <button key={v} type="button" class={view === v ? 'is-active' : ''} aria-pressed={view === v} onClick={() => setView(v)}>
                 {v === 'light' ? 'Light' : v === 'dark' ? 'Dark' : 'Plain text'}
               </button>

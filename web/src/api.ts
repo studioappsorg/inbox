@@ -266,6 +266,8 @@ export interface BrandAddress { line1: string; line2: string; city: string; regi
 export interface Branding {
   from_hub: boolean; logo: string; logo_dark: string; accent: string; default_accent: string; email_footer: string;
   trading_name: string; address: BrandAddress; shown_name: string;
+  /** Emails always go out dark (Email designs). */
+  emails_dark: boolean;
   terms_url: string; privacy_url: string; site_url: string; website_folder: string;
 }
 

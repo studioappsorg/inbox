@@ -232,7 +232,7 @@ def test_pictures_in_a_message_show_in_the_readers_frame(client: TestClient, own
     box = my_box(owner)
     item = wait_for_message(owner, box, "Your mailbox is 85% full")
     read = owner.get(f"/mail/{box}/messages/{item['id']}").json()
-    links = re.findall(r'src="([^"]+/api/v1/mail/pictures/[^"]+)"', read["html"])
+    links = re.findall(r'src="([^"]+/p/pictures/[^"]+)"', read["html"])
     assert links, read["html"][:500]
     path = links[0].split("://", 1)[1].split("/", 1)[1].replace("&amp;", "&")
     client.cookies.clear()
@@ -241,3 +241,63 @@ def test_pictures_in_a_message_show_in_the_readers_frame(client: TestClient, own
     assert not [a for a in read["attachments"] if not a["inline"]]  # the logo isn't an attachment
     tampered = re.sub(r"/([0-9a-f]{32})\?", "/" + "0" * 32 + "?", path)
     assert client.get("/" + tampered).status_code == 404
+
+
+def test_always_dark(client: TestClient, owner: Browser, relay: Sink) -> None:
+    """Owner > Email designs > Always send in dark: only the dark version goes, with its logo."""
+    from .test_signin import PNG
+
+    for query in ("", "?kind=dark"):
+        assert (
+            client.post(
+                f"/api/v1/settings/branding/logo{query}",
+                files={"file": ("logo.png", PNG, "image/png")},
+                headers={"X-CSRF-Token": owner.csrf},
+            ).status_code
+            == 200
+        )
+    assert owner.get("/email/look").json()["always_dark"] is False
+    saved = owner.put("/email/look", {"sender_name": "", "reply_to": "", "always_dark": True})
+    assert saved.status_code == 200 and saved.json()["always_dark"] is True
+    assert owner.get("/settings").json()["branding"]["emails_dark"] is True
+    draft = email_design.TEMPLATES["invite"]
+    shown = owner.post("/email/templates/invite/preview", {"subject": draft.subject, "body": draft.body})
+    assert shown.json()["always_dark"] is True
+
+    owner.post("/users", {"name": "Dee Park", "address": "dee", "invite": "dee@outside-inbox-tests.net"})
+    owner.post("/settings/sending/test", {"to": "darktest@outside-inbox-tests.net"})
+    for to in ("dee@outside-inbox-tests.net", "darktest@outside-inbox-tests.net"):
+        for _ in range(100):
+            sent = next((m for m in reversed(relay.messages) if to in m["to"]), None)
+            if sent:
+                break
+            time.sleep(0.2)
+        assert sent, f"Nothing went to {to}"
+        parsed = email.message_from_string(sent["data"], policy=policy.default)
+        page = parsed.get_body(preferencelist=("html",))
+        assert page is not None
+        html = str(page.get_content())
+        assert 'content="dark"' in html and "prefers-color-scheme" not in html
+        assert email_design.PALETTES["dark"]["card"] in html and "#ffffff" not in html.split("<body")[1][:900]
+        pictures = [p for p in parsed.walk() if p.get_content_type() == "image/png"]
+        assert len(pictures) == 1 and pictures[0]["Content-ID"].startswith("<logo.logo-dark")
+
+
+def test_logos_older_emails_link_to(client: TestClient, owner: Browser) -> None:
+    """Inbox's emails before 0.40 linked to the logo: shown without asking, and when the logo has
+    been changed since, the one now."""
+    from .conftest import deliver, my_box, wait_for_message
+    from .test_signin import PNG
+
+    client.post(
+        "/api/v1/settings/branding/logo",
+        files={"file": ("logo.png", PNG, "image/png")},
+        headers={"X-CSRF-Token": owner.csrf},
+    )
+    now = owner.get("/email/look").json()["logo"]
+    me = owner.get("/mail").json()["data"][0]["address"]
+    old = "https://inbox.example.test/p/logo/logo-000000000000.png"
+    deliver(me, "Old notice", html=f'<p><img src="{old}" alt="Acme"></p>')
+    box = my_box(owner)
+    read = owner.get(f"/mail/{box}/messages/{wait_for_message(owner, box, 'Old notice')['id']}").json()
+    assert f'src="{now}"' in read["html"] and read["remote_held"] is False

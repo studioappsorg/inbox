@@ -77,7 +77,7 @@ def _index(settings: Settings) -> tuple[str, str]:
         if settings.hub:
             tag += '<script>window.__HUB__=true</script><script src="/_hub/bar.js" defer></script>'
         else:
-            # Each person's look (My settings > Appearance), before anything is drawn: behind
+            # Each person's look (Appearance, the top bar's palette button), before anything is drawn: behind
             # StudioHub the bar brings the hub's own copy of the same script.
             tag += '<script src="look.js"></script>'
         page = path.read_text(encoding="utf-8").replace("<head>", "<head>" + tag, 1)

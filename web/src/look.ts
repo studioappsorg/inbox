@@ -1,4 +1,4 @@
-/** The person's own look on Inbox's own install (My settings > Appearance). The work is in look.js
+/** The person's own look on Inbox's own install (the top bar's palette button). The work is in look.js
  * (a copy of StudioHub's /_hub/look.js), which index.html loads before anything is drawn. */
 
 import { useEffect, useState } from 'preact/hooks';
@@ -43,6 +43,34 @@ export function useLook(): Look | null {
     return () => window.removeEventListener('studiolook', changed);
   }, []);
   return look()?.current() ?? null;
+}
+
+/** The theme's colours as they are now, for what's drawn outside the page's own styles (the message
+ * reader's frame). Follows light/dark and the person's look, wherever they're changed. */
+export function useThemeColours(): ThemeColours {
+  const [colours, setColours] = useState(themeColours);
+  useEffect(() => {
+    const read = () => setColours((was) => {
+      const now = themeColours();
+      return JSON.stringify(now) === JSON.stringify(was) ? was : now;
+    });
+    const watch = new MutationObserver(read);
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    window.addEventListener('studiolook', read);
+    read();
+    return () => { watch.disconnect(); window.removeEventListener('studiolook', read); };
+  }, []);
+  return colours;
+}
+
+const COLOURS = ['bg', 'surface', 'border', 'text', 'muted', 'link'] as const;
+export type ThemeColours = Record<(typeof COLOURS)[number], string> & { dark: boolean };
+
+function themeColours(): ThemeColours {
+  const root = document.documentElement;
+  const styles = getComputedStyle(root);
+  const found = Object.fromEntries(COLOURS.map((c) => [c, styles.getPropertyValue(`--ui-${c}`).trim()]));
+  return { ...found, dark: root.dataset.theme === 'dark' } as ThemeColours;
 }
 
 export const saveLook = (next: Look | null): Promise<unknown> =>

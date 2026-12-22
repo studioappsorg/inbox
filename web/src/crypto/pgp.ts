@@ -93,7 +93,8 @@ export async function open(armored: string, showRemote = false): Promise<Opened>
   for (const a of parsed.attachments) {
     const content = typeof a.content === 'string' ? new TextEncoder().encode(a.content) : new Uint8Array(a.content);
     const url = URL.createObjectURL(new Blob([content], { type: a.mimeType || 'application/octet-stream' }));
-    if (a.contentId) urls.set(a.contentId.replace(/^<|>$/g, ''), url);
+    // The reader's frame has no origin of its own, so it can't open this page's blob: addresses.
+    if (a.contentId && /^image\/(png|jpeg|gif|webp)$/i.test(a.mimeType)) urls.set(a.contentId.replace(/^<|>$/g, ''), dataUrl(a.mimeType, content));
     if (a.disposition !== 'inline' || !a.contentId) {
       attachments.push({ name: a.filename || 'attachment', type: a.mimeType, size: content.byteLength, url });
     }
@@ -106,16 +107,30 @@ export async function open(armored: string, showRemote = false): Promise<Opened>
   return { html: shown, text: parsed.text ?? '', attachments, remoteHeld };
 }
 
+function dataUrl(type: string, content: Uint8Array): string {
+  let text = '';
+  for (let i = 0; i < content.length; i += 0x8000) text += String.fromCharCode(...content.subarray(i, i + 0x8000));
+  return `data:${type.toLowerCase()};base64,${btoa(text)}`;
+}
+
+/** A picture there's nothing to show for becomes its description, as in sanitize.py's name_missing. */
+function nameInstead(img: HTMLImageElement): void {
+  const alt = (img.getAttribute('alt') ?? '').trim();
+  const words = img.ownerDocument.createElement('span');
+  words.className = 'ib-no-picture';
+  words.textContent = alt;
+  if (alt) img.replaceWith(words); else img.remove();
+}
+
 function rewriteImages(html: string, cids: Map<string, string>, showRemote: boolean, held: () => void): string {
   const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
   doc.querySelectorAll('img').forEach((img) => {
     const src = img.getAttribute('src') ?? '';
     if (src.startsWith('cid:')) {
       const url = cids.get(src.slice(4));
-      if (url) img.setAttribute('src', url); else img.removeAttribute('src');
+      if (url) img.setAttribute('src', url); else nameInstead(img);
     } else if (/^https?:/i.test(src) && !showRemote) {
-      img.removeAttribute('src');
-      img.setAttribute('alt', img.getAttribute('alt') || '');
+      nameInstead(img);
       held();
     }
   });

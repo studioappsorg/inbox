@@ -119,8 +119,8 @@ def _threading(b: Box, message_id: str | None) -> dict[str, Any]:
 _IMG_SRC = re.compile(r"""(<img\b[^>]*?\bsrc\s*=\s*)(["'])(.*?)\2""", re.I | re.S)
 _DATA = re.compile(r"^data:(image/(?:png|jpeg|gif|webp));base64,(.*)$", re.I | re.S)
 _OURS = re.compile(
-    r"/api/v1/mail/(?:[^/]+/messages/([^/?#]+)/blobs/([^/?#]+)"
-    r"|pictures/[^/?#]+/[^/?#]+/([^/?#]+)/([^/?#]+)/)"  # a picture's signed link (api/mail.py)
+    r"/(?:api/v1/mail/[^/]+/messages/([^/?#]+)/blobs/([^/?#]+)"
+    r"|p/pictures/[^/?#]+/[^/?#]+/([^/?#]+)/([^/?#]+)/)"  # a picture's signed link (api/mail.py)
 )
 
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.43.0 (23 Dec 2026)
+
+- **An open email takes the theme's colours.** The reader was always navy in dark mode; it now
+  follows the background you've chosen (Charcoal, Black, Linen…), and so do Inbox's own emails.
+- **No more broken-link logos.** Pictures held back, or missing from a message, show their
+  description instead of a broken icon. The business's own logo in older emails always shows (the
+  current one, if it's been changed). Pictures inside encrypted mail show, and pictures inside a
+  message work behind StudioHub and carry on working after Inbox is updated.
+- **Always send emails in dark mode.** A new choice in Owner > Email designs. Off, each email still
+  comes in light and dark and follows the reader's mail app. Links in dark emails are now light
+  enough to read, and the test of the sending settings has the same look as the other emails.
+- **Appearance in one place.** The palette button's box now has everything: light or dark, the
+  backgrounds, accent colour, text size and buttons. The tab in My settings is gone.
+- **Owner and My settings line up.** Panels side by side start and end level, and every tab is as
+  wide as the line under the tabs.
+- **Business fits without scrolling.** The two logos line up, and Your website opens in a box.
+
 ## 0.42.2 (22 Dec 2026)
 
 - **A new install's mail server always starts.** About one new install in 64 made an administrator

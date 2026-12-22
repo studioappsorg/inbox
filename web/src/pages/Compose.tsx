@@ -72,11 +72,11 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
   const box = boxes.find((b) => b.id === start.box);
   if (start.draft) {
     try {
-      const d = await api<MessageDetail>(`/mail/${start.box}/messages/${start.draft}?keep_unread=1`);
+      const d = await api<MessageDetail>(`/mail/${start.box}/messages/${start.draft}?keep_unread=1&remote=1`);
       const base = { ...blank, to: addressesText(d.to), cc: addressesText(d.cc), bcc: addressesText(d.bcc), subject: d.subject, fromAddress: oneOf(box, d.from) };
       if (!d.encrypted) return { ...base, html: d.html };
       // Only I can read my mail: the draft is opened here, and its attachments put back.
-      const opened = await openSealed(d.encrypted.url);
+      const opened = await openSealed(d.encrypted.url, true);
       if (!opened) return { ...base, error: 'Unlock your mail with your passphrase to open this draft.' };
       const attachments: Uploaded[] = [];
       for (const a of opened.attachments) {

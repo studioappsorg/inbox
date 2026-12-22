@@ -145,6 +145,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     v1.include_router(mailboxes.exports_router)
     app.include_router(v1)
     app.include_router(vault_api.public_router)  # before /p/{token}: the one-off My Vault export
+    app.include_router(mail.pictures_router)
     app.include_router(public.router)
     app.include_router(links_page.router)
     app.include_router(dav.router)
