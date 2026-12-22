@@ -43,8 +43,8 @@ def test_invitations_answers_and_free_busy(owner: Browser, relay, domain: str) -
     body = {
         "calendar_id": mine,
         "title": "Planning",
-        "start": "2026-12-22T10:00",
-        "end": "2026-12-22T11:00",
+        "start": "2036-12-22T10:00",
+        "end": "2036-12-22T11:00",
         "time_zone": TZ,
         "attendees": [
             {"email": f"sam@{domain}", "name": "Sam Smith"},
@@ -65,7 +65,7 @@ def test_invitations_answers_and_free_busy(owner: Browser, relay, domain: str) -
     assert "text/calendar" in invite["data"]
     # Sam, inside, finds it in their calendar straight away, waiting for an answer.
     sam = sign_in(owner.client, f"sam@{domain}", PW)
-    found = _wait(lambda: [e for e in _events(sam, "2026-12-22", "2026-12-22") if e["title"] == "Planning"])[
+    found = _wait(lambda: [e for e in _events(sam, "2036-12-22", "2036-12-22") if e["title"] == "Planning"])[
         0
     ]
     assert (
@@ -79,8 +79,8 @@ def test_invitations_answers_and_free_busy(owner: Browser, relay, domain: str) -
         "/calendar/freebusy",
         {
             "emails": [f"sam@{domain}", "pat@outside-inbox-tests.net"],
-            "start": "2026-12-22",
-            "end": "2026-12-22",
+            "start": "2036-12-22",
+            "end": "2036-12-22",
             "tz": TZ,
         },
     )
@@ -89,7 +89,7 @@ def test_invitations_answers_and_free_busy(owner: Browser, relay, domain: str) -
     assert busy["pat@outside-inbox-tests.net"] is None
     assert (
         busy[f"sam@{domain}"]
-        == [{"start": "2026-12-22T10:00", "end": "2026-12-22T11:00", "tentative": False}]
+        == [{"start": "2036-12-22T10:00", "end": "2036-12-22T11:00", "tentative": False}]
         or busy[f"sam@{domain}"] == []
     )
     # Sam accepts; the organiser sees it.
@@ -114,7 +114,7 @@ def test_invitations_answers_and_free_busy(owner: Browser, relay, domain: str) -
     sam = sign_in(owner.client, f"sam@{domain}", PW)
     r = sam.post(
         f"/calendar/events/{found['id']}/move",
-        {"start": "2026-12-22T12:00", "end": "2026-12-22T13:00", "tz": TZ},
+        {"start": "2036-12-22T12:00", "end": "2036-12-22T13:00", "tz": TZ},
     )
     assert r.status_code == 403
     # The invitation card in Sam's mail.
@@ -141,8 +141,8 @@ def test_invitation_from_outside_goes_in_the_calendar(owner: Browser, relay, dom
 
     ics = (
         "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\n"
-        "UID:outside-1@outside-inbox-tests.net\r\nDTSTAMP:20261218T000000Z\r\n"
-        "DTSTART:20261223T010000Z\r\nDTEND:20261223T020000Z\r\nSUMMARY:Supplier visit\r\n"
+        "UID:outside-1@outside-inbox-tests.net\r\nDTSTAMP:20361218T000000Z\r\n"
+        "DTSTART:20361223T010000Z\r\nDTEND:20361223T020000Z\r\nSUMMARY:Supplier visit\r\n"
         "ORGANIZER;CN=Pat:mailto:pat@outside-inbox-tests.net\r\n"
         f"ATTENDEE;CN=Olive;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:olive@{domain}\r\n"
         "END:VEVENT\r\nEND:VCALENDAR\r\n"
@@ -158,10 +158,10 @@ def test_invitation_from_outside_goes_in_the_calendar(owner: Browser, relay, dom
     box = owner.get("/mail").json()["data"][0]["id"]
     msg = wait_for_message(owner, box, "Supplier visit")
     card = owner.get(f"/calendar/invitations/{box}/{msg['id']}?tz={TZ}").json()["invitation"]
-    assert card and card["method"] == "request" and card["event"]["start"] == "2026-12-23T09:00"
+    assert card and card["method"] == "request" and card["event"]["start"] == "2036-12-23T09:00"
     r = owner.post(f"/calendar/invitations/{box}/{msg['id']}", {"status": "tentative"})
     assert r.status_code == 200, r.text
-    found = [e for e in _events(owner, "2026-12-23", "2026-12-23") if e["title"] == "Supplier visit"]
+    found = [e for e in _events(owner, "2036-12-23", "2036-12-23") if e["title"] == "Supplier visit"]
     assert found and found[0]["my_status"] == "tentative"
     # The reply goes back to Pat.
     time.sleep(3)
@@ -187,15 +187,15 @@ def test_team_and_shared_calendars(owner: Browser, domain: str) -> None:
         {
             "calendar_id": team["id"],
             "title": "Morning flow",
-            "start": "2026-12-21T07:00",
-            "end": "2026-12-21T08:00",
+            "start": "2036-12-21T07:00",
+            "end": "2036-12-21T08:00",
             "time_zone": TZ,
         },
     )
     assert r.status_code == 201, r.text
     assert any(
         e["title"] == "Morning flow" and e["calendar_id"] == team["id"]
-        for e in _events(samb, "2026-12-21", "2026-12-21")
+        for e in _events(samb, "2036-12-21", "2036-12-21")
     )
     # Sam shares their own calendar with Olive, to see.
     own = next(c for c in cals if c["default"])
@@ -206,14 +206,14 @@ def test_team_and_shared_calendars(owner: Browser, domain: str) -> None:
         {
             "calendar_id": own["id"],
             "title": "Sam's dentist",
-            "start": "2026-12-21T15:00",
-            "end": "2026-12-21T16:00",
+            "start": "2036-12-21T15:00",
+            "end": "2036-12-21T16:00",
             "time_zone": TZ,
         },
     )
     olive = sign_in(owner.client, "olive@owners.example", OLIVE_PW)
     shared = _wait(lambda: [c for c in _cals(olive) if c["owner"] == "Sam Smith"])
     assert not shared[0]["can_write"] and shared[0]["read_only_reason"]
-    assert any(e["title"] == "Sam's dentist" for e in _events(olive, "2026-12-21", "2026-12-21"))
+    assert any(e["title"] == "Sam's dentist" for e in _events(olive, "2036-12-21", "2036-12-21"))
     people = olive.get("/calendar/people").json()["data"]
     assert {p["email"] for p in people} >= {f"sam@{domain}", f"classes@{domain}"}
