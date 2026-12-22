@@ -8,8 +8,9 @@ import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, onSessionEnded, setCsrfToken, type AuthStatus, type Session } from './api';
 import { Shell } from './pages/Shell';
 import { LinkPage, SignIn, linkPage } from './pages/SignIn';
-import { HUB, navigate } from './router';
+import { HUB, navigate, ownerPath } from './router';
 import { SessionContext } from './session';
+import { startLook } from './look';
 import { describe, useAction } from './ui';
 
 type State =
@@ -23,6 +24,7 @@ export function App() {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const signedIn = useCallback((session: Session) => {
     setCsrfToken(session.csrf_token);
+    if (!HUB) startLook();
     setState({ kind: 'app', session });
   }, []);
   const signedOut = useCallback(() => {
@@ -52,7 +54,7 @@ export function App() {
     case 'error':
       return <main class="auth"><Notice tone="error">{state.message}</Notice></main>;
     case 'setup':
-      return <FirstRun onDone={(s) => { navigate('/settings/domain', { replace: true }); signedIn(s); }} />;
+      return <FirstRun onDone={(s) => { navigate(ownerPath('domain'), { replace: true }); signedIn(s); }} />;
     case 'login':
       return <SignIn onDone={signedIn} />;
     case 'app': {

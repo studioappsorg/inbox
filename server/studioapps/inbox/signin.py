@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from studioapps.auth import passkeys, recovery, totp
 
-from . import accounts, domains, emaillook, outbound, secretbox
+from . import accounts, domains, email_design, emaillook, secretbox
 from .config import Settings
 from .db import now, transaction
 from .ids import new_id
@@ -55,6 +55,11 @@ def _user(conn: sqlite3.Connection, user_id: str) -> sqlite3.Row:
     if row is None:
         raise SignInProblem("There's no such person")
     return row
+
+
+def _when(lifetime: timedelta) -> str:
+    """When a link made now stops working, in words (UTC): "29 Dec 2026, 10:30 UTC"."""
+    return (datetime.now(UTC) + lifetime).strftime("%-d %b %Y, %H:%M UTC")
 
 
 def business(conn: sqlite3.Connection) -> str:
@@ -132,15 +137,11 @@ def send_invitation(settings: Settings, conn: sqlite3.Connection, user_id: str, 
     with transaction(conn):
         token = make_link(conn, user_id, "invite")
     url = link_url(settings, "invite", token)
-    who = business(conn)
-    text = (
-        f"Hi {user['name'] or 'there'},\n\n"
-        f"You've been given an email address at {who}: {address}.\n\n"
-        "Choose a password to start using it:\n\n"
-        f"{url}\n\n"
-        f"Then sign in with {address} and that password. The link works once, for 7 days."
-    )
-    outbound.send(settings, conn, to, f"Your new email address at {who}", text, button="Choose my password")
+    email_design.send(
+        settings, conn, "invite", to,
+        {"name": user["name"] or "there", "address": address, "link": url,
+         "expires": _when(LINK_LIFETIME["invite"])},
+    )  # fmt: skip
     return url
 
 
@@ -158,13 +159,11 @@ def request_reset(settings: Settings, conn: sqlite3.Connection, email: str) -> N
         return
     with transaction(conn):
         token = make_link(conn, user["id"], "reset")
-    text = (
-        f"Someone asked to reset the password for {user['email']} at {business(conn)}.\n\n"
-        "If it was you, choose a new one here:\n\n"
-        f"{link_url(settings, 'reset', token)}\n\n"
-        "The link works once, for an hour. If it wasn't you, ignore this email: your password stays as it is."
-    )
-    outbound.send(settings, conn, to, "Reset your Inbox password", text, button="Choose a new password")
+    email_design.send(
+        settings, conn, "password_reset", to,
+        {"name": user["name"] or "there", "email": user["email"], "link": link_url(settings, "reset", token),
+         "expires": _when(LINK_LIFETIME["reset"])},
+    )  # fmt: skip
 
 
 # ------------------------------------------------------------------------------ two-step: who has what

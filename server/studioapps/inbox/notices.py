@@ -11,9 +11,9 @@ from __future__ import annotations
 import logging
 import sqlite3
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.utils import formataddr, formatdate, make_msgid
 
-from . import emaillook, mailboxes
+from . import email_design, mailboxes
 from .repositories import settings as stored
 from .server import MailServer, NotReady
 from .stalwart.client import JmapError, MailServerDown
@@ -21,18 +21,31 @@ from .stalwart.client import JmapError, MailServerDown
 log = logging.getLogger("inbox")
 
 
-def deliver(server: MailServer, conn: sqlite3.Connection, row: sqlite3.Row, subject: str, text: str) -> bool:
-    """Place a notice in the mailbox's Inbox folder. False (logged) when it couldn't be."""
+def deliver(
+    server: MailServer, conn: sqlite3.Connection, row: sqlite3.Row, key: str, values: dict[str, str]
+) -> bool:
+    """Place a notice, from the owner's template `key` (email_design.py), in the mailbox's Inbox
+    folder. False (logged) when it couldn't be."""
+    person = conn.execute("SELECT name FROM users WHERE id = ?", (row["user_id"],)).fetchone()
+    filled = {"name": (person["name"] if person else "") or "there", **values}
+    return place(server, conn, row, email_design.render(conn, server.settings, key, filled))
+
+
+def place(
+    server: MailServer, conn: sqlite3.Connection, row: sqlite3.Row, rendered: email_design.Rendered
+) -> bool:
+    """Place a finished email in the mailbox's Inbox folder (a notice, or a test of one)."""
     mail = stored.get_group(conn, "mail", stored.MailDomain)
+    sender = email_design.brand(conn, server.settings).name
     message = EmailMessage()
-    message["From"] = f"Inbox <postmaster@{mail.domain or 'localhost'}>"
+    message["From"] = formataddr((sender, f"postmaster@{mail.domain or 'localhost'}"))
     message["To"] = mailboxes.address_of(conn, row)
-    message["Subject"] = subject
+    message["Subject"] = rendered.subject
     message["Date"] = formatdate(localtime=False)
     message["Message-ID"] = make_msgid(domain=mail.domain or "localhost")
     message["Auto-Submitted"] = "auto-generated"
-    message.set_content(text)
-    message.add_alternative(emaillook.page(emaillook.look(conn), text), subtype="html")
+    message.set_content(rendered.text)
+    message.add_alternative(rendered.html, subtype="html")
     try:
         jmap = mailboxes.login(server, conn, row)
         account = jmap.account_id
@@ -59,5 +72,5 @@ def owners(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def to_owners(server: MailServer, conn: sqlite3.Connection, subject: str, text: str) -> int:
-    return sum(deliver(server, conn, row, subject, text) for row in owners(conn))
+def to_owners(server: MailServer, conn: sqlite3.Connection, key: str, values: dict[str, str]) -> int:
+    return sum(deliver(server, conn, row, key, values) for row in owners(conn))

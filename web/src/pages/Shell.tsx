@@ -6,7 +6,7 @@ import { UnlockHost } from '../crypto/unlock';
 import { PanelButtons, ToolRail, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { HUB, Link, match, navigate, usePath } from '../router';
+import { HUB, Link, OWNER, match, navigate, ownerPath, usePath } from '../router';
 import { useSession } from '../session';
 import { api, sizeText } from '../api';
 import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, VaultIcon } from '../icons';
@@ -18,6 +18,7 @@ import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
 import { VaultScreen } from './Vault';
+import { Colours, PaletteIcon } from './Colours';
 
 /** The screen before Contacts was asked for, to stay on while its window opens. */
 let before = '/mail';
@@ -26,7 +27,7 @@ export function Shell() {
   const raw = usePath();
   const { session } = useSession();
   useEffect(() => {
-    if (raw === '/') navigate(session.mailbox ? '/mail' : session.user.role === 'owner' ? '/settings/domain' : '/mail', { replace: true });
+    if (raw === '/') navigate(session.mailbox ? '/mail' : session.user.role === 'owner' ? ownerPath('domain') : '/mail', { replace: true });
     // Contacts is a window over the screen you were on, not a screen of its own.
     else if (raw === '/contacts' || raw.startsWith('/contacts/')) {
       openContacts(decodeURIComponent(raw.split('/')[2] ?? ''));
@@ -45,8 +46,12 @@ export function Shell() {
   if (path === '/files' || path.startsWith('/files/')) return <FilesScreen path={path} />;
   if (path === '/notes' || path.startsWith('/notes/')) return <NotesScreen path={path} />;
   if (path === '/vault' || path.startsWith('/vault/')) return <VaultScreen path={path} />;
-  if (path.startsWith('/settings')) {
+  if (path === OWNER || path.startsWith(OWNER + '/')) {
     return <SettingsScreen path={path} address={path + query} />;
+  }
+  if (path.startsWith('/settings') || path.startsWith('/owner')) {
+    navigate(ownerPath(path) + query, { replace: true });  // an older address, or the other mode's
+    return null;
   }
   if (path.startsWith('/me')) {
     return <Screen path={path}><MySettings address={path + query} /></Screen>;
@@ -70,14 +75,24 @@ function InboxBrand() {
 export function AppBar() {
   const path = usePath();
   const { session, signOut } = useSession();
-  const [theme, setTheme] = useTheme();
+  const [, setTheme] = useTheme();
+  const [colours, setColours] = useState(false);
+  // What's showing now: Appearance (look.js) can change it too, so follow the page itself.
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const changed = () => redraw((n) => n + 1);
+    window.addEventListener('studiolook', changed);
+    return () => window.removeEventListener('studiolook', changed);
+  }, []);
+  const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
   const owner = session.user.role === 'owner';
-  // Settings is the business's: only Owners see it.
+  // The business's own area: only Owners see it.
   const items: ToolbarItem[] = [
     { href: '/me/signature', label: 'My settings', also: ['/me'] },
-    ...(owner ? [settingsItem('/settings/domain', true, null, 'Settings')] : []),
+    ...(owner ? [HUB ? settingsItem(ownerPath('domain'), true, null, 'Settings') : { href: ownerPath('people'), label: 'Owner', also: [OWNER] }] : []),
   ];
   return (
+    <>
     <Toolbar
       brand={<InboxBrand />}
       items={items}
@@ -92,10 +107,18 @@ export function AppBar() {
                   aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
             <Ic name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
+          {!HUB && (
+            <button type="button" class="app-bar__link app-bar__button" onClick={() => setColours(true)}
+                    aria-label="Colours" title="Colours: background and accent">
+              <PaletteIcon />
+            </button>
+          )}
           {!HUB && <button type="button" class="app-bar__link app-bar__button" onClick={() => void signOut()}>Sign out</button>}
         </>
       }
     />
+    {colours && <Colours onClose={() => setColours(false)} />}
+    </>
   );
 }
 
@@ -225,11 +248,11 @@ function NextSteps() {
   return (
     <ul class="next-list">
       {!session.mailbox && owner && (
-        <li class="next next--now"><Link href="/settings/domain" class="next__link"><strong>Choose your email domain</strong><span>Then your mailbox is made</span></Link></li>
+        <li class="next next--now"><Link href={ownerPath('domain')} class="next__link"><strong>Choose your email domain</strong><span>Then your mailbox is made</span></Link></li>
       )}
       {session.mailbox && <li class="next"><Link href="/mail" class="next__link"><strong>Read your mail</strong><span>{session.mailbox.address}</span></Link></li>}
       {session.mailbox && <li class="next"><Link href="/me/phones" class="next__link"><strong>Add your phone</strong><span>Mail on your phone too</span></Link></li>}
-      {owner && <li class="next"><Link href="/settings/mailboxes" class="next__link"><strong>Mailboxes</strong><span>Everyone's, and shared ones</span></Link></li>}
+      {owner && <li class="next"><Link href={ownerPath('mailboxes')} class="next__link"><strong>Mailboxes</strong><span>Everyone's, and shared ones</span></Link></li>}
     </ul>
   );
 }

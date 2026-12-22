@@ -79,6 +79,14 @@ class Legal(BaseModel):
     privacy_url: str = Field(default="", max_length=500, pattern=r"^(https?://\S+)?$")
 
 
+class EmailLook(BaseModel):
+    """Who Inbox's emails are from (the business's name, or this), and where replies go
+    (Owner > Email designs)."""
+
+    sender_name: str = Field(default="", max_length=100)
+    reply_to: str = Field(default="", max_length=320)
+
+
 GROUPS: dict[str, type[BaseModel]] = {
     "business": Business,
     "mail": MailDomain,
@@ -86,6 +94,7 @@ GROUPS: dict[str, type[BaseModel]] = {
     "mailboxes": Mailboxes,
     "dns": DnsProvider,
     "legal": Legal,
+    "email_look": EmailLook,
 }
 
 SECRETS: dict[str, tuple[str, ...]] = {"relay": ("password",), "dns": ("cloudflare_token",)}

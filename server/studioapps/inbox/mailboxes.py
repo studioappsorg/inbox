@@ -678,7 +678,9 @@ def _offer_vault_export(
     settings = server.settings
     token = vault.offer_export(settings, conn, row, to, until)
     if token:
-        vault.send_export_link(settings, conn, to, f"{settings.public_url}/p/vault/{token}", until)
+        person = conn.execute("SELECT name FROM users WHERE id = ?", (row["user_id"],)).fetchone()
+        name = person["name"] if person else ""
+        vault.send_export_link(settings, conn, to, f"{settings.public_url}/p/vault/{token}", until, name)
 
 
 def extend(conn: sqlite3.Connection, mailbox_id: str, days: int) -> None:

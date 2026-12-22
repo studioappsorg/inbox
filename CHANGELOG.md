@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.39.0 (22 Dec 2026)
+
+- **Owner, as in AstrologyStudio.** On its own, the top bar's Settings is now **Owner**, set out as
+  AstrologyStudio's Owner area: People, Activity, then Inbox's own sections, Mailboxes, Domains,
+  DNS, Email, Email designs, Business, Files, Server and Backups. Branding is now Business, and
+  Sending is now Email, with **Send a test** beside it. Behind StudioHub it's still Settings.
+- **Email designs.** Every email Inbox writes can be changed: the invitation, the password reset,
+  the My Vault export link, a mailbox nearly full, and a leaver's mailbox about to be deleted.
+  Click one to change its subject and words, with a preview in light, dark and plain text, a test
+  put in your own Inbox, and Reset to default. Who the emails are from (the business's name, or
+  your own) and a reply-to address are set there too; the logo, colour and footer come from
+  Business.
+- **Colours, as in AstrologyStudio.** On its own, the top bar has the light/dark button and, beside
+  it, a palette button that opens **Colours**: the light and dark backgrounds and an accent colour,
+  with previews, Standard colours and Done, the same box as AstrologyStudio's.
+- **Appearance, for each person, on its own.** My settings > Appearance has StudioHub's
+  Appearance choices: light, dark or match my device; the light and
+  dark backgrounds; an accent colour (twelve, your own, or Inbox's blue); text size; and which side
+  buttons sit. Each choice shows straight away and is kept for the person, so it follows them to
+  another browser once they sign in. Behind StudioHub, the hub's Appearance does this as before.
+
 ## 0.38.0 (22 Dec 2026)
 
 - **A new sign-in page,** in the business's look: its logo at the top, a card in the middle, and

@@ -302,3 +302,14 @@ def test_website_at_the_root_domain(settings: Any, server: Any) -> None:
         assert web.get("/api/v1/auth/status").status_code == 200
         look = web.get("/api/v1/auth/look").json()
         assert look["privacy_url"] == "https://wicked-tests.email/privacy"
+
+
+def test_appearance(client: TestClient, owner: Browser) -> None:
+    """Each person's own look on its own install, as StudioHub's Appearance keeps it."""
+    assert owner.get("/me/look").json() == {"look": None}
+    chosen = {"mode": "dark", "light": "white", "dark": "charcoal", "accent": "2e8b57", "buttons": "right"}
+    assert owner.put("/me/look", chosen).json()["look"] == chosen
+    assert owner.put("/me/look", {**chosen, "accent": "lime"}).status_code == 422
+    assert owner.patch("/me/look", {"mode": "light"}).json()["look"]["mode"] == "light"
+    assert owner.delete("/me/look").status_code == 204
+    assert owner.get("/me/look").json() == {"look": None}
