@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.41.0 (22 Dec 2026)
+
+- **The logo shows behind StudioHub too.** StudioHub's logos are fetched from the hub once and
+  carried inside every email, whichever way it's sent: Inbox's own sending, the hub's SMTP server,
+  or the hub's relay or provider (which now sends Inbox's emails as they are, rather than in its
+  own layout; needs StudioHub 0.26.0). An SVG logo is drawn as a PNG, as mail apps don't show SVG.
+- **Light and dark.** Each email comes in both: light, and dark where the reader's mail app is in
+  dark mode, each with its own logo (the one for light backgrounds, or the one for dark). With
+  only one logo, it sits on a band of its own colour in the other mode. Inbox's own reader shows
+  the dark version when Inbox is dark. Mail apps without a dark mode for email (Gmail) show the
+  light one.
+- **Pictures inside messages show in the reader.** Pictures sent in a message's text (cid:),
+  logos included, were held back by the reader's frame, which can't send the sign-in cookie.
+  They now come by a link signed for you for a few hours. A whole page's title no longer shows
+  at the top of an email.
+
 ## 0.40.0 (22 Dec 2026)
 
 - **The logo always shows in Inbox's emails.** It now travels inside the email itself instead of

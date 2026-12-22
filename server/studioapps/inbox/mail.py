@@ -6,6 +6,7 @@ keeps no copy of anyone's mail.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote as urlquote
@@ -403,14 +404,35 @@ def page(b: Box, filter_: dict[str, Any], position: int, limit: int) -> dict[str
 # ---------------------------------------------------------------------------- one message
 
 
+PICTURE_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+
+
+def _picture_name(part: dict[str, Any], cid: str) -> str:
+    """A name for a picture inside a message that says what it is: its own, else one from its type
+    (a picture with no name, or a cid like logo.png@inbox, would otherwise not be shown)."""
+    name = str(part.get("name") or "")
+    if name.rsplit(".", 1)[-1].lower() in ("png", "jpg", "jpeg", "gif", "webp"):
+        return name
+    ext = PICTURE_TYPES.get(str(part.get("type") or "").lower())
+    return f"picture.{ext}" if ext else (name or cid)
+
+
 def _attachment_url(base: str, b: Box, message_id: str, blob: str, name: str, inline: bool = False) -> str:
     query = f"?name={urlquote(name or 'file')}" + ("&inline=1" if inline else "")
     return f"{base}/api/v1/mail/{b.mailbox_id}/messages/{message_id}/blobs/{urlquote(blob)}{query}"
 
 
 def read(
-    b: Box, message_id: str, *, base: str, show_remote: bool = False, mark_seen: bool = True
+    b: Box,
+    message_id: str,
+    *,
+    base: str,
+    show_remote: bool = False,
+    mark_seen: bool = True,
+    picture_url: Callable[[str, str], str] | None = None,
 ) -> dict[str, Any]:
+    """`picture_url(blob, name)`: the address of a picture inside the message, for one that has
+    to work without the sign-in cookie (the reader's sandboxed frame doesn't send it)."""
     got = b.jmap.one(
         "Email/get",
         {
@@ -441,11 +463,12 @@ def read(
 
     def inline(cid: str) -> str | None:
         part = by_cid.get(cid)
-        return (
-            _attachment_url(base, b, message_id, part["blobId"], part.get("name") or cid, inline=True)
-            if part
-            else None
-        )
+        if not part:
+            return None
+        name = _picture_name(part, cid)
+        if picture_url:
+            return picture_url(str(part["blobId"]), name)
+        return _attachment_url(base, b, message_id, part["blobId"], name, inline=True)
 
     held = False
     sealed = _encrypted_part(e)

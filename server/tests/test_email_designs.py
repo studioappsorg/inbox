@@ -3,6 +3,7 @@ previewed, tested and put back; who the emails are from; and the emails sent fro
 
 from __future__ import annotations
 
+import dataclasses
 import email
 import time
 from email import policy
@@ -140,3 +141,100 @@ def test_only_a_dark_logo_sits_on_a_dark_band() -> None:
     )
     out = email_design.render_parts("Hi", "Hello", {}, b)
     assert 'src="https://x/p/logo/d.png"' in out.html and "background:#1f2330" in out.html
+
+
+def test_light_and_dark_in_one_email_each_with_its_logo() -> None:
+    b = email_design.Brand(
+        "Acme", "#c8f31d", "cid:light@inbox", (), "https://acme.example", logo_dark="cid:dark@inbox"
+    )
+    out = email_design.render_parts("Hi", "Hello", {}, b, both=True)
+    assert "prefers-color-scheme: dark" in out.html and 'content="light dark"' in out.html
+    light = out.html.index('class="sa-light"')
+    dark = out.html.index('class="sa-dark"')
+    assert out.html.index('src="cid:light@inbox"') > light and out.html.index('src="cid:dark@inbox"') > dark
+    # Only a logo for light backgrounds: in dark, it sits on a light band.
+    only = email_design.render_parts(
+        "Hi", "Hello", {}, email_design.Brand("A", "#123456", "cid:l@x", (), "u"), both=True
+    )
+    dark_part = only.html[only.html.index('class="sa-dark"') :]
+    assert 'src="cid:l@x"' in dark_part and "background:#ffffff" in dark_part
+
+
+def test_studiohubs_logo_is_fetched_once_and_carried(settings: Any, monkeypatch: Any) -> None:
+    from studioapps.inbox import branding
+    from studioapps.inbox.db import connect, migrate
+
+    from .test_signin import PNG
+
+    hub = dataclasses.replace(settings, hub=True, hub_url="http://hub.internal:8090")
+    asked: list[str] = []
+
+    def fetch(s: Any, url: str) -> bytes:
+        asked.append(url)
+        return PNG
+
+    monkeypatch.setattr(email_design, "_fetch_hub_logo", fetch)
+    settings.database_path.parent.mkdir(parents=True, exist_ok=True)
+    migrate(settings)
+    conn = connect(settings.database_path)
+    try:
+        url = "https://acme.studio.example/_hub/brand/acme/logo_light-0123456789ab.png"
+        picture = email_design._logo_picture(conn, hub, url)
+        again = email_design._logo_picture(conn, hub, url)
+        assert picture and again and picture.data == PNG and picture.mime == "image/png"
+        assert len(asked) == 1 and branding.logo_file(conn, "hub-logo_light-0123456789ab.png")
+        assert "_" not in picture.cid
+    finally:
+        conn.close()
+
+
+def test_an_svg_logo_is_drawn_as_a_png(settings: Any, monkeypatch: Any) -> None:
+    from studioapps.inbox.db import connect, migrate
+
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50"><rect width="200" height="50" fill="#c8f31d"/></svg>'
+    hub = dataclasses.replace(settings, hub=True, hub_url="http://hub.internal:8090")
+    monkeypatch.setattr(email_design, "_fetch_hub_logo", lambda s, url: svg)
+    settings.database_path.parent.mkdir(parents=True, exist_ok=True)
+    migrate(settings)
+    conn = connect(settings.database_path)
+    try:
+        picture = email_design._logo_picture(
+            conn, hub, "https://a.example/_hub/brand/acme/logo_dark-0123456789ab.svg"
+        )
+        assert picture and picture.mime == "image/png" and picture.data.startswith(b"\x89PNG")
+    finally:
+        conn.close()
+
+
+def test_pictures_in_a_message_show_in_the_readers_frame(client: TestClient, owner: Browser) -> None:
+    """The reader's sandboxed frame sends no sign-in cookie: pictures inside a message come by
+    a signed link, which shows only pictures and only as signed."""
+    import re
+
+    from .conftest import my_box, wait_for_message
+    from .test_signin import PNG
+
+    client.post(
+        "/api/v1/settings/branding/logo",
+        files={"file": ("logo.png", PNG, "image/png")},
+        headers={"X-CSRF-Token": owner.csrf},
+    )
+    draft = email_design.TEMPLATES["mailbox_full"]
+    assert (
+        owner.post(
+            "/email/templates/mailbox_full/test", {"subject": draft.subject, "body": draft.body}
+        ).status_code
+        == 200
+    )
+    box = my_box(owner)
+    item = wait_for_message(owner, box, "Your mailbox is 85% full")
+    read = owner.get(f"/mail/{box}/messages/{item['id']}").json()
+    links = re.findall(r'src="([^"]+/api/v1/mail/pictures/[^"]+)"', read["html"])
+    assert links, read["html"][:500]
+    path = links[0].split("://", 1)[1].split("/", 1)[1].replace("&amp;", "&")
+    client.cookies.clear()
+    shown = client.get("/" + path)
+    assert shown.status_code == 200 and shown.headers["content-type"] == "image/png" and shown.content == PNG
+    assert not [a for a in read["attachments"] if not a["inline"]]  # the logo isn't an attachment
+    tampered = re.sub(r"/([0-9a-f]{32})\?", "/" + "0" * 32 + "?", path)
+    assert client.get("/" + tampered).status_code == 404

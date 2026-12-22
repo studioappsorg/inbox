@@ -4,9 +4,13 @@ belong to. `{box}` is a mailbox id (mbx_…) from GET /mail."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import hmac
+import time
 import urllib.request
 from collections.abc import Iterator
 from typing import Annotated, Any
+from urllib.parse import quote as urlquote
 
 from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
@@ -152,9 +156,19 @@ def read(
 ) -> dict[str, Any]:  # fmt: skip
     """Marks it read unless keep_unread. `remote=1` shows pictures from other servers."""
     b = _box(request, conn, person.id, box)
+    key: bytes = request.app.state.login_key
+
+    def picture_url(blob: str, name: str) -> str:
+        return picture_link(key, settings.public_url, person.id, box, message_id, blob, name)
+
     found: dict[str, Any] = _guard(
         lambda: mail.read(
-            b, message_id, base=settings.public_url, show_remote=remote, mark_seen=not keep_unread
+            b,
+            message_id,
+            base=settings.public_url,
+            show_remote=remote,
+            mark_seen=not keep_unread,
+            picture_url=picture_url,
         )
     )
     return _label_ids(_known_labels(conn, b), found)
@@ -187,6 +201,59 @@ def attachment(
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
             "Cache-Control": "private, max-age=3600",
+        },
+    )
+
+
+PICTURE_LIFETIME = 6 * 3600
+PICTURE_TYPES = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "gif": "image/gif",
+    "webp": "image/webp",
+}
+
+
+def _picture_mac(key: bytes, person: str, box: str, message: str, blob: str, expires: int) -> str:
+    text = f"picture|{person}|{box}|{message}|{blob}|{expires}"
+    return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def picture_link(key: bytes, base: str, person: str, box: str, message: str, blob: str, name: str) -> str:
+    """A picture inside a message, for the reader's frame: signed for this person and a few hours,
+    because a sandboxed frame doesn't send the sign-in cookie."""
+    expires = (int(time.time()) // 3600 + 1) * 3600 + PICTURE_LIFETIME  # the same for an hour: cacheable
+    mac = _picture_mac(key, person, box, message, blob, expires)
+    parts = "/".join(urlquote(p, safe="") for p in (person, box, message, blob))
+    return f"{base}/api/v1/mail/pictures/{parts}/{expires}/{mac}?name={urlquote(name)}"
+
+
+@router.get("/pictures/{person}/{box}/{message_id}/{blob_id}/{expires}/{mac}", include_in_schema=False)
+def picture(
+    person: str, box: str, message_id: str, blob_id: str, expires: int, mac: str,
+    request: Request, conn: Db, name: str = "picture.png",
+) -> Response:  # fmt: skip
+    """A picture inside a message, by its signed link (picture_link): only pictures, never a page."""
+    key: bytes = request.app.state.login_key
+    good = hmac.compare_digest(_picture_mac(key, person, box, message_id, blob_id, expires), mac)
+    kind = PICTURE_TYPES.get(name.rsplit(".", 1)[-1].lower())
+    if not good or expires < time.time() or kind is None:
+        raise ProblemError(404, "not-found", "Not found", None)
+    user = conn.execute("SELECT active FROM users WHERE id = ?", (person,)).fetchone()
+    if user is None or not user["active"]:
+        raise ProblemError(404, "not-found", "Not found", None)
+    b = _box(request, conn, person, box)
+    data: bytes = _guard(lambda: mail.blob(b, blob_id, name))
+    return Response(
+        data,
+        media_type=kind,
+        headers={
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, max-age=3600",
+            "Cross-Origin-Resource-Policy": "cross-origin",  # the reader's frame has no origin of its own
         },
     )
 
