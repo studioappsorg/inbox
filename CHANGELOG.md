@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.42.1 (22 Dec 2026)
+
+- **The accent line stays in dark emails.** The line in your colour along the top of every email
+  was lost where the reader's mail app is in dark mode.
+
 ## 0.42.0 (22 Dec 2026)
 
 - **See whether the logo goes in the emails.** Owner > Email designs says, for the logo for

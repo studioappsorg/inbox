@@ -151,6 +151,7 @@ def test_light_and_dark_in_one_email_each_with_its_logo() -> None:
     )
     out = email_design.render_parts("Hi", "Hello", {}, b, both=True)
     assert "prefers-color-scheme: dark" in out.html and 'content="light dark"' in out.html
+    assert "border-color:#c8f31d " in out.html  # the accent line along the top stays in dark
     light = out.html.index('class="sa-light"')
     dark = out.html.index('class="sa-dark"')
     assert out.html.index('src="cid:light@inbox"') > light and out.html.index('src="cid:dark@inbox"') > dark
