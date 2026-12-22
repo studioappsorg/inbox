@@ -3,7 +3,9 @@
  * Calendar, Files, Notes and My Vault on the toolbar down the right. */
 
 import { UnlockHost } from '../crypto/unlock';
-import { PanelButtons, ToolRail, Toolbar, Workspace, settingsItem, useTheme, type PanelContent, type ToolbarItem } from '@studioapps/ui';
+import {
+  Menu, MenuAction, MenuLink, PanelButtons, ToolRail, Toolbar, Workspace, openDrawer, settingsItem, useTheme, type PanelContent, type ToolbarItem,
+} from '@studioapps/ui';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { HUB, Link, OWNER, match, navigate, ownerPath, usePath } from '../router';
@@ -11,14 +13,16 @@ import { useSession } from '../session';
 import { api, sizeText } from '../api';
 import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, VaultIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
-import { ContactsWindow, openContacts, useContactsOpen } from './Contacts';
+import { ContactsWindow, closeContacts, openContacts, useContactsOpen } from './Contacts';
 import { FilesScreen } from './Files';
-import { NotesScreen, quickNote } from './Notes';
+import { NotesScreen } from './Notes';
 import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
 import { VaultScreen } from './Vault';
 import { Appearance, PaletteIcon } from './Appearance';
+import { SettingsHelp } from './Help';
+import { badge, usePhone } from '../phone';
 
 /** The screen before Contacts was asked for, to stay on while its window opens. */
 let before = '/mail';
@@ -54,7 +58,12 @@ export function Shell() {
     return null;
   }
   if (path.startsWith('/me')) {
-    return <Screen path={path}><MySettings address={path + query} /></Screen>;
+    // Beside the tabs, what the open one is for and why.
+    return (
+      <Screen path={path} left={session.mailbox ? { title: 'Help', body: <SettingsHelp path={path} /> } : undefined}>
+        <MySettings address={path + query} />
+      </Screen>
+    );
   }
   return <Screen path={path}><div class="empty"><h2>Not found</h2><p><Link href="/mail">Go to your mail</Link></p></div></Screen>;
 }
@@ -72,8 +81,10 @@ function InboxBrand() {
   );
 }
 
-export function AppBar() {
+/** `left`: the side panel's name, for the button that opens it on a phone. */
+export function AppBar({ left }: { left: string }) {
   const path = usePath();
+  const phone = usePhone();
   const { session, signOut } = useSession();
   const [, setTheme] = useTheme();
   const [appearance, setAppearance] = useState(false);
@@ -91,6 +102,38 @@ export function AppBar() {
     { href: '/me/signature', label: 'My settings', also: ['/me'] },
     ...(owner ? [HUB ? settingsItem(ownerPath('domain'), true, null, 'Settings') : { href: ownerPath('people'), label: 'Owner', also: [OWNER] }] : []),
   ];
+  const name = session.user.name || session.user.email;
+  const swap = () => setTheme(theme === 'dark' ? 'light' : 'dark');
+  const box = appearance && <Appearance onClose={() => setAppearance(false)} />;
+  if (phone) {
+    // One row: the side panel's button, the name, and everything else behind the person's initials.
+    return (
+      <>
+        <Toolbar
+          brand={<>
+            <button type="button" class="phone-bar__button" aria-label={left} title={left} onClick={() => openDrawer('left')}>
+              <Ic name={left === 'Help' ? 'question' : 'menu'} />
+            </button>
+            <InboxBrand />
+          </>}
+          items={[]}
+          path={path}
+          end={
+            <Menu align="right" path={path} buttonClass="phone-bar__who" label={<><span class="sr-only">Menu: </span><span class="avatar">{initials(name)}</span></>}>
+              <p class="phone-bar__name"><strong>{name}</strong>{session.mailbox && <span>{session.mailbox.address}</span>}</p>
+              <MenuLink href="/me/signature" label="My settings" />
+              {owner && <MenuLink href={ownerPath(HUB ? 'domain' : 'people')} label={HUB ? 'Settings' : 'Owner'} />}
+              <MenuAction label={theme === 'dark' ? 'Light mode' : 'Dark mode'} onClick={swap} />
+              {!HUB && <MenuAction label="Appearance" onClick={() => setAppearance(true)} />}
+              {!HUB && <MenuLink href="/me/account" label="Account" />}
+              {!HUB && <MenuAction label="Sign out" onClick={() => void signOut()} />}
+            </Menu>
+          }
+        />
+        {box}
+      </>
+    );
+  }
   return (
     <>
     <Toolbar
@@ -100,10 +143,7 @@ export function AppBar() {
       end={
         <>
           <PanelButtons />
-          <button type="button" class="app-bar__link app-bar__button" title="A new note" aria-label="New note"
-                  onClick={quickNote}><Ic name="pencil" /> Note</button>
-          {!HUB && <span class="app-bar__who">{session.user.name || session.user.email}</span>}
-          <button type="button" class="app-bar__link app-bar__button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          <button type="button" class="app-bar__link app-bar__button" onClick={swap}
                   aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
             <Ic name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
@@ -113,23 +153,41 @@ export function AppBar() {
               <PaletteIcon />
             </button>
           )}
-          {!HUB && <button type="button" class="app-bar__link app-bar__button" onClick={() => void signOut()}>Sign out</button>}
+          {!HUB && (
+            <Menu label={name} align="right" path={path}>
+              {session.mailbox && <MenuLink href="/me/account" label="Account" />}
+              <MenuAction label="Sign out" onClick={() => void signOut()} />
+            </Menu>
+          )}
         </>
       }
     />
-    {appearance && <Appearance onClose={() => setAppearance(false)} />}
+    {box}
     </>
   );
+}
+
+/** "Olive Owner" → "OO"; an address → its first letter. */
+function initials(name: string): string {
+  const words = name.split('@')[0]!.trim().split(/\s+/).filter(Boolean);
+  return ((words[0]?.[0] ?? '?') + (words.length > 1 ? words[words.length - 1]![0] : '')).toUpperCase();
 }
 
 /** One screen. `left` replaces the usual "what to do next"; `status` is what the screen says in the status bar. */
 export function Screen({ path, left, status, children }: { path: string; left?: PanelContent; status?: ComponentChildren; children: ComponentChildren }) {
   const main = useRef<HTMLElement>(null);
+  const panel = left ?? { title: 'What to do next', body: <NextSteps /> };
   useEffect(() => main.current?.scrollTo(0, 0), [path]);
+  // On a phone: choosing something in the side panel closes it, and the open tab slides into view.
+  const at = path + location.search;
+  useEffect(() => {
+    openDrawer(null);
+    main.current?.querySelector('.ui-tab.is-active')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [at]);
   return (
     <div class="shell shell--app">
-      <AppBar />
-      <Workspace left={left ?? { title: 'What to do next', body: <NextSteps /> }} rail={<Rail path={path} />}>
+      <AppBar left={panel.title} />
+      <Workspace left={panel} rail={<Rail path={path} />}>
         <main class="content" ref={main}><div class="content__page">{children}</div></main>
       </Workspace>
       <StatusBar>{status}</StatusBar>
@@ -207,6 +265,7 @@ const unreadListeners = new Set<() => void>();
 export function setUnread(count: number): void {
   if (count === unread) return;
   unread = count;
+  badge(count);
   unreadListeners.forEach((l) => l());
 }
 
@@ -224,6 +283,7 @@ const FILES = true;
 function Rail({ path }: { path: string }) {
   const [count, setCount] = useState(unread);
   const contacts = useContactsOpen();
+  const phone = usePhone();
   useEffect(() => {
     const l = () => setCount(unread);
     unreadListeners.add(l);
@@ -231,6 +291,11 @@ function Rail({ path }: { path: string }) {
   }, []);
   const on = (tool: string) => path === `/${tool}` || path.startsWith(`/${tool}/`);
   return (
+    // On a phone Contacts fills the screen above these: pressing any other one closes it.
+    <div class="rail-wrap" onClickCapture={(e) => {
+      const link = (e.target as HTMLElement).closest('a');
+      if (phone && contacts && link && !link.pathname.endsWith('/contacts')) closeContacts();
+    }}>
     <ToolRail label="Mail, contacts, calendar, files, notes and My Vault" items={[
       { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: <MailIcon />, count, active: on('mail') },
       { href: '/contacts', label: 'Contacts', icon: <ContactsIcon />, active: contacts },
@@ -238,7 +303,8 @@ function Rail({ path }: { path: string }) {
       ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: <FilesIcon />, active: on('files') }] : []),
       { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: <NotesIcon />, active: on('notes') },
       { href: '/vault', label: 'My Vault', icon: <VaultIcon />, active: on('vault') },
-    ]} />
+    ].map((i) => (phone && contacts && i.href !== '/contacts' ? { ...i, active: false } : i))} />
+    </div>
   );
 }
 

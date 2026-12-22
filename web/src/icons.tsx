@@ -58,6 +58,10 @@ const PATHS = {
   'chevron-right': <path d="M9.5 5.5 16 12l-6.5 6.5" />,
   checklist: <><rect x="3.5" y="4" width="6" height="6" rx="1.5" /><path d="m5 7 1.2 1.2L8.5 6M12.5 7h8M12.5 17h8" /><rect x="3.5" y="14" width="6" height="6" rx="1.5" /></>,
   quote: <path d="M5.5 5v14M9.5 8h9M9.5 12h9M9.5 16h6" />,
+  'reply-all': <><path d="M7.5 6 2 11.5 7.5 17" /><path d="M12.5 6 7 11.5l5.5 5.5" /><path d="M7 11.5h8.5a6 6 0 0 1 6 6v1" /></>,
+  unread: <><path d="M20.5 11v6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2H14" /><path d="m4 7.5 8 6 3.5-2.6" /><circle cx="19" cy="6" r="2.5" fill="currentColor" /></>,
+  code: <path d="M8 6.5 2.5 12 8 17.5M16 6.5l5.5 5.5-5.5 5.5M13.5 5l-3 14" />,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   plus: <path d="M12 5v14M5 12h14" />,
 } satisfies Record<string, ComponentChildren>;
 

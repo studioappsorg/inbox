@@ -80,6 +80,12 @@ def _index(settings: Settings) -> tuple[str, str]:
             # Each person's look (Appearance, the top bar's palette button), before anything is drawn: behind
             # StudioHub the bar brings the hub's own copy of the same script.
             tag += '<script src="look.js"></script>'
+            # Added to a phone's home screen, or installed on a computer, it opens as an app of its own
+            # (behind StudioHub, the hub is what people open).
+            tag += (
+                '<link rel="manifest" href="manifest.webmanifest">'
+                '<link rel="apple-touch-icon" href="apple-touch-icon.png">'
+            )
         page = path.read_text(encoding="utf-8").replace("<head>", "<head>" + tag, 1)
         _index_cache.clear()
         _index_cache[key] = (page, policy(_INLINE.findall(page), settings.hub))

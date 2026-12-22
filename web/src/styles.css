@@ -134,9 +134,15 @@
 .mail-window .compose { flex: 1; min-height: 0; }
 .mail-window .compose > .ui-modal__body { display: flex; flex-direction: column; gap: 4px; }
 .mail-window .compose__editor { flex: 1 0 160px; max-height: none; min-height: 160px; }
-.reader__actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.reader__actions .btn { padding: 6px 11px; font-size: 14px; }
-.reader__nav { margin-left: auto; display: flex; gap: 4px; }
+.reader__actions { flex: none; display: flex; gap: 6px; align-items: stretch; padding: 10px 18px 0; container-type: inline-size; }
+.reader__actions .btn { flex: none; padding: 6px 11px; font-size: 14px; }
+.act { display: inline-flex; align-items: center; gap: 6px; }
+.act__short { display: none; }
+/* Words on every button while they fit on one line; then just on the main ones; then those lose their icons. */
+@container (max-width: 740px) { .reader__actions .act--more { padding: 6px 10px; } .act--more .act__words { display: none; } }
+@container (max-width: 480px) { .act:not(.act--more) .ic { display: none; } }
+.headers { height: calc(52 * var(--ui-vh, 1dvh)); max-height: 480px; margin: 0; padding: 12px 14px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-bg); font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.mail-window__button:disabled { opacity: .35; cursor: default; }
 .reader__head { margin: 0; display: grid; gap: 3px; font-size: 14px; }
 .reader__head div { display: flex; gap: 10px; }
 .reader__head dt { flex: none; width: 48px; color: var(--ui-muted); }
@@ -304,7 +310,6 @@
 @media (max-width: 760px) {
   .cal__title { font-size: 17px; }
   .event-form__when { grid-template-columns: 1fr; }
-  .shell--app .content:has(.cal) { height: calc(100 * var(--ui-vh, 1dvh) - var(--bar-height, 49px) - 80px); }
 }
 
 /* ---- People on events, and invitations in mail ---------------------------- */
@@ -749,7 +754,6 @@
 
 /* Owner > Email designs (EmailDesigns.tsx) */
 .owner-row { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 16px; }
-@media (max-width: 900px) { .owner-row { grid-template-columns: 1fr; } }
 .email-look__brand { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--ui-border); border-radius: 10px; }
 .email-look__brand--light { background: #fff; }
 .email-look__brand--dark { background: #1c1f26; }
@@ -774,6 +778,107 @@
 .segmented button { padding: 5px 12px; border: 0; border-radius: 6px; background: none; color: var(--ui-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .segmented button.is-active { background: var(--ui-accent); color: var(--ui-on-accent, #fff); }
 .owner-row--wide-first { grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); }
+@media (max-width: 900px) { .owner-row { grid-template-columns: minmax(0, 1fr); } }
 /* Panels side by side start and end level (the kit spaces a card after a card). */
 .shell--app .content .owner-row > .card { margin-top: 0; margin-bottom: 0; }
 .email-look__bad { color: var(--ui-danger, #c0392b); }
+
+/* ---- Help beside My settings (Help.tsx) ---------------------------------------- */
+.help { display: grid; gap: 9px; font-size: 14px; line-height: 1.55; color: var(--ui-label); }
+.help h2 { margin: 0 0 2px; font-size: 17px; color: var(--ui-text); }
+.help h3 { margin: 9px 0 -4px; font-size: 14px; color: var(--ui-text); }
+.help p { margin: 0; }
+
+.rail-wrap { display: contents; }
+.phones-row { margin-bottom: 12px; }
+.phone-write { display: none; }
+
+/* ---- On a phone: laid out as an app ----------------------------------------------
+   One bar at the top, the tools along the bottom, and only what's between them scrolls. What you
+   open (a message, one being written) covers the screen, with a back arrow. The same width as the
+   kit's phone layout and phone.ts. */
+@media (max-width: 760px) {
+  html, body { overflow: hidden; overscroll-behavior: none; }
+  body { -webkit-tap-highlight-color: transparent; }
+  .shell--app { height: calc(100 * var(--ui-vh, 1dvh) - var(--studiohub-bar, 0px)); min-height: 0; overflow: hidden; }
+  .shell--app > .workspace--rail { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 0; }
+  .shell--app .workspace > .content { flex: 1; min-height: 0; min-width: 0; width: 100%; margin: 0; padding: 12px 14px 20px; overflow: hidden auto; overscroll-behavior: contain; }
+  .shell--app .content__page { min-width: 0; }
+  .ui-rail { position: static; flex: none; padding-left: 4px; padding-right: 4px; }
+  .ui-rail__item { min-width: 0; padding: 6px 2px 4px; }
+
+  .app-bar { flex: none; flex-wrap: nowrap; gap: 4px; padding: calc(6px + env(safe-area-inset-top)) 8px 6px; }
+  .app-bar__nav { display: none; }
+  .phone-bar__button { display: grid; place-items: center; width: 42px; height: 42px; border: 0; border-radius: 10px; background: none; color: var(--ui-text); font-size: 20px; cursor: pointer; }
+  .phone-bar__button:active { background: var(--ui-surface-hover); }
+  .phone-bar__who { padding: 4px; }
+  .phone-bar__who .app-menu__caret { display: none; }
+  .avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--ui-accent); color: var(--ui-on-accent, #fff); font-size: 13px; font-weight: 700; }
+  .phone-bar__name { display: grid; margin: 0 0 4px; padding: 8px 10px 10px; border-bottom: 1px solid var(--ui-border); font-size: 14px; overflow-wrap: anywhere; }
+  .phone-bar__name span { color: var(--ui-muted); font-size: 13px; }
+  .app-menu__item { min-height: 44px; align-content: center; }
+
+  /* Fingers need more room than a pointer; and Safari zooms in on a field with smaller letters. */
+  .btn { min-height: 40px; }
+  input:not([type="checkbox"], [type="radio"], [type="color"]), select, textarea, .compose__editor { font-size: 16px !important; }
+  .page-header { margin-bottom: 10px; gap: 6px; }
+  .page-header h1 { font-size: 20px; margin: 0; }
+  .page-header p { margin: 0; font-size: 13.5px; }
+  .shell--app .content .card { padding: 14px; }
+  .ui-tabs { margin: 0 -14px 12px; padding: 0 8px; }
+  .ui-tab { padding: 11px 10px; }
+  .ui-tabpage__page > .table, .card > .table { display: block; overflow-x: auto; }
+  .server-settings div { grid-template-columns: 1fr; gap: 2px; }
+  .side-panel--drawer { padding-top: env(safe-area-inset-top); }
+
+  /* Mail: the list runs edge to edge; the filters are one line that slides; Write floats over it. */
+  .mail .page-header .muted { display: none; }
+  .mail__search { display: flex; flex-wrap: nowrap; gap: 8px; margin: 0 -14px 6px; padding: 0 14px 4px; overflow-x: auto; scrollbar-width: none; }
+  .mail__search input.search { flex: 1 0 min(62%, 240px); min-width: 0; }
+  .mail__search > * { flex: none; }
+  .mail__search > .btn[type="submit"] { display: none; } /* the keyboard has one */
+  .mail__search .check--inline { min-height: 40px; padding: 0 12px; border: 1px solid var(--ui-input-border); border-radius: 999px; }
+  .mail__search .check--inline:has(:checked) { background: var(--ui-accent-soft); border-color: var(--ui-accent); color: var(--ui-accent-text); }
+  .mail__search .check--inline input { display: none; }
+  .mail__bulk { display: none; }
+  .mail__bulk.is-on { display: flex; flex-wrap: nowrap; margin: 0 -14px 6px; padding: 0 14px 4px; overflow-x: auto; scrollbar-width: none; }
+  .mail__bulk > * { flex: none; }
+  .messages { margin: 0 -14px; border-width: 1px 0; border-radius: 0; }
+  .message-row { padding: 10px 8px 10px 10px; }
+  .message-row > input { width: 20px; height: 20px; }
+  .message-row__open { gap: 3px 10px; }
+  .message-row:active { background: var(--ui-surface-hover); }
+  .ui-pager { padding-bottom: 56px; }
+  .phone-write { position: fixed; z-index: 30; right: 16px; bottom: calc(82px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 8px; min-height: 50px; padding: 0 20px; border-radius: 999px; box-shadow: 0 6px 20px rgba(0, 0, 0, .35); }
+
+  /* A message, and writing one, over the whole screen. */
+  .mail-window.is-phone { border: 0; border-radius: 0; box-shadow: none; }
+  .mail-window.is-cover { inset: var(--studiohub-bar, 0px) 0 0; }
+  .mail-window__head { padding: 6px 6px 6px 4px; background: var(--ui-surface); }
+  .mail-window.is-cover .mail-window__head { padding-top: calc(6px + env(safe-area-inset-top)); }
+  .mail-window__button { width: 42px; height: 42px; }
+  .mail-window__button .ic { width: 21px; height: 21px; }
+  .mail-window .ui-modal__body { padding: 10px 14px 14px; }
+  .reader__actions { order: 2; justify-content: space-around; gap: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ui-border); container-type: normal; }
+  .reader__actions .btn.act { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; min-height: 48px; padding: 4px 0; border: 0; border-radius: 10px; background: none; color: var(--ui-label); font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .reader__actions .btn.act.btn--danger { color: var(--ui-danger); }
+  .reader__actions .btn.act:active { background: var(--ui-surface-hover); }
+  .reader__actions .act .ic { display: block; width: 21px; height: 21px; }
+  .reader__actions .act__words { display: none; }
+  .reader__actions .act__short { display: block; }
+  .mail-window .reader { flex: 1; min-height: 0; }
+  /* Send stays above the keyboard: along the top, under the title. */
+  .mail-window .compose .ui-modal__foot { order: -1; padding: 8px 14px; border-top: 0; border-bottom: 1px solid var(--ui-border); }
+  .mail-window .compose .ui-modal__body { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .compose__tools { flex-wrap: nowrap; margin-left: -14px; margin-right: -14px; padding: 0 14px 4px; overflow-x: auto; scrollbar-width: none; }
+  .compose__tools > * { flex: none; }
+
+  /* Boxes come up from the bottom, as wide as the phone. */
+  .ui-modal { width: 100%; max-width: 100%; max-height: calc(94 * var(--ui-vh, 1dvh)); margin: auto 0 0; border-radius: 18px 18px 0 0; }
+  .ui-modal__close { width: 42px; height: 42px; }
+  .ui-modal__foot { flex-wrap: wrap; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .ui-modal:has(.email-editor) { width: 100%; }
+
+  .cal__head { gap: 8px; }
+  .notes { height: 100%; }
+}

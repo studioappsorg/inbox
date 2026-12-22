@@ -294,7 +294,7 @@ export interface ServerSettings {
   calendars: string;
   contacts: string;
 }
-export interface Prefs { signature: string; out_of_office: OutOfOffice; rules: Rule[]; address: string; server: ServerSettings }
+export interface Prefs { signature: string; /** For addresses that don't have the usual one; "": none. */ signatures: Record<string, string>; out_of_office: OutOfOffice; rules: Rule[]; address: string; server: ServerSettings }
 
 export interface Device { id: string; label: string; kind: string; created_at: string }
 export interface NewDevice extends Device {

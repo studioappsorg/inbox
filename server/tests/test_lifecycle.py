@@ -592,3 +592,29 @@ def test_signature_keeps_pictures_and_links_and_nothing_else(owner: Browser) -> 
     saved = owner.get("/me/prefs").json()["signature"]
     assert f"data:image/png;base64,{PIXEL}" in saved and 'href="https://acme.example"' in saved
     assert "<script" not in saved and "onclick" not in saved and "javascript:" not in saved
+
+
+def test_a_signature_for_each_address(owner: Browser, domain: str) -> None:
+    box = owner.get("/mail").json()["data"][0]
+    me = box["address"]
+    usual = {"signature": "<p>Olive</p>", "rules": [], "out_of_office": {"enabled": False}}
+    assert owner.put("/me/prefs", usual).json()["signatures"] == {}
+    own = owner.put("/me/signatures", {"address": me.upper(), "signature": "<p>Sales<script>x</script></p>"})
+    assert own.status_code == 200, own.text
+    assert own.json()["signatures"] == {me: "<p>Sales</p>"} and own.json()["signature"] == "<p>Olive</p>"
+    # Saving the usual one leaves it alone; empty is "none here"; null goes back to the usual one.
+    assert owner.put("/me/prefs", usual).json()["signatures"] == {me: "<p>Sales</p>"}
+    assert owner.put("/me/signatures", {"address": me, "signature": ""}).json()["signatures"] == {me: ""}
+    assert owner.put("/me/signatures", {"address": me, "signature": None}).json()["signatures"] == {}
+    other = owner.put("/me/signatures", {"address": f"someone@{domain}", "signature": "x"})
+    assert other.status_code == 422
+
+
+def test_full_headers(owner: Browser) -> None:
+    box = owner.get("/mail").json()["data"][0]
+    deliver(box["address"], "Look at my headers")
+    found = wait_for_message(owner, box["id"], "Look at my headers")
+    shown = owner.get(f"/mail/{box['id']}/messages/{found['id']}/headers").json()["headers"]
+    assert "Subject: Look at my headers" in shown and "Received: from" in shown and "\r" not in shown
+    assert shown.index("Received:") < shown.index("Subject:")
+    assert "Hello" not in shown  # only the headers

@@ -134,6 +134,9 @@ export function CalendarScreen() {
 
   return (
     <Screen path={path} left={left}>
+      {calendars.some((c) => c.can_write) && (
+        <button type="button" class="btn btn--primary phone-write" onClick={() => create(newDraft(date))}><Ic name="plus" /> Event</button>
+      )}
       <div class="cal">
         <header class="cal__head">
           <div class="cal__nav">

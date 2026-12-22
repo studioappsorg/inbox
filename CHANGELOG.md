@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.44.0 (23 Dec 2026)
+
+- **On a phone, Inbox works like an app.** One bar at the top and the tools along the bottom, with
+  only what's between them scrolling. A message, or one you're writing, fills the screen, with its
+  buttons along the bottom and a back arrow; the phone's own Back closes it too. Write, Upload and
+  New event float within reach, and boxes come up from the bottom.
+- **Put it on your home screen.** On its own install, Inbox can be added to a phone's home screen or
+  installed on a computer, and opens full screen from its own icon (My settings > Phones & apps, where
+  setting up your files on a computer now opens in a box).
+- **A signature for each address.** My settings > Signature has a list of your addresses: each uses
+  your usual signature, its own, or none. Changing From while writing changes the signature.
+- **Help beside My settings.** The left panel explains the tab you're on, what it's for and why you'd
+  use it, in plain words, encryption above all.
+- **Your name at the end of the top bar** opens a menu with Account and Sign out. The Sign-in tab in
+  My settings is now called Account. The Note button is gone: Notes is on the toolbar.
+- **An open message's buttons stay on one line.** All of them have words where there's room; in a
+  narrower window Star, Mark unread, Junk and Delete are icons. Reply all shows only when the
+  message went to someone else as well.
+- **Full headers.** The </> button at the top of an open message shows them, with Copy.
+
 ## 0.43.0 (23 Dec 2026)
 
 - **An open email takes the theme's colours.** The reader was always navy in dark mode; it now

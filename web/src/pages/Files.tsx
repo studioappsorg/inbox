@@ -176,11 +176,6 @@ export function FilesScreen({ path }: { path: string }) {
         <div class="files-side__buttons">
           <Button variant="primary" disabled={!writable} onClick={() => picker.current?.click()}><Ic name="upload" /> Upload</Button>
           <Button disabled={!writable} onClick={() => setMaking(true)}>+ New folder</Button>
-          <input ref={picker} type="file" multiple hidden onChange={(e) => {
-            const list = Array.from(e.currentTarget.files ?? []);
-            e.currentTarget.value = '';
-            void send(list.map((file) => ({ file, path: '' })));
-          }} />
         </div>
         {spaces.map((s) => (
           <SpaceTree key={s.id} space={s} current={folder} trail={crumbs.map((c) => c.id)} again={again} />
@@ -193,6 +188,12 @@ export function FilesScreen({ path }: { path: string }) {
   if (spacesLoad.state === 'error') return <Screen path={path} left={left}><Notice tone="error">{spacesLoad.error}</Notice></Screen>;
   return (
     <Screen path={path} left={left}>
+      <input ref={picker} type="file" multiple hidden onChange={(e) => {
+        const list = Array.from(e.currentTarget.files ?? []);
+        e.currentTarget.value = '';
+        void send(list.map((file) => ({ file, path: '' })));
+      }} />
+      {writable && <button type="button" class="btn btn--primary phone-write" onClick={() => picker.current?.click()}><Ic name="upload" /> Upload</button>}
       <div class={`files${dragging ? ' is-dropping' : ''}`}
            onDragOver={(e) => { if (!writable) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; setDragging(true); }}
            onDragLeave={(e) => { if (e.currentTarget === e.target || !(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDragging(false); }}
