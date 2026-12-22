@@ -58,6 +58,29 @@ def github_stalls(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[bytes]]:
         conn.close()
 
 
+def test_an_install_whose_password_looked_hashed_recovers(tmp_path: Path) -> None:
+    """Until 0.42.2 the administrator's password could start with `_`, one time in 64. Stalwart takes
+    that for a hash and refuses it, so the mail server was never set up, however often it started."""
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        base_url="https://inbox.example.test",
+        stalwart_bin=STALWART_BIN,
+        ports=OWN_PORTS,
+        spam_network_checks=False,
+        mail_host="mail.example.test",
+    )
+    secret = settings.secrets_dir / "mailserver-admin.secret"
+    secret.parent.mkdir(parents=True)
+    secret.write_text("_9mXhBqk2VtR7cJwLp4sYd8nZg3fTa6u")
+    server = MailServer(settings)
+    try:
+        server.start()
+        assert server.configured, server.last_error
+        assert secret.read_text().isalnum()
+    finally:
+        server.stop()
+
+
 def test_a_new_mail_server_starts_while_github_stalls(tmp_path: Path, github_stalls: list[bytes]) -> None:
     rules = tmp_path / "spam-filter-rules.json.gz"
     rules.write_bytes(b"")  # the image's copy; its contents don't matter here

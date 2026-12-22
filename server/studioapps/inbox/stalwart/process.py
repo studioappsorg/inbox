@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import secrets
 import signal
 import subprocess
 import threading
@@ -30,10 +31,24 @@ from ..secretbox import read_or_make
 log = logging.getLogger("inbox.stalwart")
 
 
+LOOKS_HASHED = ("_", "$", "{")
+"""Stalwart takes a password starting with one of these for one already hashed (crypt's `_`, `$6$`,
+LDAP's `{SSHA}`), and then no sign-in matches it."""
+
+
 def admin_password(settings: Settings) -> str:
+    """Made once, of letters and digits only. Until 0.42.2 it could start with `_`, one time in 64,
+    and that install's mail server could never be set up: such a one is replaced here, which is
+    safe, as Stalwart is only ever told it as it starts and doesn't keep it."""
     if settings.stalwart_admin:
         return settings.stalwart_admin.partition(":")[2]
-    return read_or_make(settings.secrets_dir / "mailserver-admin.secret").decode()
+    file = settings.secrets_dir / "mailserver-admin.secret"
+    found = read_or_make(file, secrets.token_hex(32).encode()).decode()
+    if found.startswith(LOOKS_HASHED):
+        log.info("The mail server's administrator password was one it can't use: made a new one")
+        file.unlink(missing_ok=True)
+        found = read_or_make(file, secrets.token_hex(32).encode()).decode()
+    return found
 
 
 def admin_username(settings: Settings) -> str:

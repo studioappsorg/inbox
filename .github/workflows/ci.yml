@@ -35,6 +35,13 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: server/pyproject.toml
+      - name: A DNS server that answers
+        # GitHub's own never answers the DNSSEC lookups Stalwart makes each time it starts and each
+        # time its settings change, and it waits: 9 minutes of tests instead of 2.
+        run: |
+          sudo rm -f /etc/resolv.conf
+          printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee /etc/resolv.conf
+          getent hosts github.com
       - name: Stalwart, for the tests
         run: |
           curl -fsSL -o "$RUNNER_TEMP/stalwart.tgz" \
@@ -62,6 +69,13 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: server/pyproject.toml
+      - name: A DNS server that answers
+        # GitHub's own never answers the DNSSEC lookups Stalwart makes each time it starts and each
+        # time its settings change, and it waits: 9 minutes of tests instead of 2.
+        run: |
+          sudo rm -f /etc/resolv.conf
+          printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' | sudo tee /etc/resolv.conf
+          getent hosts github.com
       - name: Both mail servers and the upgrade tool
         run: |
           set -eu

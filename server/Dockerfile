@@ -4,8 +4,11 @@
 # mail server it runs beside it (mailboxes, IMAP, SMTP). StudioHub runs one container per app,
 # so they share this one; Inbox starts Stalwart, keeps it running and stops it for backups.
 
+# The first stages only build or download files, so they run on the building machine's own kind of
+# processor (BUILDPLATFORM) whichever the image is for: far quicker than imitating the other.
+
 # 1. The web app
-FROM node:22-slim AS web
+FROM --platform=$BUILDPLATFORM node:22-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -13,7 +16,7 @@ COPY web/ ./
 RUN npm run build
 
 # 2. Stalwart, unmodified, from its own release (AGPL-3.0; licence and source address kept below)
-FROM debian:bookworm-slim AS stalwart
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS stalwart
 ARG STALWART_VERSION=1.3.2
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
@@ -43,7 +46,7 @@ RUN set -eu; \
 
 # 2b. stalwart-migrate, unmodified (AGPL-3.0): moves a Stalwart 0.16 store to 1.x, once, when an
 #     install from before Inbox 0.15 first starts (studioapps/inbox/stalwart/upgrade.py)
-FROM debian:bookworm-slim AS migrate
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS migrate
 ARG MIGRATE_VERSION=1.1.0
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils && rm -rf /var/lib/apt/lists/*
@@ -62,6 +65,12 @@ RUN set -eu; \
     printf 'stalwart-migrate %s, unmodified.\nSource: https://github.com/stalwartlabs/stalwart-migrate/tree/v%s\n' \
       "${MIGRATE_VERSION}" "${MIGRATE_VERSION}" > /licence/SOURCE
 
+# 2c. What the server needs from PyPI, as a list of its own: the layer that installs it (minutes, for
+#     ARM) is then kept between releases until the list changes, not just the version beside it
+FROM --platform=$BUILDPLATFORM python:3.12-slim AS needs
+COPY server/pyproject.toml /
+RUN python -c "import tomllib; print(*tomllib.load(open('/pyproject.toml', 'rb'))['project']['dependencies'], sep='\n')" > /requirements.txt
+
 # 3. The Inbox server, serving the API and the web app, and running Stalwart
 FROM python:3.12-slim
 
@@ -75,9 +84,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && useradd --system --uid 10001 --home-dir /app inbox
 WORKDIR /app
 
+COPY --from=needs /requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt "setuptools>=69"
 COPY server/pyproject.toml server/README.md ./server/
 COPY server/studioapps/inbox ./server/studioapps/inbox
-RUN pip install --no-cache-dir ./server && mkdir -p /data && chown inbox /data
+RUN pip install --no-cache-dir --no-deps --no-build-isolation ./server && mkdir -p /data && chown inbox /data
 COPY --from=web /web/dist ./web
 COPY --from=stalwart /usr/local/bin/stalwart /usr/local/bin/stalwart
 COPY --from=stalwart /licence /usr/share/doc/stalwart
