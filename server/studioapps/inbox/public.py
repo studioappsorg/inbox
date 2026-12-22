@@ -44,7 +44,7 @@ def logo(name: str, request: Request) -> Response:
     from . import branding
 
     settings: Settings = request.app.state.settings
-    if settings.hub or not re.fullmatch(r"logo-[0-9a-f]{12}\.(png|jpg|gif|webp)", name):
+    if settings.hub or not re.fullmatch(r"logo(-dark)?-[0-9a-f]{12}\.(png|jpg|gif|webp)", name):
         return Response(status_code=404)
     conn = connect(settings.database_path)
     try:

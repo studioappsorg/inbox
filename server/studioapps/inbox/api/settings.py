@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import Response
@@ -92,25 +92,37 @@ def put_branding(
 
 @router.post("/branding/logo", summary="Upload the logo for Inbox's emails (PNG, JPEG, GIF or WebP)")
 async def put_logo(
-    conn: Db, settings: AppSettings, request: Request, _: OwnerPrincipal, file: Annotated[UploadFile, File()]
+    conn: Db,
+    settings: AppSettings,
+    request: Request,
+    _: OwnerPrincipal,
+    file: Annotated[UploadFile, File()],
+    kind: Literal["light", "dark"] = "light",
 ) -> dict[str, Any]:
+    """`kind=dark`: the one for dark backgrounds, shown on the sign-in page in dark mode."""
     _not_hub(settings)
     branding.ready(conn)
     data = await file.read(branding.LOGO_MAX + 1)
     try:
         with transaction(conn):
-            branding.set_logo(conn, settings, data)
+            branding.set_logo(conn, settings, data, kind)
     except branding.LogoProblem as exc:
         raise ProblemError(422, "bad-logo", str(exc), None) from exc
     return _all(conn, settings, request)
 
 
 @router.delete("/branding/logo", summary="Take the logo away (emails show the business's name)")
-def delete_logo(conn: Db, settings: AppSettings, request: Request, _: OwnerPrincipal) -> dict[str, Any]:
+def delete_logo(
+    conn: Db,
+    settings: AppSettings,
+    request: Request,
+    _: OwnerPrincipal,
+    kind: Literal["light", "dark"] = "light",
+) -> dict[str, Any]:
     _not_hub(settings)
     branding.ready(conn)
     with transaction(conn):
-        branding.remove_logo(conn)
+        branding.remove_logo(conn, kind)
     return _all(conn, settings, request)
 
 

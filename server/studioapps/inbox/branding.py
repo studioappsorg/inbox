@@ -15,9 +15,10 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field
 from studioapps.settings import Address, Branding, Profile, SettingsStore
 
-from . import emaillook
+from . import __version__, emaillook
 from .config import Settings
 from .db import now
+from .repositories import settings as stored
 
 LOGO_MAX = 1_000_000
 _TYPES = (
@@ -39,6 +40,8 @@ class BrandingIn(BaseModel):
     email_footer: Annotated[str, Field(max_length=1000)] = ""
     trading_name: Annotated[str, Field(max_length=200)] = ""
     address: Address = Field(default_factory=Address)
+    terms_url: Annotated[str, Field(max_length=500, pattern=r"^(https?://\S+)?$")] = ""
+    privacy_url: Annotated[str, Field(max_length=500, pattern=r"^(https?://\S+)?$")] = ""
 
 
 def ready(conn: sqlite3.Connection) -> SettingsStore:
@@ -55,12 +58,50 @@ def current(conn: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
     return {
         "from_hub": settings.hub,
         "logo": brand.logo_light,
+        "logo_dark": brand.logo_dark,
         "accent": brand.accent,
         "default_accent": emaillook.DEFAULT_ACCENT,
         "email_footer": brand.email_footer,
         "trading_name": profile.trading_name,
         "address": profile.address.model_dump(),
         "shown_name": emaillook.look(conn).name,
+        "terms_url": stored.get_group(conn, "legal", stored.Legal).terms_url,
+        "privacy_url": stored.get_group(conn, "legal", stored.Legal).privacy_url,
+        "site_url": settings.site_url,
+        "website_folder": (
+            (f"{settings.host_data_dir}/website" if settings.host_data_dir else str(settings.website_dir))
+            if settings.site_hosts
+            else ""
+        ),
+    }
+
+
+def legal_links(conn: sqlite3.Connection, settings: Settings) -> tuple[str, str]:
+    """Where the sign-in page's Terms and Privacy policy links go: the Owner's addresses, or the
+    website's own pages when Inbox serves one (website.py), or nowhere."""
+    legal = stored.get_group(conn, "legal", stored.Legal)
+    site = settings.site_url
+    return (
+        legal.terms_url or (f"{site}/terms" if site else ""),
+        legal.privacy_url or (f"{site}/privacy" if site else ""),
+    )
+
+
+def look_for_sign_in(conn: sqlite3.Connection, settings: Settings) -> dict[str, Any]:
+    """What the sign-in page shows before anyone's signed in: public by nature."""
+    look = emaillook.look(conn)
+    terms, privacy = legal_links(conn, settings)
+    brand: Branding = SettingsStore(conn).get("branding")
+    return {
+        "name": look.name,
+        "logo": look.logo,
+        "logo_dark": "" if brand.logo_dark.lower().endswith(".svg") else brand.logo_dark,
+        "accent": look.accent,
+        "accent_ink": emaillook.ink(look.accent),
+        "terms_url": terms,
+        "privacy_url": privacy,
+        "site_url": settings.site_url,
+        "version": __version__,
     }
 
 
@@ -75,6 +116,7 @@ def save(conn: sqlite3.Connection, body: BrandingIn) -> None:
     store.put(
         "profile", profile.model_copy(update={"trading_name": body.trading_name, "address": body.address})
     )
+    stored.put_group(conn, "legal", stored.Legal(terms_url=body.terms_url, privacy_url=body.privacy_url))
 
 
 def _kind(data: bytes) -> tuple[str, str]:
@@ -86,15 +128,21 @@ def _kind(data: bytes) -> tuple[str, str]:
     raise LogoProblem("Use a PNG, JPEG, GIF or WebP picture. (Most mail apps don't show SVG.)")
 
 
-def set_logo(conn: sqlite3.Connection, settings: Settings, data: bytes) -> str:
-    """Keep the picture and point the emails at it. Returns its address."""
+def _field(kind: str) -> str:
+    return "logo_dark" if kind == "dark" else "logo_light"
+
+
+def set_logo(conn: sqlite3.Connection, settings: Settings, data: bytes, kind: str = "light") -> str:
+    """Keep the picture and point the emails (light) or the sign-in page in dark mode (dark) at it.
+    Returns its address."""
     if len(data) > LOGO_MAX:
         raise LogoProblem("That picture is too big: keep the logo under 1 MB.")
     if not data:
         raise LogoProblem("That file is empty.")
     ext, mime = _kind(data)
-    name = f"logo-{hashlib.sha256(data).hexdigest()[:12]}.{ext}"
-    conn.execute("DELETE FROM brand_files")
+    prefix = "logo-dark" if kind == "dark" else "logo"
+    name = f"{prefix}-{hashlib.sha256(data).hexdigest()[:12]}.{ext}"
+    _forget(conn, kind)
     conn.execute(
         "INSERT INTO brand_files (name, type, data, created_at) VALUES (?, ?, ?, ?)",
         (name, mime, data, now()),
@@ -102,15 +150,22 @@ def set_logo(conn: sqlite3.Connection, settings: Settings, data: bytes) -> str:
     url = f"{settings.public_url}/p/logo/{name}"
     store = SettingsStore(conn)
     brand: Branding = store.get("branding")
-    store.put("branding", brand.model_copy(update={"logo_light": url}))
+    store.put("branding", brand.model_copy(update={_field(kind): url}))
     return url
 
 
-def remove_logo(conn: sqlite3.Connection) -> None:
-    conn.execute("DELETE FROM brand_files")
+def _forget(conn: sqlite3.Connection, kind: str) -> None:
+    if kind == "dark":
+        conn.execute("DELETE FROM brand_files WHERE name LIKE 'logo-dark-%'")
+    else:
+        conn.execute("DELETE FROM brand_files WHERE name NOT LIKE 'logo-dark-%'")
+
+
+def remove_logo(conn: sqlite3.Connection, kind: str = "light") -> None:
+    _forget(conn, kind)
     store = SettingsStore(conn)
     brand: Branding = store.get("branding")
-    store.put("branding", brand.model_copy(update={"logo_light": ""}))
+    store.put("branding", brand.model_copy(update={_field(kind): ""}))
 
 
 def logo_file(conn: sqlite3.Connection, name: str) -> sqlite3.Row | None:

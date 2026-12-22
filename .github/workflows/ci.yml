@@ -126,6 +126,12 @@ jobs:
           grep -q "mail.example.com" "$RUNNER_TEMP/ib/inbox.caddy"
           docker network create studioapps
           docker compose --project-directory "$RUNNER_TEMP/ib" config --quiet
+      - name: With the website at the email domain
+        run: |
+          bash install/install.sh --dry-run --website --dir "$RUNNER_TEMP/iw" --domain inbox.example.com --mail-domain example.com --yes < /dev/null
+          grep -q "^INBOX_SITE_HOSTS=example.com,www.example.com$" "$RUNNER_TEMP/iw/.env"
+          grep -q "inbox.example.com, mail.example.com, autoconfig.example.com, autodiscover.example.com, example.com, www.example.com {" "$RUNNER_TEMP/iw/inbox.caddy"
+          grep -q "INBOX_SITE_HOSTS:" "$RUNNER_TEMP/iw/compose.yml"
       - name: The pinned shared Caddy script is published, byte for byte
         run: |
           version=$(sed -n 's/^EDGE_VERSION="\(.*\)"$/\1/p' install/install.sh)

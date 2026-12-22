@@ -11,7 +11,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 from studioapps.auth import totp
 
-from .conftest import OWNER, Browser, Sink, sign_in
+from .conftest import OWNER, Browser, Sink, login, sign_in
 
 PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
@@ -55,9 +55,7 @@ def test_invitation(client: TestClient, owner: Browser, relay: Sink, domain: str
 
     # Not yet: no password works until they choose one.
     client.cookies.clear()
-    assert (
-        client.post("/api/v1/auth/login", json={"email": person["email"], "password": "-"}).status_code == 401
-    )
+    assert login(client, person["email"], "-").status_code == 401
     seen = client.post("/api/v1/auth/link", json={"purpose": "invite", "token": token})
     assert seen.status_code == 200 and seen.json()["email"] == f"ruby@{domain}"
     weak = client.post(
@@ -107,12 +105,7 @@ def test_forgotten_password(client: TestClient, owner: Browser, relay: Sink) -> 
     )
     assert done.status_code == 200, done.text
     client.cookies.clear()
-    assert (
-        client.post(
-            "/api/v1/auth/login", json={"email": OWNER["email"], "password": OWNER["password"]}
-        ).status_code
-        == 401
-    )
+    assert login(client, OWNER["email"], OWNER["password"]).status_code == 401
     sign_in(client, OWNER["email"], new)
 
 
@@ -137,7 +130,7 @@ def test_two_step_with_an_authenticator(client: TestClient, owner: Browser) -> N
     assert len(codes) == 10 and kept.json()["status"]["authenticator"]
 
     client.cookies.clear()
-    first = client.post("/api/v1/auth/login", json={"email": OWNER["email"], "password": OWNER["password"]})
+    first = login(client, OWNER["email"], OWNER["password"])
     assert first.status_code == 200 and "csrf_token" not in first.json()
     step = first.json()["two_step"]
     assert set(step["methods"]) == {"authenticator", "recovery"}
@@ -152,9 +145,7 @@ def test_two_step_with_an_authenticator(client: TestClient, owner: Browser) -> N
 
     # Too many wrong codes ends the sign-in.
     client.cookies.clear()
-    step = client.post(
-        "/api/v1/auth/login", json={"email": OWNER["email"], "password": OWNER["password"]}
-    ).json()
+    step = login(client, OWNER["email"], OWNER["password"]).json()
     for _ in range(5):
         client.post("/api/v1/auth/login/code", json={"token": step["two_step"]["token"], "code": "111111"})
     blocked = client.post(
@@ -227,3 +218,87 @@ def test_branding(client: TestClient, owner: Browser, settings: Any) -> None:
     assert look.logo == url and look.accent == "#c8f31d" and look.name == "Northbeam"
     assert "1 Quay St" in look.footer and "Thanks for working with us." in look.footer
     assert client.get("/p/logo/logo-000000000000.png").status_code == 404
+    owner = sign_in(client, OWNER["email"], OWNER["password"])
+    dark = owner.client.post(
+        "/api/v1/settings/branding/logo?kind=dark", files={"file": ("dark.png", PNG, "image/png")},
+        headers={"X-CSRF-Token": owner.csrf},
+    )  # fmt: skip
+    assert dark.status_code == 200 and "/p/logo/logo-dark-" in dark.json()["branding"]["logo_dark"]
+    assert dark.json()["branding"]["logo"] == url  # the light one stays
+    client.cookies.clear()
+    assert client.get("/api/v1/auth/look").json()["logo_dark"] == dark.json()["branding"]["logo_dark"]
+
+
+def test_two_steps(client: TestClient, owner: Browser, domain: str, monkeypatch: Any) -> None:
+    """The user name first, then the password with the first step's token, not too fast."""
+    from studioapps.inbox.api import auth
+
+    client.cookies.clear()
+    # No token, or someone else's, or a made-up one: start again.
+    other = client.post("/api/v1/auth/login/start", json={"username": "someone"}).json()["token"]
+    for token in (other, "1~abcdefabcdef"):
+        tried = client.post(
+            "/api/v1/auth/login",
+            json={"username": OWNER["email"], "password": OWNER["password"], "token": token},
+        )
+        assert tried.status_code == 422 and tried.json()["type"].endswith("sign-in-expired")
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"username": OWNER["email"], "password": OWNER["password"]}
+        ).status_code
+        == 422
+    )
+    # Faster than a person: refused.
+    monkeypatch.setattr(auth, "STEP_MIN_SECONDS", 30.0)
+    assert login(client, OWNER["email"], OWNER["password"]).status_code == 422
+    monkeypatch.setattr(auth, "STEP_MIN_SECONDS", 0.0)
+    # The first step says nothing about who exists.
+    assert client.post("/api/v1/auth/login/start", json={"username": "nobody-at-all"}).status_code == 200
+    # The part before the @ is enough for an address on the primary domain.
+    assert login(client, "olive", OWNER["password"]).status_code == 200
+
+
+def test_keep_me_signed_in(client: TestClient, owner: Browser) -> None:
+    client.cookies.clear()
+    kept = login(client, OWNER["email"], OWNER["password"])
+    assert "Max-Age" in kept.headers["set-cookie"]
+    client.cookies.clear()
+    brief = login(client, OWNER["email"], OWNER["password"], remember=False)
+    assert brief.status_code == 200 and "Max-Age" not in brief.headers["set-cookie"]
+
+
+def test_sign_in_look(client: TestClient, owner: Browser) -> None:
+    saved = owner.put("/settings/branding", {"accent": "#6d4aff", "terms_url": "https://example.org/terms"})
+    assert saved.status_code == 200, saved.text
+    client.cookies.clear()
+    look = client.get("/api/v1/auth/look").json()
+    assert look["accent"] == "#6d4aff" and look["accent_ink"] == "#ffffff"
+    assert look["terms_url"] == "https://example.org/terms" and look["privacy_url"] == ""
+    assert look["version"]
+
+
+def test_website_at_the_root_domain(settings: Any, server: Any) -> None:
+    from dataclasses import replace
+
+    from studioapps.inbox.app import create_app
+
+    site = replace(settings, site_hosts=("wicked-tests.email", "www.wicked-tests.email"))
+    with TestClient(create_app(site, server)) as web:
+        home = web.get("/", headers={"host": "wicked-tests.email"})
+        assert home.status_code == 200 and "Sign in to webmail" in home.text
+        assert (site.website_dir / "README.txt").exists()
+        assert "hasn't published its terms" in web.get("/terms", headers={"host": "wicked-tests.email"}).text
+        moved = web.get("/x", headers={"host": "www.wicked-tests.email"}, follow_redirects=False)
+        assert moved.status_code == 301 and moved.headers["location"] == "https://wicked-tests.email/x"
+        # Nothing of the app on the site's names.
+        assert web.get("/api/v1/auth/status", headers={"host": "wicked-tests.email"}).status_code == 404
+        # The owner's own site, once it's there.
+        (site.website_dir / "index.html").write_text("<h1>Our own site</h1>")
+        (site.website_dir / "terms.html").write_text("<h1>Our terms</h1>")
+        assert web.get("/", headers={"host": "wicked-tests.email"}).text == "<h1>Our own site</h1>"
+        assert web.get("/terms", headers={"host": "wicked-tests.email"}).text == "<h1>Our terms</h1>"
+        assert web.get("/../inbox.db", headers={"host": "wicked-tests.email"}).status_code == 404
+        # The app answers on its own name as before.
+        assert web.get("/api/v1/auth/status").status_code == 200
+        look = web.get("/api/v1/auth/look").json()
+        assert look["privacy_url"] == "https://wicked-tests.email/privacy"

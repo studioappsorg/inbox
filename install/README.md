@@ -15,7 +15,11 @@ It asks for Inbox's address and your email domain (what comes after the @), then
    [studio-edge](https://github.com/studioappsorg/studio-edge)), which holds ports 80 and 443 for
    every Studio app on the server;
 4. runs Inbox (and its mail server, inside the same container) behind it;
-5. adds the `inbox` command and a daily backup.
+5. adds the `inbox` command and a daily backup;
+6. when Inbox is on a subdomain of your email domain (`inbox.yourbakery.com.au`) and the domain
+   itself points at this server, serves a simple website there (`yourbakery.com.au`, and `www.`),
+   with its own certificate. Replace it with your own site by putting its files in
+   `/opt/studioapps/inbox/data/website`.
 
 Running it again is safe: it keeps your data and settings.
 
@@ -44,6 +48,8 @@ Running it again is safe: it keeps your data and settings.
 | `--image IMAGE` | The Inbox image to run |
 | `--yes` | Ask nothing (needs `--domain`) |
 | `--skip-dns-check` | Don't check the domain points here |
+| `--no-website` | Don't serve a website at the email domain |
+| `--website` | Serve it even if the check can't see the domain point here |
 | `--dry-run` | Write the files, install and start nothing |
 
 ## The `inbox` command

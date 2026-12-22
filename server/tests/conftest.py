@@ -244,9 +244,26 @@ class Browser:
         return self.client.request("DELETE", f"/api/v1{path}", headers=self._headers())
 
 
+def login(client: TestClient, username: str, password: str, *, remember: bool = True) -> Any:
+    """The sign-in page's two steps: the user name, then the password with the first step's token."""
+    token = client.post("/api/v1/auth/login/start", json={"username": username}).json()["token"]
+    return client.post(
+        "/api/v1/auth/login",
+        json={"username": username, "password": password, "token": token, "remember": remember},
+    )
+
+
+@pytest.fixture(autouse=True)
+def _quick_sign_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests sign in faster than a person could; test_signin.py checks the wait itself."""
+    from studioapps.inbox.api import auth
+
+    monkeypatch.setattr(auth, "STEP_MIN_SECONDS", 0.0)
+
+
 def sign_in(client: TestClient, email: str, password: str) -> Browser:
     client.cookies.clear()
-    response = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    response = login(client, email, password)
     assert response.status_code == 200, response.text
     return Browser(client, response.json()["csrf_token"])
 

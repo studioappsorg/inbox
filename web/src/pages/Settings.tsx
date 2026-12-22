@@ -706,6 +706,31 @@ function light(colour: string): boolean {
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.4;
 }
 
+function LogoSlot({ title, hint, url, kind, busy, run, onSaved }: {
+  title: string; hint: string; url: string; kind: 'light' | 'dark'; busy: boolean;
+  run: (work: () => Promise<unknown>) => Promise<boolean>; onSaved: (said: string) => void;
+}) {
+  const query = kind === 'dark' ? '?kind=dark' : '';
+  return (
+    <div class="branding__slot">
+      <b>{title}</b>
+      <span class="muted small">{hint}</span>
+      <div class={`branding__logo branding__logo--${kind}`}>{url ? <img src={url} alt="" /> : <span class="muted small">No logo</span>}</div>
+      <div class="row">
+        <label class="btn btn--plain">
+          {url ? 'Change' : 'Upload'}
+          <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            if (file) void run(async () => { await upload(`/settings/branding/logo${query}`, file); onSaved('Logo saved.'); });
+          }} />
+        </label>
+        {url && <Button variant="danger" busy={busy} onClick={() => void run(async () => { await api(`/settings/branding/logo${query}`, 'DELETE'); onSaved('Logo taken away.'); })}>Remove</Button>}
+      </div>
+    </div>
+  );
+}
+
 /** The look of Inbox's own emails (invitations, password resets, notices): on its own install,
  * set here; behind StudioHub, its Business settings. */
 function BrandingTab({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
@@ -714,6 +739,8 @@ function BrandingTab({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
   const [footer, setFooter] = useState(b.email_footer);
   const [trading, setTrading] = useState(b.trading_name);
   const [address, setAddress] = useState<BrandAddress>(b.address);
+  const [terms, setTerms] = useState(b.terms_url);
+  const [privacy, setPrivacy] = useState(b.privacy_url);
   const [saved, setSaved] = useState('');
   const [busy, error, run] = useAction();
   const setLine = (k: keyof BrandAddress) => (v: string) => setAddress({ ...address, [k]: v });
@@ -732,24 +759,18 @@ function BrandingTab({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
     <div class="branding">
       <div>
         <Card title="Logo">
-          <p class="muted">At the top of Inbox's emails: invitations, password resets and notices. PNG, JPEG, GIF or WebP, under 1 MB; about 400 pixels wide looks sharp. Without one, the business's name is shown.</p>
-          {b.logo && <div class="branding__logo"><img src={b.logo} alt="The logo" /></div>}
-          <div class="row">
-            <label class="btn btn--plain">
-              {b.logo ? 'Change the logo' : 'Upload a logo'}
-              <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => {
-                const file = e.currentTarget.files?.[0];
-                e.currentTarget.value = '';
-                if (file) void run(async () => { await upload('/settings/branding/logo', file); setSaved('Logo saved.'); onSaved(); });
-              }} />
-            </label>
-            {b.logo && <Button variant="danger" busy={busy} onClick={() => void run(async () => { await api('/settings/branding/logo', 'DELETE'); setSaved('Logo taken away.'); onSaved(); })}>Remove</Button>}
+          <p class="muted">At the top of Inbox's emails (invitations, password resets and notices) and of the sign-in page. PNG, JPEG, GIF or WebP, under 1 MB; about 400 pixels wide looks sharp. Without one, the business's name is shown.</p>
+          <div class="branding__logos">
+            <LogoSlot title="For light backgrounds" hint="Emails, and the sign-in page in light mode." url={b.logo} kind="light"
+                      busy={busy} run={run} onSaved={(said) => { setSaved(said); onSaved(); }} />
+            <LogoSlot title="For dark backgrounds" hint="The sign-in page in dark mode, usually with white words." url={b.logo_dark} kind="dark"
+                      busy={busy} run={run} onSaved={(said) => { setSaved(said); onSaved(); }} />
           </div>
         </Card>
         <form class="card form" onSubmit={(e) => {
           e.preventDefault();
           setSaved('');
-          void run(async () => { await api('/settings/branding', 'PUT', { accent, email_footer: footer, trading_name: trading, address }); setSaved('Saved.'); onSaved(); });
+          void run(async () => { await api('/settings/branding', 'PUT', { accent, email_footer: footer, trading_name: trading, address, terms_url: terms, privacy_url: privacy }); setSaved('Saved.'); onSaved(); });
         }}>
           <h2 class="card__title">Colour and footer</h2>
           <div class="form-grid">
@@ -772,10 +793,27 @@ function BrandingTab({ s, onSaved }: { s: AllSettings; onSaved: () => void }) {
             <Field label="Postcode" value={address.postcode} onValue={setLine('postcode')} autoComplete="postal-code" />
             <Field label="Country (2 letters)" value={address.country} onValue={(v) => setLine('country')(v.toUpperCase().slice(0, 2))} hint="Such as AU or NZ." />
           </div>
+          <h2 class="card__title">Terms and privacy</h2>
+          <p class="muted">Linked at the foot of the sign-in page.</p>
+          <div class="form-grid">
+            <Field label="Terms address" type="url" value={terms} onValue={setTerms}
+                   hint={b.site_url ? `Empty: ${b.site_url}/terms, on your website.` : 'Empty: no Terms link.'} />
+            <Field label="Privacy policy address" type="url" value={privacy} onValue={setPrivacy}
+                   hint={b.site_url ? `Empty: ${b.site_url}/privacy, on your website.` : 'Empty: no Privacy policy link.'} />
+          </div>
           {error && <Notice tone="error">{error}</Notice>}
           {saved && <Notice tone="success">{saved}</Notice>}
           <div><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
         </form>
+        {b.site_url && (
+          <Card title="Your website">
+            <p>Inbox serves a simple page at <a href={b.site_url} target="_blank" rel="noopener">{b.site_url}</a>, with your logo
+              and a link to sign in to webmail, until you put your own site there.</p>
+            <p class="muted">Copy your site's files (index.html and the rest) into this folder on the server:</p>
+            <CopyText text={b.website_folder} />
+            <p class="muted small">Its address and its certificate are already set up. A terms.html and privacy.html there are what the sign-in page's Terms and Privacy policy links show, unless you set other addresses above.</p>
+          </Card>
+        )}
       </div>
       <div class="branding__preview" aria-label="How Inbox's emails look">
         <p class="muted small">How Inbox's emails look</p>
