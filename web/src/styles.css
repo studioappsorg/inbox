@@ -790,6 +790,8 @@
 .help p { margin: 0; }
 
 .rail-wrap { display: contents; }
+/* An open menu or side panel goes over mail's windows and Contacts (100 and up, windows.tsx). */
+.app-bar:has(.app-menu.is-open), .drawer { z-index: 2000; }
 .phones-row { margin-bottom: 12px; }
 .phone-write { display: none; }
 
@@ -880,5 +882,7 @@
   .ui-modal:has(.email-editor) { width: 100%; }
 
   .cal__head { gap: 8px; }
+  .files__upload { display: none; } /* it floats instead */
+  .files__table .files__when { display: none; } /* room for the names; a file's own box says when */
   .notes { height: 100%; }
 }

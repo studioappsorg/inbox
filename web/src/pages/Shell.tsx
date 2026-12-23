@@ -8,7 +8,7 @@ import {
 } from '@studioapps/ui';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { HUB, Link, OWNER, match, navigate, ownerPath, usePath } from '../router';
+import { BASE, HUB, Link, OWNER, match, navigate, ownerPath, usePath } from '../router';
 import { useSession } from '../session';
 import { api, sizeText } from '../api';
 import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, VaultIcon } from '../icons';
@@ -42,6 +42,13 @@ export function Shell() {
   const contacts = raw === '/contacts' || raw.startsWith('/contacts/');
   const path = raw === '/' ? '/mail' : contacts ? before.split('?')[0]! : raw;
   const query = location.search;
+  // Contacts belongs to the screen it was opened over: going to another one closes it.
+  const area = path.split('/')[1];
+  const wasIn = useRef(area);
+  useEffect(() => {
+    if (wasIn.current !== area) closeContacts();
+    wasIn.current = area;
+  }, [area]);
 
   if (path === '/mail' || match('/mail/:box', path)) {
     return <MailScreen box={match('/mail/:box', path)?.box ?? null} />;
@@ -283,7 +290,6 @@ const FILES = true;
 function Rail({ path }: { path: string }) {
   const [count, setCount] = useState(unread);
   const contacts = useContactsOpen();
-  const phone = usePhone();
   useEffect(() => {
     const l = () => setCount(unread);
     unreadListeners.add(l);
@@ -291,10 +297,11 @@ function Rail({ path }: { path: string }) {
   }, []);
   const on = (tool: string) => path === `/${tool}` || path.startsWith(`/${tool}/`);
   return (
-    // On a phone Contacts fills the screen above these: pressing any other one closes it.
+    // Contacts is open over a screen: pressing that screen's own button closes it. (Going to another
+    // one closes it too, once there: Shell. Closing it first would take the phone's history back a step.)
     <div class="rail-wrap" onClickCapture={(e) => {
       const link = (e.target as HTMLElement).closest('a');
-      if (phone && contacts && link && !link.pathname.endsWith('/contacts')) closeContacts();
+      if (contacts && link && link.pathname.slice(BASE.length).split('/')[1] === path.split('/')[1]) closeContacts();
     }}>
     <ToolRail label="Mail, contacts, calendar, files, notes and My Vault" items={[
       { href: on('mail') ? '/mail' : lastPlace('mail', '/mail'), label: 'Mail', icon: <MailIcon />, count, active: on('mail') },
@@ -303,7 +310,7 @@ function Rail({ path }: { path: string }) {
       ...(FILES ? [{ href: on('files') ? '/files' : lastPlace('files', '/files'), label: 'Files', icon: <FilesIcon />, active: on('files') }] : []),
       { href: on('notes') ? '/notes' : lastPlace('notes', '/notes'), label: 'Notes', icon: <NotesIcon />, active: on('notes') },
       { href: '/vault', label: 'My Vault', icon: <VaultIcon />, active: on('vault') },
-    ].map((i) => (phone && contacts && i.href !== '/contacts' ? { ...i, active: false } : i))} />
+    ].map((i) => (contacts && i.href !== '/contacts' ? { ...i, active: false } : i))} />
     </div>
   );
 }

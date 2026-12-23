@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.44.1 (23 Dec 2026)
+
+- **Contacts closes when you go somewhere else.** Choosing Mail, Calendar, Files, Notes, My Vault or
+  a settings screen now closes it, as it does for everything else. On a phone, going from Contacts
+  to another tool no longer lands in Mail.
+- **The name menu opens over an open message or Contacts**, rather than behind it.
+- **An Upload button in Files**, under the list where files are dropped, so it's there when the left
+  panel is hidden. Dropping files in works as before. On a phone, file names have more room.
+
 ## 0.44.0 (23 Dec 2026)
 
 - **On a phone, Inbox works like an app.** One bar at the top and the tools along the bottom, with

@@ -20,6 +20,7 @@ import { Screen, rememberPlace } from './Shell';
 import { emailFiles } from './Mail';
 import { ShareBox } from '../files/Share';
 
+const UPLOAD = 52; // room kept under the list for the Upload button
 const ROW = 41;
 
 export function sizeText(n: number | null | undefined): string {
@@ -237,7 +238,7 @@ export function FilesScreen({ path }: { path: string }) {
           <ServerPages<FileNode>
             of={of}
             row={ROW}
-            head={38}
+            head={writable ? 38 + UPLOAD : 38}
             load={async (limit, offset) => {
               const got = await api<FilePage>(`/files/list/${encodeURIComponent(folder)}?position=${offset}&limit=${Math.min(limit, 200)}&sort=${sort}`);
               setCrumbs(got.path);
@@ -290,6 +291,9 @@ export function FilesScreen({ path }: { path: string }) {
               </table>
             )}
           </ServerPages>
+        )}
+        {!found && writable && (
+          <div class="files__upload"><Button variant="primary" onClick={() => picker.current?.click()}><Ic name="upload" /> Upload</Button></div>
         )}
         {selected.size > 0 && (
           <div class="actions files__actions">
