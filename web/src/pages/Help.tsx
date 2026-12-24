@@ -58,7 +58,7 @@ const TOPICS: Record<string, Topic> = {
     ),
   },
   rules: {
-    title: 'Rules',
+    title: 'Rules & forwarding',
     body: (
       <>
         <p>Rules sort your mail for you as it arrives.</p>
@@ -69,6 +69,12 @@ const TOPICS: Record<string, Topic> = {
         <h3>Good to know</h3>
         <p>Rules run from the top down. “Stop here” means the rules below it are skipped for that email. They apply to new mail,
           not to mail you already have.</p>
+        <h3>Forwarding</h3>
+        <p>Forwarding sends a copy of your mail to another address, like your Gmail or your bookkeeper's. Forward everything
+          at the top, or add a rule that forwards only what you choose.</p>
+        <p>A forwarded email shows who wrote it, and pressing Reply answers them. It comes from your address here, because other mail
+          providers turn away mail that claims to be from someone else. Junk isn't forwarded.</p>
+        <p>If you've encrypted your email, the copies you forward aren't encrypted.</p>
       </>
     ),
   },

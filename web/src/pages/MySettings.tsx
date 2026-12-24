@@ -1,4 +1,4 @@
-/** My settings: signature, the name on each address, out-of-office, rules, and phones. Everyone has these, owner or not. */
+/** My settings: signature, the name on each address, out-of-office, rules and forwarding, and phones. Everyone has these, owner or not. */
 
 import { Button, Card, Checkbox, CopyText, EmptyState, Field, Modal, Notice, PageHeader, Select, Tabs, TextArea, formatDate } from '@studioapps/ui';
 import { useRef, useState } from 'preact/hooks';
@@ -35,7 +35,7 @@ export function MySettings({ address }: { address: string }) {
           ...(ownAddresses ? [['/me/addresses', 'Addresses', () => <OwnAddresses />] as Parameters<typeof Tabs>[0]['tabs'][number]] : []),
           ['/me/names', 'Names', () => <SenderNames />],
           ['/me/away', 'Out of office', () => <Away prefs={prefs.data} onSaved={reload} />],
-          ['/me/rules', 'Rules', () => <Rules prefs={prefs.data} onSaved={reload} />],
+          ['/me/rules', 'Rules & forwarding', () => <RulesAndForwarding prefs={prefs.data} onSaved={reload} />],
           ['/me/calendar', 'Calendar', () => <CalendarPrefs />],
           ['/me/phones', 'Phones & apps', () => <Phones server={prefs.data.server} />],
           ['/me/privacy', 'Privacy', () => <Privacy />],
@@ -349,12 +349,46 @@ function Away({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
 
 const FIELDS: Array<[string, string]> = [['from', "It's from"], ['to', "It's to"], ['subject', 'The subject has']];
 const ACTIONS: Array<[string, string]> = [
-  ['move', 'Move it to the folder'], ['label', 'Label it'], ['read', 'Mark it read'], ['star', 'Star it'], ['delete', 'Delete it'],
+  ['move', 'Move it to the folder'], ['label', 'Label it'], ['read', 'Mark it read'], ['star', 'Star it'], ['forward', 'Forward it to'], ['delete', 'Delete it'],
 ];
 const NEW_FOLDER = '__new__';
 
+function RulesAndForwarding({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
+  return (
+    <>
+      <ForwardAll prefs={prefs} onSaved={onSaved} />
+      <Rules prefs={prefs} onSaved={onSaved} />
+    </>
+  );
+}
+
+/** Every new message, to another address. For only some of it, a rule does it (below). */
+function ForwardAll({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
+  const [all, setAll] = useState(prefs.forwarding);
+  const { busy, error, done, save } = useSave(prefs, onSaved);
+  const saved = prefs.forwarding;
+  return (
+    <Card title="Forward all my mail">
+      <form class="form" onSubmit={(e) => { e.preventDefault(); void save({ forwarding: { ...all, to: all.to.trim() } }); }}>
+        <Checkbox label="Forward every new email to another address" checked={all.enabled} onChecked={(v) => setAll({ ...all, enabled: v })} />
+        {all.enabled && (
+          <>
+            <Field label="Forward to" type="email" value={all.to} onValue={(v) => setAll({ ...all, to: v })} placeholder="you@gmail.com" required
+                   hint="Check it carefully: whoever has this address gets all your mail." />
+            <Checkbox label="Keep a copy in Inbox" checked={all.keep} onChecked={(v) => setAll({ ...all, keep: v })} />
+          </>
+        )}
+        {!all.enabled && <p class="muted">To forward only some emails, add a rule below and choose “Forward it to”.</p>}
+        {error && <Notice tone="error">{error}</Notice>}
+        {done && !error && <Notice tone="success">{saved.enabled ? `Saved. New mail is forwarded to ${saved.to}.` : 'Saved. Your mail isn’t being forwarded.'}</Notice>}
+        <div class="actions"><Button variant="primary" type="submit" busy={busy}>Save</Button></div>
+      </form>
+    </Card>
+  );
+}
+
 function Rules({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
-  const [rules, setRules] = useState<Rule[]>(prefs.rules.map((r) => ({ ...r, label: r.label ?? '' })));
+  const [rules, setRules] = useState<Rule[]>(prefs.rules.map((r) => ({ ...r, label: r.label ?? '', to: r.to ?? '' })));
   const [typing, setTyping] = useState<Set<number>>(new Set());
   const [boxes] = useLoad(() => api<{ data: MyBox[] }>('/mail'), []);
   const mine = boxes.state === 'ready' ? boxes.data.data.find((b) => !b.shared) ?? null : null;
@@ -387,6 +421,10 @@ function Rules({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
                     if (v === NEW_FOLDER) { setTyping(new Set(typing).add(n)); set(n, { folder: '' }); }
                     else set(n, { folder: v });
                   }} />)}
+              {r.action === 'forward' && (
+                <Field label="Address" type="email" value={r.to} onValue={(v) => set(n, { to: v.trim() })} placeholder="accounts@example.com" required
+                       hint="The email stays here too." />
+              )}
               {r.action === 'label' && (
                 <Select label="Label" value={r.label} onValue={(v) => set(n, { label: v })}
                         options={[['', 'Choose a label…'], ...labels.map((l): [string, string] => [l.id, l.name])]} />
@@ -399,7 +437,7 @@ function Rules({ prefs, onSaved }: { prefs: Prefs; onSaved: () => void }) {
           </fieldset>
         ))}
         <div class="actions">
-          <Button onClick={() => setRules([...rules, { field: 'from', contains: '', action: 'move', folder: '', label: '', stop: true }])}>Add a rule</Button>
+          <Button onClick={() => setRules([...rules, { field: 'from', contains: '', action: 'move', folder: '', label: '', to: '', stop: true }])}>Add a rule</Button>
           <Button variant="primary" type="submit" busy={busy}>Save</Button>
         </div>
         {error && <Notice tone="error">{error}</Notice>}

@@ -105,6 +105,20 @@ export interface Session {
   mailbox: { id: string; address: string; status: MailboxStatus } | null;
 }
 
+/** An address nobody uses any more but that can't be given to anyone yet. */
+export interface RemovedAddress {
+  address: string;
+  /** mailbox: freeing it deletes its mail. alias: another address of a removed mailbox. invited: kept
+   * for someone who hasn't accepted. */
+  kind: 'mailbox' | 'alias' | 'invited';
+  name: string;
+  mailbox: string | null;
+  mailbox_id: string | null;
+  status: 'forwarding' | 'disabled' | 'invited';
+  until: string | null;
+  used_bytes: number | null;
+}
+
 export interface AuthStatus { setup_required: boolean; hub?: boolean; user: Session | null }
 
 export type MailboxStatus = 'active' | 'disabled' | 'forwarding';
@@ -124,6 +138,8 @@ export interface Mailbox {
   members: Array<{ id: string; name: string; email: string }>;
   aliases: string[];
   forward_to: string | null;
+  /** Where its person forwards mail (`all`: all of it, rather than what a rule picks). */
+  forwards: Array<{ to: string; all: boolean }>;
   delete_after: string | null;
   devices: number;
   ready: boolean;
@@ -277,13 +293,17 @@ export interface DnsRecord {
 }
 
 export interface Rule {
-  field: 'from' | 'to' | 'subject'; contains: string; action: 'move' | 'read' | 'star' | 'delete' | 'label';
+  field: 'from' | 'to' | 'subject'; contains: string; action: 'move' | 'read' | 'star' | 'delete' | 'label' | 'forward';
   /** For move: the folder's path ("Inbox/Archive"). */
   folder: string;
   /** For label: the label's id. */
   label: string;
+  /** For forward: the address a copy goes to. */
+  to: string;
   stop: boolean;
 }
+/** All mail, to another address (`keep`: a copy stays here). */
+export interface Forwarding { enabled: boolean; to: string; keep: boolean }
 export interface OutOfOffice { enabled: boolean; subject: string; message: string; start: string | null; end: string | null }
 export interface ServerSettings {
   username: string;
@@ -294,7 +314,7 @@ export interface ServerSettings {
   calendars: string;
   contacts: string;
 }
-export interface Prefs { signature: string; /** For addresses that don't have the usual one; "": none. */ signatures: Record<string, string>; out_of_office: OutOfOffice; rules: Rule[]; address: string; server: ServerSettings }
+export interface Prefs { signature: string; /** For addresses that don't have the usual one; "": none. */ signatures: Record<string, string>; out_of_office: OutOfOffice; rules: Rule[]; forwarding: Forwarding; address: string; server: ServerSettings }
 
 export interface Device { id: string; label: string; kind: string; created_at: string }
 export interface NewDevice extends Device {

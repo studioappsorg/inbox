@@ -47,10 +47,13 @@ def taken(conn: sqlite3.Connection, local: str, domain_id: str, *, ignore_mailbo
         return "reserved for the mail server"
     domain = domain_id or None  # None: an install from before domains (and the unit tests)
     row = conn.execute(
-        "SELECT id, kind FROM mailboxes WHERE local_part = ? AND domain_id IS ? AND id != ?",
+        "SELECT id, kind, status, (SELECT active FROM users u WHERE u.id = user_id) AS used"
+        " FROM mailboxes WHERE local_part = ? AND domain_id IS ? AND id != ?",
         (local, domain, ignore_mailbox),
     ).fetchone()
     if row:
+        if row["kind"] == "person" and row["status"] != "active" and not row["used"]:
+            return "still kept for someone who's left (Mailboxes > Removed addresses)"
         return "a shared mailbox" if row["kind"] == "shared" else "someone else's address"
     row = conn.execute(
         "SELECT mailbox_id FROM aliases WHERE local_part = ? AND domain_id IS ? AND mailbox_id != ?",
