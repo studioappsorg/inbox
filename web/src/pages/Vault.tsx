@@ -113,10 +113,12 @@ function SetUp({ onDone }: { onDone: () => void }) {
       <p>Keep your passwords, PINs, cards and other private details in one place. {ONLY_YOU}</p>
       <p>Choose a <b>passphrase</b> for it: a few words only you would put together, different from your sign-in password.
         You'll enter it to see or copy a password.</p>
-      <Field label="Passphrase" type="password" value={passphrase} onValue={setPassphrase} autoComplete="new-password"
-             hint={passphrase ? `${rating.label}${passphrase.length < 12 ? ': use at least 12 characters' : ''}` : 'At least 12 characters'} />
-      <Field label="The same again" type="password" value={again} onValue={setAgain} autoComplete="new-password"
-             error={again && again !== passphrase ? "That isn't the same" : null} />
+      <div class="form-grid">
+        <Field label="Passphrase" type="password" value={passphrase} onValue={setPassphrase} autoComplete="new-password"
+               hint={passphrase ? `${rating.label}${passphrase.length < 12 ? ': use at least 12 characters' : ''}` : 'At least 12 characters'} />
+        <Field label="The same again" type="password" value={again} onValue={setAgain} autoComplete="new-password"
+               error={again && again !== passphrase ? "That isn't the same" : null} />
+      </div>
       {error && <Notice tone="error">{error}</Notice>}
       <div class="row"><Button type="submit" variant="primary" disabled={!ok} busy={busy}>Next</Button></div>
     </form>

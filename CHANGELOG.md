@@ -17,6 +17,11 @@
 - **Fixed:** when a mailbox that leavers' mail was forwarded to is deleted, that forwarding stops.
 - Switching a mailbox off stops any forwarding its person set up; switching it on starts it again.
 
+## 0.44.2 (23 Dec 2026)
+
+- **My Vault is as wide as Files**, setting it up included.
+- **Upload is centred** under the drop area in Files.
+
 ## 0.44.1 (23 Dec 2026)
 
 - **Contacts closes when you go somewhere else.** Choosing Mail, Calendar, Files, Notes, My Vault or
