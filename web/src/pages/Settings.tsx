@@ -10,7 +10,7 @@ import {
 } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
 import {
-  api, apiUrl, sizeText, upload, type AllSettings, type BrandAddress, type DnsRecord, type Domain, type DomainList, type Export, type Mailbox, type User,
+  api, apiUrl, sizeText, upload, type AllSettings, type BrandAddress, type DnsRecord, type Domain, type DomainList, type Export, type Mailbox, type User, type RemovedAddress,
 } from '../api';
 import { HUB, OWNER, OWNER_LABEL, navigate, ownerPath } from '../router';
 import { useSession } from '../session';
@@ -277,6 +277,7 @@ function Mailboxes({ s }: { s: AllSettings }) {
   const [again, setAgain] = useState(0);
   const [open, setOpen] = useState<Mailbox | null>(null);
   const [adding, setAdding] = useState(false);
+  const [removed, setRemoved] = useState(false);
   const [exports, reloadExports] = useLoad(() => api<{ data: Export[] }>('/exports'), [again]);
   const changed = () => setAgain((n) => n + 1);
   if (!s.mail.domain) return <Notice>Choose your domain first (the Domains tab).</Notice>;
@@ -284,6 +285,7 @@ function Mailboxes({ s }: { s: AllSettings }) {
     <>
       <div class="toolbar">
         <Button variant="primary" onClick={() => setAdding(true)}>Shared mailbox</Button>
+        <Button onClick={() => setRemoved(true)}>Removed addresses</Button>
         <span class="toolbar__link muted">Default size {s.mailboxes.default_quota_gb} GB · leavers forwarded {s.mailboxes.forward_days} days</span>
       </div>
       <ServerPages<Mailbox>
@@ -320,8 +322,66 @@ function Mailboxes({ s }: { s: AllSettings }) {
         </Card>
       )}
       {open && <MailboxBox mailbox={open} onClose={() => { setOpen(null); changed(); }} />}
+      {removed && <RemovedBox onClose={() => { setRemoved(false); changed(); }} />}
       {adding && <SharedBox onClose={() => { setAdding(false); changed(); }} />}
     </>
+  );
+}
+
+function whyKept(a: RemovedAddress): string {
+  const until = a.until ? formatDate(a.until).split(',')[0] : '';
+  if (a.kind === 'invited') return `Kept for someone you've invited, until ${until}`;
+  if (a.kind === 'alias') return `Another address of ${a.mailbox}`;
+  if (a.status === 'disabled') return 'Removed. Mailbox switched off, mail kept';
+  return `Removed. Its mailbox will be deleted on ${until}`;
+}
+
+/** Addresses of people who've gone (and invitations not accepted), freed here to use again. */
+function RemovedBox({ onClose }: { onClose: () => void }) {
+  const [list, reload] = useLoad(() => api<{ data: RemovedAddress[] }>('/mailboxes/removed'), []);
+  const [asking, setAsking] = useState<RemovedAddress | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, error, run] = useAction();
+  const rows = list.state === 'ready' ? list.data.data : [];
+  const free = (a: RemovedAddress, confirm = '') => run(async () => {
+    setNote('');
+    await api('/mailboxes/removed/free', 'POST', { address: a.address, confirm });
+    setAsking(null);
+    setNote(`${a.address} can be used again.`);
+    reload();
+  });
+  return (
+    <Modal title="Removed addresses" intro="Addresses still kept after someone was removed. Free one to use it again now." onClose={onClose}>
+      <div class="ui-modal__body">
+        {list.state === 'loading' && <p class="muted">Loading…</p>}
+        {list.state === 'error' && <Notice tone="error">{list.error}</Notice>}
+        {list.state === 'ready' && !rows.length && <p class="muted">None. Every address that isn't in use is free.</p>}
+        {rows.length > 0 && (
+          <ul class="plain-list removed">
+            {rows.map((a) => (
+              <li key={a.address}>
+                <div>
+                  <strong>{a.address}</strong>{a.kind === 'mailbox' && a.name && <span class="muted"> {a.name}</span>}
+                  <div class="muted">{whyKept(a)}{a.used_bytes ? ` · ${sizeText(a.used_bytes)} of mail` : ''}</div>
+                </div>
+                {a.kind === 'mailbox'
+                  ? <Button variant="danger" onClick={() => setAsking(a)}>Delete and free</Button>
+                  : <Button busy={busy} onClick={() => void free(a)}>Free</Button>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {error && !asking && <Notice tone="error">{error}</Notice>}
+        {note && !error && <Notice tone="success">{note}</Notice>}
+      </div>
+      {asking && (
+        <ConfirmDangerous title={`Delete ${asking.address}?`} confirmText={asking.address} action="Delete its mail and free it" busy={busy} error={error}
+                          onCancel={() => setAsking(null)} onConfirm={() => void free(asking, asking.address)}>
+          <p>The old mailbox, all its mail and any other addresses it has are deleted for good, and nothing more is forwarded. The address can then be
+            given to someone else, who gets an empty mailbox and any new mail sent to it. If you might need the old mail, export a copy first: open the mailbox in the list.</p>
+        </ConfirmDangerous>
+      )}
+    </Modal>
   );
 }
 
@@ -416,6 +476,9 @@ function MailboxBox({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => voi
           }))}>Save</Button>
         </div>
         {m.kind === 'shared' && <Members chosen={members} onChange={setMembers} />}
+        {m.forwards.length > 0 && (
+          <p class="muted">Forwards {m.forwards.map((f) => `${f.all ? 'all mail' : 'some mail'} to ${f.to}`).join(', ')}.</p>
+        )}
         <h3 class="side-title">Other addresses that arrive here</h3>
         <ul class="plain-list">
           {m.aliases.map((a) => (
@@ -626,7 +689,7 @@ function RemovePerson({ person, people, onClose }: { person: User; people: User[
         void run(async () => { await api(`/users/${person.id}/remove`, 'POST', { forward_to: forward || null }); onClose(); });
       }}>
         <div class="ui-modal__body">
-          <p>They can't sign in any more, and their phones stop. Their new mail is forwarded for 90 days, then their mailbox is deleted. You can export a copy under Mailboxes before then.</p>
+          <p>They can't sign in any more, and their phones stop. Their new mail is forwarded for 90 days, then their mailbox is deleted. You can export a copy under Mailboxes before then, or free their address sooner with Removed addresses.</p>
           <Select label="Forward their new mail to" value={forward} onValue={setForward}
                   options={[...others.map((p) => [p.mailbox!.id, `${p.name} (${p.mailbox!.address})`] as [string, string]), ['', 'Nobody']]} />
           {error && <Notice tone="error">{error}</Notice>}

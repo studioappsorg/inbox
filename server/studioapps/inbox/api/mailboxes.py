@@ -11,7 +11,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import Field
 
-from .. import export, mailboxes, own_addresses
+from .. import export, mailboxes, own_addresses, removed
 from ..db import transaction
 from ..deps import AppSettings, Db, OwnerPrincipal
 from ..errors import ProblemError, not_found
@@ -36,6 +36,23 @@ def list_mailboxes(
         [*args, max(1, min(limit, 200)), max(offset, 0)],
     ).fetchall()
     return {"data": [mailboxes.public(conn, r, used) for r in rows], "total": total}
+
+
+@router.get("/removed", summary="Removed addresses that can't be used again yet")
+def list_removed(request: Request, conn: Db, _: OwnerPrincipal) -> dict[str, Any]:
+    return {"data": removed.listed(conn, mailboxes.usage(request.app.state.mail, conn))}
+
+
+class FreeIn(Strict):
+    address: Annotated[str, Field(min_length=3, max_length=318)]
+    confirm: Annotated[str, Field(max_length=318)] = ""
+    """For a mailbox's own address, whose mail is deleted with it: the address, typed by the Owner."""
+
+
+@router.post("/removed/free", summary="Free a removed address, to use it again")
+def free_removed(body: FreeIn, request: Request, conn: Db, _: OwnerPrincipal) -> dict[str, Any]:
+    removed.free(request.app.state.mail, conn, body.address, body.confirm)
+    return {"data": removed.listed(conn, mailboxes.usage(request.app.state.mail, conn))}
 
 
 @router.get("/{mailbox_id}", summary="One mailbox")

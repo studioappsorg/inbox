@@ -19,6 +19,9 @@
 .app-bar__who { color: var(--ui-muted); font-size: 14px; padding: 0 6px; }
 .danger { color: var(--ui-danger); }
 .plain-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.removed li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 6px 0; }
+.removed li > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.removed button { white-space: nowrap; }
 .inline-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 6px 0 12px; }
 .inline-form .field { flex: 1; min-width: 200px; }
 .check--inline { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; }

@@ -96,6 +96,12 @@ def create_user(conn: sqlite3.Connection, *, email: str, name: str, password: st
     return user_id
 
 
+def release_email(conn: sqlite3.Connection, email: str) -> None:
+    """Someone who's been removed keeps their row, and so the email they signed in with. Let it go
+    when it's wanted for someone new. Call inside a transaction."""
+    conn.execute("DELETE FROM users WHERE email = ? AND active = 0", (email,))
+
+
 def public_user(row: sqlite3.Row) -> dict[str, Any]:
     found = {k: row[k] for k in ("id", "email", "name", "role", "created_at", "last_login_at")}
     found["active"] = bool(row["active"])

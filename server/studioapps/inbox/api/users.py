@@ -129,6 +129,7 @@ def add_user(
             raise ProblemError(422, "weak-password", "Choose a stronger password", problem)
     try:
         with transaction(conn):
+            accounts.release_email(conn, email)
             user_id = accounts.create_user(
                 conn, email=email, name=body.name, password=body.password or "-", role=body.role
             )

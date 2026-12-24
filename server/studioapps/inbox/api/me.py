@@ -3,26 +3,22 @@ phones (app passwords)."""
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import time
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from .. import devices, domains, labels, mailboxes, own_addresses, sieve, signatures
+from .. import devices, domains, mailboxes, own_addresses, rules, signatures
 from ..db import now, transaction
 from ..deps import AppSettings, Db, UserPrincipal
 from ..errors import ProblemError
 from ..repositories import settings as stored
 from ..schemas import Strict
-from ..stalwart.client import SIEVE, JmapError, MailServerDown, set_result
+from ..stalwart.client import JmapError, MailServerDown
 
 router = APIRouter(prefix="/me", tags=["My mail settings"])
-
-_SIEVE_USING = ("urn:ietf:params:jmap:core", SIEVE, "urn:ietf:params:jmap:blob")
-AWAY_KEY = "away"
 
 
 def _mine(conn: sqlite3.Connection, user_id: str) -> sqlite3.Row:
@@ -32,28 +28,10 @@ def _mine(conn: sqlite3.Connection, user_id: str) -> sqlite3.Row:
     return row
 
 
-class Prefs(BaseModel):
-    signature: str = Field(default="", max_length=3_000_000)
-    """HTML: text, links and pictures (kept as data: in it, so they go out with each message)."""
-    """HTML, added under new messages and replies."""
-    out_of_office: sieve.OutOfOffice = Field(default_factory=sieve.OutOfOffice)
-    rules: list[sieve.Rule] = Field(default_factory=list, max_length=100)
-
-
-def _load(conn: sqlite3.Connection, mailbox_id: str) -> Prefs:
-    row = conn.execute("SELECT * FROM mail_prefs WHERE mailbox_id = ?", (mailbox_id,)).fetchone()
-    if row is None:
-        return Prefs()
-    data = json.loads(row["rules"] or "[]")
-    if isinstance(data, list):  # rules only, before out-of-office was kept beside them
-        data = {"rules": data}
-    return Prefs.model_validate({"signature": row["signature"], **data})
-
-
-@router.get("/prefs", summary="My signature, out-of-office and rules")
+@router.get("/prefs", summary="My signature, out-of-office, rules and forwarding")
 def get_prefs(conn: Db, person: UserPrincipal, settings: AppSettings) -> dict[str, Any]:
     row = _mine(conn, person.id)
-    prefs = _load(conn, row["id"])
+    prefs = rules.load(conn, row["id"])
     return {
         **prefs.model_dump(mode="json"),
         "signatures": signatures.chosen(conn, row["id"]),
@@ -62,61 +40,18 @@ def get_prefs(conn: Db, person: UserPrincipal, settings: AppSettings) -> dict[st
     }
 
 
-def _install_script(request: Request, conn: sqlite3.Connection, row: sqlite3.Row, text: str) -> None:
-    """The person's one active Sieve script, replaced (or removed when there's nothing to do)."""
-    jmap = mailboxes.login(request.app.state.mail, conn, row)
-    account = jmap.account_id
-    scripts = jmap.one("SieveScript/get", {"accountId": account}, using=_SIEVE_USING)["list"]
-    have = next((s for s in scripts if s["name"] == sieve.SCRIPT_NAME), None)
-    if not text:
-        if have:
-            jmap.one("SieveScript/set", {"accountId": account, "destroy": [have["id"]]}, using=_SIEVE_USING)
-        return
-    blob = jmap.upload(account, text.encode(), "application/sieve")["blobId"]
-    check = jmap.one("SieveScript/validate", {"accountId": account, "blobId": blob}, using=_SIEVE_USING)
-    if check.get("error"):
-        raise ProblemError(
-            422, "bad-rules", "Those rules couldn't be used", str(check["error"].get("description", ""))
-        )
-    if have:
-        answer = jmap.one(
-            "SieveScript/set",
-            {
-                "accountId": account,
-                "update": {have["id"]: {"blobId": blob}},
-                "onSuccessActivateScript": have["id"],
-            },
-            using=_SIEVE_USING,
-        )
-        set_result(answer, have["id"], action="updated")
-    else:
-        answer = jmap.one(
-            "SieveScript/set",
-            {
-                "accountId": account,
-                "create": {"s": {"name": sieve.SCRIPT_NAME, "blobId": blob}},
-                "onSuccessActivateScript": "#s",
-            },
-            using=_SIEVE_USING,
-        )
-        set_result(answer, "s")
-
-
-@router.put("/prefs", summary="Save my signature, out-of-office and rules")
+@router.put("/prefs", summary="Save my signature, out-of-office, rules and forwarding")
 def put_prefs(
-    body: Prefs, request: Request, conn: Db, person: UserPrincipal, settings: AppSettings
+    body: rules.Prefs, request: Request, conn: Db, person: UserPrincipal, settings: AppSettings
 ) -> dict[str, Any]:
     row = _mine(conn, person.id)
-    before = _load(conn, row["id"])
-    mine = {r["id"]: r["keyword"] for r in labels.of_box(conn, row["id"])}
-    for rule in body.rules:
-        if rule.action == "label" and rule.label not in mine:
-            raise ProblemError(422, "no-label", "A rule's label isn't there any more", "Choose another.")
-        if rule.action == "move" and not rule.folder.strip("/ "):
-            raise ProblemError(422, "no-folder", "Choose a folder for each rule that moves mail", None)
-    if (before.rules, before.out_of_office) != (body.rules, body.out_of_office):
+    before = rules.load(conn, row["id"])
+    if "forwarding" not in body.model_fields_set:
+        body.forwarding = before.forwarding
+    rules.check(conn, row, body, before)
+    if rules.dump(before) != rules.dump(body):
         try:
-            _install_script(request, conn, row, sieve.script(body.rules, body.out_of_office, mine))
+            rules.install(request.app.state.mail, conn, row, body)
         except (JmapError, MailServerDown) as exc:
             raise mailboxes.problem_from(exc) from None
     with transaction(conn):
@@ -124,14 +59,13 @@ def put_prefs(
             "INSERT INTO mail_prefs (mailbox_id, signature, rules, updated_at) VALUES (?, ?, ?, ?)"
             " ON CONFLICT (mailbox_id) DO UPDATE SET signature = excluded.signature, rules = excluded.rules,"
             " updated_at = excluded.updated_at",
-            (
-                row["id"],
-                signatures.cleaned(body.signature),
-                json.dumps({"rules": [r.model_dump(mode="json") for r in body.rules],
-                            "out_of_office": body.out_of_office.model_dump(mode="json")}),
-                now(),
-            ),
-        )  # fmt: skip
+            (row["id"], signatures.cleaned(body.signature), rules.dump(body), now()),
+        )
+        if rules.targets(before) != rules.targets(body):
+            to = ", ".join(rules.targets(body)) or "nobody"
+            stored.event(
+                conn, "forwarding.changed", f"{mailboxes.address_of(conn, row)} now forwards to {to}"
+            )
     return get_prefs(conn, person, settings)
 
 

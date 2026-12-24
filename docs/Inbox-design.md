@@ -103,6 +103,8 @@ Follows the Studio Apps rules: a web app, not a web site; no page scrolling on d
 - Labels (**Built:** 0.3.0): a mailbox's labels, each with a name and colour, are in Inbox's database (`labels`); a message has one when it carries the label's keyword (`lbl_…`, the label's id in lower case) in Stalwart. So labels go with a message between folders, are shared in a shared mailbox, are searched with `hasKeyword`, and show on phones as IMAP flags. Renaming changes only the database; deleting takes the keyword off every message first.
 - Junk: "Not junk" and "Junk" buttons that train Stalwart's filter
 - Settings (per user): signature, out-of-office (Sieve vacation), simple rules (Sieve), app passwords
+- Forwarding (0.45.0): all mail, or a rule's, sent on by the same Sieve script (rules.py, sieve.py). Outside the business it is rewritten From the mailbox with Reply-To the writer, because sending providers only take the business's own domains
+- Removed addresses (0.45.0): owners free an address kept after someone has gone, or for an invitation (removed.py)
 - Settings (Owner): domain status and DNS checks, quotas, aliases, shared mailboxes, retention
 - Live updates: JMAP push (WebSocket or EventSource) so new mail appears without refreshing
 

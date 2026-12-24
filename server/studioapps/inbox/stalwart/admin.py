@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..config import Settings
+from ..sieve import MAX_FORWARDS
 from .client import ADMIN_USING, Jmap, JmapError, Login, as_list, as_set, set_result
 from .process import admin_password, admin_username
 
@@ -251,8 +252,19 @@ def configure_server(settings: Settings, jmap: Jmap) -> bool:
         _one(jmap, "x:SystemSettings/set", {"update": {"singleton": {"defaultHostname": host}}})
     _align_upload_limit(jmap)
     _allow_sharing(jmap)
+    _allow_forwards(jmap)
     reload(jmap)
     return restart
+
+
+def _allow_forwards(jmap: Jmap) -> None:
+    """How many addresses a person's script can send one message on to: Stalwart allows one, and
+    counts out-of-office replies among the messages it sends."""
+    want = {"maxRedirects": MAX_FORWARDS, "maxOutMessages": MAX_FORWARDS + 2}
+    found = _one(jmap, "x:SieveUserInterpreter/get", {"ids": ["singleton"]})["list"]
+    if found and any(int(found[0].get(k) or 0) < v for k, v in want.items()):
+        answer = _one(jmap, "x:SieveUserInterpreter/set", {"update": {"singleton": want}})
+        set_result(answer, "singleton", action="updated")
 
 
 def _allow_sharing(jmap: Jmap) -> None:

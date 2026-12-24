@@ -107,6 +107,8 @@ def login(server: MailServer, conn: sqlite3.Connection, row: sqlite3.Row) -> Jma
 
 
 def public(conn: sqlite3.Connection, row: sqlite3.Row, used: dict[str, int] | None = None) -> dict[str, Any]:
+    from . import rules
+
     domain = domains.name_of(conn, row["domain_id"])
     aliases = addresses_of(conn, row)[1:]
     person = None
@@ -149,6 +151,7 @@ def public(conn: sqlite3.Connection, row: sqlite3.Row, used: dict[str, int] | No
         "members": members,
         "aliases": aliases,
         "forward_to": forward,
+        "forwards": rules.forwards(conn, row["id"]) if row["status"] == "active" else [],
         "delete_after": row["delete_after"],
         "devices": devices,
         "ready": bool(row["server_id"]),
@@ -301,6 +304,8 @@ def rename(
 ) -> None:
     """A new address (and perhaps domain). The old one keeps working as an alias, so nothing
     sent to it is lost."""
+    from . import rules
+
     row = get(conn, mailbox_id)
     new_local = new_local.strip().lower()
     old_domain = row["domain_id"]
@@ -349,6 +354,7 @@ def rename(
         raise problem_from(exc) from None
     server.forget(old_address)
     domains.refresh_catch_alls(server, conn, mailbox_id)
+    rules.try_refresh(server, conn, mailbox_id)  # forwarded mail is From the new address
 
 
 def push_aliases(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> None:
@@ -540,11 +546,18 @@ def _revoke_devices(server: MailServer, conn: sqlite3.Connection, row: sqlite3.R
 
 
 def disable(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> None:
-    """Their Inbox access was taken away: mail keeps arriving and is kept; phones stop working."""
+    """Their Inbox access was taken away: mail keeps arriving and is kept; phones stop working, and
+    so does any forwarding they set up (the business's mail mustn't go on leaving with them)."""
+    from . import rules
+
     row = get(conn, mailbox_id)
     if row["status"] != "active":
         return
     _revoke_devices(server, conn, row)
+    try:
+        rules.refresh(server, conn, mailbox_id, forward=False)
+    except (JmapError, MailServerDown) as exc:
+        raise problem_from(exc) from None
     with transaction(conn):
         conn.execute(
             "UPDATE mailboxes SET status = 'disabled', updated_at = ? WHERE id = ?", (now(), mailbox_id)
@@ -553,6 +566,8 @@ def disable(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> No
 
 
 def enable(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> None:
+    from . import rules
+
     row = get(conn, mailbox_id)
     if row["status"] == "active":
         return
@@ -565,6 +580,7 @@ def enable(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> Non
             (now(), mailbox_id),
         )
         stored.event(conn, "mailbox.enabled", f"{row['local_part']}@ switched back on")
+    rules.try_refresh(server, conn, mailbox_id)
 
 
 # ---------------------------------------------------------------------------- when someone goes
@@ -582,14 +598,15 @@ def _set_forward_script(
     """Every new message redirected to `target` (None: stop). A Sieve script in the mailbox, run
     by the mail server as mail arrives. It replaces the person's own rules, which no longer
     matter once they've gone."""
+    from . import rules
+
     jmap = login(server, conn, row)
+    if target is None:
+        rules.remove_script(jmap, FORWARD_SCRIPT)
+        return
     account = jmap.account_id
     scripts = jmap.one("SieveScript/get", {"accountId": account}, using=_SIEVE_USING)["list"]
     have = next((s for s in scripts if s["name"] == FORWARD_SCRIPT), None)
-    if target is None:
-        if have:
-            jmap.one("SieveScript/set", {"accountId": account, "destroy": [have["id"]]}, using=_SIEVE_USING)
-        return
     quoted = target.replace("\\", "").replace('"', "")
     blob = _upload_script(
         jmap, f'# Forwarding by Inbox until this mailbox is deleted\nredirect "{quoted}";\n'
@@ -700,6 +717,12 @@ def delete(server: MailServer, conn: sqlite3.Connection, mailbox_id: str) -> Non
     """Gone from the mail server, with all its mail. Its address becomes free."""
     row = get(conn, mailbox_id)
     address = address_of(conn, row)
+    # Leavers' mail stops coming to it: whoever has the address next mustn't get theirs.
+    for other in conn.execute("SELECT * FROM mailboxes WHERE forward_to = ?", (mailbox_id,)).fetchall():
+        try:
+            _set_forward_script(server, conn, other, None)
+        except (NotReady, JmapError, MailServerDown) as exc:
+            raise problem_from(exc) from None
     if row["kind"] == "shared":
         members = [
             r["user_id"]

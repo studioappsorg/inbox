@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.45.0 (24 Dec 2026)
+
+- **Forward your mail.** My settings > Rules & forwarding, for everyone: forward every new email to
+  another address, keeping a copy in Inbox or not, or add a rule that forwards only what it picks
+  ("Forward it to"). Up to 5 addresses. Outside the business, a forwarded email comes from your
+  address here and shows who wrote it, and Reply goes to them: sending providers turn away mail
+  From anyone else's domain. Junk and returned mail aren't forwarded, and mail can't go round in
+  a loop. An Owner sees where a mailbox forwards when they open it, and in Activity.
+- **Removed addresses can be used again.** Owner > Mailboxes > Removed addresses (owners only) lists
+  the addresses still kept after someone was removed, or for an invitation not accepted. Freeing
+  a mailbox's address deletes it and its mail, once the address is typed; its other addresses can
+  be freed on their own.
+- **Fixed:** someone new couldn't be given a removed person's address even after the old mailbox was
+  deleted ("Already here").
+- **Fixed:** when a mailbox that leavers' mail was forwarded to is deleted, that forwarding stops.
+- Switching a mailbox off stops any forwarding its person set up; switching it on starts it again.
+
 ## 0.44.2 (23 Dec 2026)
 
 - **My Vault is as wide as Files**, setting it up included.
