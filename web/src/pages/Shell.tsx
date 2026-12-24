@@ -20,7 +20,7 @@ import { MailScreen } from './Mail';
 import { MySettings } from './MySettings';
 import { SettingsScreen } from './Settings';
 import { VaultScreen } from './Vault';
-import { Appearance, PaletteIcon } from './Appearance';
+import { Appearance } from './Appearance';
 import { SettingsHelp } from './Help';
 import { badge, usePhone } from '../phone';
 
@@ -104,11 +104,13 @@ export function AppBar({ left }: { left: string }) {
   }, []);
   const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
   const owner = session.user.role === 'owner';
-  // The business's own area: only Owners see it.
-  const items: ToolbarItem[] = [
+  // On its own, these are in the menu under your name, as in every Studio App. Behind StudioHub that
+  // menu is the hub's, so they stay here. The business's own area: only Owners see it.
+  const items: ToolbarItem[] = HUB ? [
     { href: '/me/signature', label: 'My settings', also: ['/me'] },
-    ...(owner ? [HUB ? settingsItem(ownerPath('domain'), true, null, 'Settings') : { href: ownerPath('people'), label: 'Owner', also: [OWNER] }] : []),
-  ];
+    ...(owner ? [settingsItem(ownerPath('domain'), true, null, 'Settings')] : []),
+  ] : [];
+  const inMenu = path.startsWith('/me') || path === OWNER || path.startsWith(OWNER + '/');
   const name = session.user.name || session.user.email;
   const swap = () => setTheme(theme === 'dark' ? 'light' : 'dark');
   const box = appearance && <Appearance onClose={() => setAppearance(false)} />;
@@ -129,10 +131,10 @@ export function AppBar({ left }: { left: string }) {
             <Menu align="right" path={path} buttonClass="phone-bar__who" label={<><span class="sr-only">Menu: </span><span class="avatar">{initials(name)}</span></>}>
               <p class="phone-bar__name"><strong>{name}</strong>{session.mailbox && <span>{session.mailbox.address}</span>}</p>
               <MenuLink href="/me/signature" label="My settings" />
+              {!HUB && session.mailbox && <MenuLink href="/me/account" label="Account" />}
               {owner && <MenuLink href={ownerPath(HUB ? 'domain' : 'people')} label={HUB ? 'Settings' : 'Owner'} />}
               <MenuAction label={theme === 'dark' ? 'Light mode' : 'Dark mode'} onClick={swap} />
               {!HUB && <MenuAction label="Appearance" onClick={() => setAppearance(true)} />}
-              {!HUB && <MenuLink href="/me/account" label="Account" />}
               {!HUB && <MenuAction label="Sign out" onClick={() => void signOut()} />}
             </Menu>
           }
@@ -155,14 +157,11 @@ export function AppBar({ left }: { left: string }) {
             <Ic name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
           {!HUB && (
-            <button type="button" class="app-bar__link app-bar__button" onClick={() => setAppearance(true)}
-                    aria-label="Appearance" title="Appearance: colours, text size and buttons">
-              <PaletteIcon />
-            </button>
-          )}
-          {!HUB && (
-            <Menu label={name} align="right" path={path}>
+            <Menu label={name} align="right" path={path} active={inMenu}>
+              <MenuLink href="/me/signature" label="My settings" />
               {session.mailbox && <MenuLink href="/me/account" label="Account" />}
+              {owner && <MenuLink href={ownerPath('people')} label="Owner" />}
+              <MenuAction label="Appearance" onClick={() => setAppearance(true)} />
               <MenuAction label="Sign out" onClick={() => void signOut()} />
             </Menu>
           )}

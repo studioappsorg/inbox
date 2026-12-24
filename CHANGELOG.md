@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.46.0 (24 Dec 2026)
+
+- **Everything about you is under your name.** On its own install, the menu at the end of the top bar now
+  has My settings, Account, Owner (for owners), Appearance and Sign out, the same as in Pages. The
+  rest of the bar is clear: Help, light or dark, and your name. On a phone it's behind your initials,
+  as before. Behind StudioHub nothing changes.
+
 ## 0.45.0 (24 Dec 2026)
 
 - **Forward your mail.** My settings > Rules & forwarding, for everyone: forward every new email to

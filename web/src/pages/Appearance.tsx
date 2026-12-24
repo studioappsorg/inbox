@@ -1,4 +1,4 @@
-/** Appearance: the palette button's box in the top bar, for Inbox on its own. Everything StudioHub's
+/** Appearance, from the menu under your name, for Inbox on its own. Everything StudioHub's
  * Appearance has: light or dark, the backgrounds, the accent colour, text size and which side
  * buttons sit, with small previews of light and dark. Each choice shows, and saves, straight away. */
 
@@ -7,20 +7,6 @@ import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { look, saveLook, useLook, type Look, type Mode } from '../look';
 import { describe } from '../ui';
-
-/** The palette: a drawing in the colour of the text around it. */
-export function PaletteIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-         stroke-linejoin="round" aria-hidden="true">
-      <path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z" />
-      <circle cx="7.5" cy="11" r="1.2" fill="currentColor" stroke="none" />
-      <circle cx="10" cy="7.3" r="1.2" fill="currentColor" stroke="none" />
-      <circle cx="14.5" cy="7.3" r="1.2" fill="currentColor" stroke="none" />
-      <circle cx="17.2" cy="11" r="1.2" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
 
 export function Appearance({ onClose }: { onClose: () => void }) {
   const kit = look();
