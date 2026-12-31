@@ -1,6 +1,6 @@
 /**
- * My Vault's encryption, the browser's half (docs/Vault-Design.md §2). Layer 2: secrets are locked
- * here, with a key only the person's passphrase (or their recovery code) unlocks, before anything
+ * My Vault's encryption, the browser's half (docs/Vault-Design.md §2). Layer 2: everything in an item but
+ * its name and kind is locked here, with a key only the person's passphrase (or their recovery code) unlocks, before anything
  * reaches the server. The server then seals everything again with Inbox's own key (layer 1).
  *
  *   passphrase ─ Argon2id ─► passphrase key ─┐

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.46.0 (31 Dec 2026)
+
+- **My Vault locks everything but names.** Websites, usernames and email addresses, bank details,
+  card expiry dates and all notes are now locked with your passphrase, as passwords already were, so
+  nobody else can read them, Inbox's server included. While My Vault is locked only each item's name
+  and kind (login, card…) show.
+- **What you've already saved is locked the same way** the first time you open My Vault after
+  updating. There's nothing to do.
+- Opening an item asks for your passphrase if My Vault is locked. Searching looks in names while it's
+  locked, and in websites, usernames and notes too once it's open.
+- When My Vault locks itself after 15 minutes, an item left open on the screen closes.
+- Every item needs a name. A login used to take its website's, which would now be readable.
+
 ## 0.45.1 (31 Dec 2026)
 
 - **"Couldn't reach Inbox" no longer takes over the mail screen.** One missed refresh (a computer
