@@ -8,12 +8,12 @@
 import { Ic } from '../icons';
 import { Button, Notice } from '@studioapps/ui';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, upload, sizeText, who, type Contact, type DraftBody, type MessageDetail, type MyBox, type Prefs, type Uploaded } from '../api';
+import { api, ApiError, upload, sizeText, who, type Contact, type DraftBody, type MessageDetail, type MyBox, type Prefs, type Uploaded } from '../api';
 import { contactsOf } from './Contacts';
 import { useSession } from '../session';
 import { RichEditor } from '../editor';
 import { Unreachable } from '../reach';
-import { addressesText, describe, parseAddresses } from '../ui';
+import { addressesText, describe, parseAddresses, UserError } from '../ui';
 import { FilesPicker } from '../files/Picker';
 import { openSealed } from '../crypto/unlock';
 import { MailWindow, type Place } from '../windows';
@@ -160,6 +160,8 @@ export function Compose({ start, boxes, onClose, onDraft, place, onFront }: {
 }
 
 const AUTOSAVE_MS = 10_000;
+/** Waits before asking again whether a message went. */
+const SEND_AGAIN_MS = [1000, 3000, 6000, 10_000];
 
 const newSaveId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -184,6 +186,9 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
   const saving = useRef<Promise<boolean> | null>(null);
   /** Being sent or discarded: no more saving. */
   const finished = useRef(false);
+  /** Once sending has been tried: its name, and what it said. */
+  const sending = useRef<{ id: string; words: string } | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const [kept, setKept] = useState<{ at: Date } | { problem: string } | null>(null);
   const [error, setError] = useState<string | null>(ready.error);
   const [busy, setBusy] = useState<'' | 'send' | 'save' | 'upload'>('');
@@ -226,6 +231,23 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
     if (old && old.box !== from) void api(`/mail/${old.box}/messages/change`, 'POST', { ids: [old.id], trash: true }).catch(() => undefined);
   };
 
+  /** What the message says, to tell whether it's been changed since. */
+  const words = (b: DraftBody) => JSON.stringify([b.to, b.cc, b.bcc, b.subject, b.html, b.attachments]);
+
+  /** It had gone already, though its answer never came. False: it's been changed since, so what's here
+   * is kept, as a new message. */
+  const wentBefore = (now: string): boolean => {
+    const same = sending.current?.words === now;
+    sending.current = null;
+    draft.current = null;
+    lost.current = [];
+    if (same) return true;
+    changed.current = true;
+    setKept(null);
+    setError('This was already sent, without your latest changes. Sending now sends a second email.');
+    return false;
+  };
+
   const send = async () => {
     const b = body();
     if (!b) return;
@@ -235,7 +257,26 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
     finished.current = true;
     try {
       await saving.current;
-      await api(`/mail/${from}/send`, 'POST', body());
+      const whole = body()!;
+      const now = words(whole);
+      for (let n = 0; ; n++) {
+        const tried = sending.current;
+        const send_id: string = tried?.id ?? newSaveId();
+        sending.current = tried ?? { id: send_id, words: now };
+        try {
+          const done = await api<{ before: boolean }>(`/mail/${from}/send`, 'POST', { ...whole, send_id, send_again: tried !== null });
+          if (done.before && !wentBefore(now)) { finished.current = false; return; }
+          break;
+        } catch (e) {
+          // An answer that says no: it wasn't sent. Anything else may have been, so it's asked again.
+          if (e instanceof ApiError && e.status < 500 && !tried) sending.current = null;
+          if (!(e instanceof Unreachable)) throw e;
+          const wait = SEND_AGAIN_MS[n];
+          if (wait === undefined) throw new UserError("Couldn't reach Inbox to check this was sent. Press Send to try again: it won't be sent twice.");
+          setWaiting(true);
+          await new Promise((next) => setTimeout(next, wait));
+        }
+      }
       changed.current = false;
       tidy(draft.current);
       onClose(true);
@@ -243,6 +284,7 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
       finished.current = false;
       setError(describe(e));
     } finally {
+      setWaiting(false);
       setBusy('');
     }
   };
@@ -258,7 +300,12 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
     changed.current = false; // what's typed from here on is for the next save
     const work = (async () => {
       try {
-        const saved = await api<{ id: string }>(`/mail/${box}/drafts`, 'POST', { ...b, save_id });
+        const tried = sending.current;
+        const saved = await api<{ id: string; sent: boolean }>(`/mail/${box}/drafts`, 'POST', { ...b, save_id, ...(tried ? { send_id: tried.id } : {}) });
+        if (saved.sent) {
+          if (wentBefore(words(b))) { finished.current = true; onClose(true); }
+          return true;
+        }
         tidy(draft.current);
         draft.current = { id: saved.id, box };
         lost.current = lost.current.filter((l) => l.box !== box);
@@ -401,7 +448,8 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
         <div class="ui-modal__foot">
           <Button variant="primary" type="submit" busy={busy === 'send'} disabled={busy !== '' && busy !== 'send'}>Send</Button>
           <Button busy={busy === 'save'} disabled={busy === 'send'} onClick={() => void save(false)}>Save draft</Button>
-          {busy === 'upload' ? <span class="muted">Attaching…</span>
+          {waiting ? <span class="muted compose__kept" role="status">Checking it went…</span>
+            : busy === 'upload' ? <span class="muted">Attaching…</span>
             : kept && <span class="muted compose__kept" role="status">{'at' in kept
               ? <><Ic name="check" /> <span class="compose__kept-more">Draft saved</span> {kept.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</>
               : <span title={kept.problem}><span class="compose__kept-more">Draft</span> not saved yet<span class="compose__kept-more">: trying again</span></span>}</span>}

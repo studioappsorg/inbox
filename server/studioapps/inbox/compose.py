@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import hashlib
 import html as htmllib
 import re
 import secrets
+import threading
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Annotated, Any
 from urllib.parse import unquote
@@ -69,6 +72,11 @@ class Draft(BaseModel):
     lost_saves: list[Annotated[str, Field(pattern=SAVE_ID)]] = Field(default_factory=list, max_length=50)
     """Earlier saves of it that never got an answer (the connection dropped): they may have been made
     all the same, and are replaced too, so trying again can't leave a second draft behind."""
+    send_id: str | None = Field(default=None, pattern=SAVE_ID)
+    """The browser's own name for sending this message, kept as its Message-ID. Saving a draft gives it
+    too once sending has been tried, in case it went after all."""
+    send_again: bool = False
+    """Sending was tried before with this `send_id` and its answer never came: it may have gone."""
     from_address: EmailStr | None = None
     """Which of the mailbox's addresses it's From (its own, or an alias on any of the
     business's domains). Empty: the mailbox's own address."""
@@ -287,6 +295,54 @@ def _replaced(b: Box, draft: Draft, drafts_id: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def sent_before(b: Box, draft: Draft) -> str | None:
+    """The sent message this one already went as (its answer was lost), and no draft left of it."""
+    if not draft.send_id:
+        return None
+    ids = b.jmap.one(
+        "Email/query",
+        {
+            "accountId": b.account,
+            "filter": {"inMailbox": folder_by_role(b, "sent")},
+            "sort": [{"property": "receivedAt", "isAscending": False}],
+            "limit": 100,
+        },
+    )["ids"]
+    recent = b.jmap.one("Email/get", {"accountId": b.account, "ids": ids, "properties": ["id", "messageId"]})
+    for e in recent["list"]:
+        if any(str(m).split("@", 1)[0] == f"sent-{draft.send_id}" for m in e.get("messageId") or []):
+            if old := _replaced(b, draft, folder_by_role(b, "drafts")):
+                b.jmap.one("Email/set", {"accountId": b.account, "destroy": old})
+            return str(e["id"])
+    return None
+
+
+_sending: dict[str, tuple[threading.Lock, int]] = {}
+_sending_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def one_at_a_time(send_id: str | None) -> Iterator[None]:
+    """Trying again waits for the first try to finish, if it's still going: the browser gave up on it,
+    but Inbox may be sending it this moment."""
+    if not send_id:
+        yield
+        return
+    with _sending_lock:
+        lock, using = _sending.get(send_id, (threading.Lock(), 0))
+        _sending[send_id] = (lock, using + 1)
+    try:
+        with lock:
+            yield
+    finally:
+        with _sending_lock:
+            using = _sending[send_id][1] - 1
+            if using:
+                _sending[send_id] = (lock, using)
+            else:
+                del _sending[send_id]
+
+
 def save_draft(b: Box, draft: Draft, sender_name: str) -> str:
     drafts_id = folder_by_role(b, "drafts")
     email = _email(b, draft, sender_name, drafts_id)
@@ -310,10 +366,10 @@ def send(b: Box, draft: Draft, sender_name: str) -> dict[str, Any]:
     drafts_id = folder_by_role(b, "drafts")
     sent_id = folder_by_role(b, "sent")
     identity_id = identity(b, sender_name, sender(b, draft))
-    create: dict[str, Any] = {
-        "accountId": b.account,
-        "create": {"m": _email(b, draft, sender_name, drafts_id)},
-    }
+    message = _email(b, draft, sender_name, drafts_id)
+    if draft.send_id:
+        message["messageId"] = [f"sent-{draft.send_id}@{sender(b, draft).rsplit('@', 1)[-1]}"]
+    create: dict[str, Any] = {"accountId": b.account, "create": {"m": message}}
     if old := _replaced(b, draft, drafts_id):
         create["destroy"] = old
     submit = {

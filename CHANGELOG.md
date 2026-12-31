@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.48.3 (1 Jan 2027)
+
+- **A sent email no longer leaves its draft behind.** If the connection dropped, or a phone switched
+  apps, just after pressing Send, the email went but Inbox didn't hear that it had. It kept the
+  message open and autosave put the draft back. It now checks, then closes the message as sent.
+- **Pressing Send again can't send it twice.** Inbox recognises a message that already went, even if
+  the first try is still under way. If you've changed it since, it says so.
+
 ## 0.48.2 (1 Jan 2027)
 
 - **Encrypted drafts with attachments open again.** They failed with "Couldn't reach Inbox" or
