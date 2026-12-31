@@ -14,7 +14,7 @@ import html as htmllib
 import re
 import secrets
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import unquote
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -49,6 +49,9 @@ class Attachment(BaseModel):
     type: str = Field(default="application/octet-stream", max_length=200)
 
 
+SAVE_ID = r"^[A-Za-z0-9-]{16,64}$"
+
+
 class Draft(BaseModel):
     to: list[Address] = Field(default_factory=list, max_length=MAX_RECIPIENTS)
     cc: list[Address] = Field(default_factory=list, max_length=MAX_RECIPIENTS)
@@ -61,6 +64,11 @@ class Draft(BaseModel):
     forward_of: str | None = Field(default=None, max_length=100)
     draft_id: str | None = Field(default=None, max_length=100)
     """The draft this replaces, removed once the new one is saved or sent."""
+    save_id: str | None = Field(default=None, pattern=SAVE_ID)
+    """The browser's own name for this save, kept as the draft's Message-ID."""
+    lost_saves: list[Annotated[str, Field(pattern=SAVE_ID)]] = Field(default_factory=list, max_length=50)
+    """Earlier saves of it that never got an answer (the connection dropped): they may have been made
+    all the same, and are replaced too, so trying again can't leave a second draft behind."""
     from_address: EmailStr | None = None
     """Which of the mailbox's addresses it's From (its own, or an alias on any of the
     business's domains). Empty: the mailbox's own address."""
@@ -254,11 +262,39 @@ def _email(b: Box, draft: Draft, sender_name: str, drafts_id: str) -> dict[str, 
     return {k: v for k, v in email.items() if v is not None}
 
 
+def _save_name(b: Box, save_id: str) -> str:
+    return f"draft-{save_id}@{b.address.rsplit('@', 1)[-1]}"
+
+
+def _replaced(b: Box, draft: Draft, drafts_id: str) -> list[str]:
+    """The drafts this one takes the place of."""
+    found = [draft.draft_id] if draft.draft_id else []
+    if draft.lost_saves:
+        names = {_save_name(b, s) for s in draft.lost_saves}
+        ids = b.jmap.one(
+            "Email/query",
+            {
+                "accountId": b.account,
+                "filter": {"inMailbox": drafts_id},
+                "sort": [{"property": "receivedAt", "isAscending": False}],
+                "limit": 100,
+            },
+        )["ids"]
+        recent = b.jmap.one(
+            "Email/get", {"accountId": b.account, "ids": ids, "properties": ["id", "messageId"]}
+        )["list"]
+        found += [e["id"] for e in recent if names & set(e.get("messageId") or [])]
+    return list(dict.fromkeys(found))
+
+
 def save_draft(b: Box, draft: Draft, sender_name: str) -> str:
     drafts_id = folder_by_role(b, "drafts")
-    args: dict[str, Any] = {"accountId": b.account, "create": {"d": _email(b, draft, sender_name, drafts_id)}}
-    if draft.draft_id:
-        args["destroy"] = [draft.draft_id]
+    email = _email(b, draft, sender_name, drafts_id)
+    if draft.save_id:
+        email["messageId"] = [_save_name(b, draft.save_id)]
+    args: dict[str, Any] = {"accountId": b.account, "create": {"d": email}}
+    if old := _replaced(b, draft, drafts_id):
+        args["destroy"] = old
     try:
         answer = b.jmap.one("Email/set", args)
         return str(set_result(answer, "d")["id"])
@@ -278,8 +314,8 @@ def send(b: Box, draft: Draft, sender_name: str) -> dict[str, Any]:
         "accountId": b.account,
         "create": {"m": _email(b, draft, sender_name, drafts_id)},
     }
-    if draft.draft_id:
-        create["destroy"] = [draft.draft_id]
+    if old := _replaced(b, draft, drafts_id):
+        create["destroy"] = old
     submit = {
         "accountId": b.account,
         "create": {"s": {"identityId": identity_id, "emailId": "#m"}},

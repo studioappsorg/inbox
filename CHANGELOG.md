@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.48.0 (31 Dec 2026)
+
+- **Drafts save themselves**, every 10 seconds while there's something new, and straight away when
+  Inbox goes out of sight (switching apps on a phone, say). The window says when the draft was last
+  saved, or that it's trying again. A half-typed address is left out until it's finished.
+- **Notes don't lose changes when the connection drops.** A save that failed used to be forgotten
+  until you typed again, and lost if you opened another note. Now it's kept and tried again every
+  few seconds, even if you've gone to Mail, and the note says it isn't saved yet.
+- **Closing the page with something unsaved asks first**, for messages and notes.
+- Trying again never leaves a second copy, even when the first save worked and only its answer was lost.
+- Moving a saved draft to another mailbox with From no longer leaves the old one behind.
+
 ## 0.47.0 (31 Dec 2026)
 
 - **Notifications for new email and calendar reminders**, on phones and computers, even when Inbox is

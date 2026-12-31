@@ -21,7 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, apiUrl, sizeText, upload, type MyBox, type Uploaded } from '../api';
 import { pictureData } from '../editor';
 import { navigate } from '../router';
-import { describe, useAction, useLoad } from '../ui';
+import { describe, passing, useAction, useLoad } from '../ui';
 import { openSealed, pgp, requestUnlock } from '../crypto/unlock';
 import { reach } from '../reach';
 import { Screen, rememberPlace } from './Shell';
@@ -177,6 +177,20 @@ function BoxFolders({ box, titled, current, again, onEdit, onDrop }: {
   );
 }
 
+/** What's being saved for each mailbox. Kept outside the screen, so an edit that couldn't be saved yet goes
+ * on being tried after going to Mail, say, and is there to finish before the note opens again. */
+interface Saver { timer: number | null; pending: Open | null; running: Promise<void> | null }
+const savers = new Map<string, Saver>();
+function saverOf(box: string): Saver {
+  let found = savers.get(box);
+  if (!found) savers.set(box, (found = { timer: null, pending: null, running: null }));
+  return found;
+}
+window.addEventListener('beforeunload', (e) => {
+  if ([...savers.values()].some((s) => s.pending || s.running)) e.preventDefault();
+});
+const TRY_AGAIN_MS = 5000;
+
 function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
   box: MyBox; folder: NoteFolder | null; root: NoteFolder | null; folders: NoteFolder[]; deleted: boolean; again: number;
   onChanged: () => void;
@@ -201,17 +215,22 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
   useEffect(() => { void reloadList(); }, [folder?.id, deleted, words, again]);
 
   // ---- saving as you type
-  const saver = useRef<{ timer: number | null; pending: Open | null; running: Promise<void> | null }>({ timer: null, pending: null, running: null });
+  const saver = useRef(saverOf(box.id));
+  saver.current = saverOf(box.id);
+  /** Why the last changes aren't saved, while they aren't. */
+  const [unsaved, setUnsaved] = useState<string | null>(null);
   const openRef = useRef<Open | null>(null);
   openRef.current = open;
 
-  const flush = async (): Promise<void> => {
+  /** Save what's been typed. False: it couldn't be, so it's kept, and tried again if that may help. */
+  const flush = async (): Promise<boolean> => {
     const s = saver.current;
     if (s.timer) { clearTimeout(s.timer); s.timer = null; }
-    if (s.running) await s.running;
+    while (s.running) await s.running;
     const note = s.pending;
     s.pending = null;
-    if (!note) return;
+    if (!note) return true;
+    let done = true;
     s.running = (async () => {
       try {
         const empty = !textOf(note.html).trim() && !note.html.includes('<img') && !note.attachments.length;
@@ -230,14 +249,39 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
           return deleted ? rest : sortNotes([saved, ...rest]);
         });
         onChangedQuietly();
+        setUnsaved(null);
       } catch (e) {
-        setError(describe(e));
+        done = false;
+        s.pending ??= note; // unless something newer has been typed since
+        setUnsaved(passing(e) ? "They're kept here, and saved as soon as Inbox can be reached." : `${describe(e)} They're kept here while this page is open.`);
+        if (passing(e) && !s.timer) s.timer = window.setTimeout(() => { s.timer = null; void flush(); }, TRY_AGAIN_MS);
       } finally {
         s.running = null;
       }
     })();
     await s.running;
+    return done;
   };
+  /** Before showing something else in the note's place. False: stay with it. */
+  const settled = async (): Promise<boolean> => {
+    if (await flush()) return true;
+    if (!confirm("Your last changes to this note aren't saved yet. Leave it and lose them?")) return false;
+    drop();
+    return true;
+  };
+  const drop = () => {
+    const s = saver.current;
+    if (s.timer) { clearTimeout(s.timer); s.timer = null; }
+    s.pending = null;
+    setUnsaved(null);
+  };
+  useEffect(() => {
+    // Left unsaved when this screen was last open: finished first, so the list is right.
+    if (saver.current.pending || saver.current.running) void flush().then((ok) => { if (ok) void reloadList(); });
+    const online = () => { if (saver.current.pending) void flush(); };
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, []);
   const changedFolders = useRef(false);
   const onChangedQuietly = () => { changedFolders.current = true; };
   useEffect(() => () => { void flush().then(() => changedFolders.current && onChanged()); }, []);
@@ -254,7 +298,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
   };
 
   const choose = async (n: NoteSummary) => {
-    await flush();
+    if (!(await settled())) return;
     setLoading(true);
     setError(null);
     try {
@@ -291,10 +335,11 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
   };
   const phone = usePhone();
   const fresh = async () => {
-    await flush();
+    if (!(await settled())) return;
     setOpen({ id: null, uuid: newUuid(), folder: folder?.id ?? root?.id ?? null, pinned: false, html: '', deleted: false, attachments: [], locked: false });
   };
-  useBackCloses(phone && open !== null, () => void flush().then(() => setOpen(null)));
+  const shut = () => void settled().then((ok) => { if (ok) setOpen(null); });
+  useBackCloses(phone && open !== null, shut);
   const [needKey, setNeedKey] = useState(false);
   const toggleLock = () =>
     run(async () => {
@@ -330,6 +375,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
       await flush();
       const id = saver.current.pending?.id ?? open.id;
       if (id) await api(`/notes/${box.id}/delete`, 'POST', { ids: [id] });
+      drop(); // so a save still waiting can't bring it back
       setOpen(null);
       await reloadList();
       onChanged();
@@ -345,7 +391,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
   const pin = () =>
     run(async () => {
       if (!open) return;
-      await flush();
+      if (!(await flush())) return;
       const id = openRef.current?.id;
       if (!id) return;
       await api(`/notes/${box.id}/${id}/pin`, 'POST', { pinned: !open.pinned });
@@ -355,7 +401,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
   const moveTo = (to: string) =>
     run(async () => {
       if (!open) return;
-      await flush();
+      if (!(await flush())) return;
       const id = openRef.current?.id;
       if (!id) { setOpen((o) => (o ? { ...o, folder: to } : o)); return; }
       await api(`/notes/${box.id}/move`, 'POST', { ids: [id], folder: to });
@@ -400,10 +446,11 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
       </section>
       <section class="notes__open" aria-label="The note">
         {error && <Notice tone="error">{error}</Notice>}
+        {unsaved && <Notice tone="warning">Your last changes aren't saved yet. {unsaved}</Notice>}
         {open ? (
           <>
             <div class="notes__tools">
-              <button type="button" class="btn notes__back" onClick={() => void flush().then(() => setOpen(null))} aria-label="Back to the notes"><Ic name="chevron-left" /> Notes</button>
+              <button type="button" class="btn notes__back" onClick={shut} aria-label="Back to the notes"><Ic name="chevron-left" /> Notes</button>
               {open.deleted ? (
                 <>
                   <Button busy={busy} onClick={() => void restore()}>Put back</Button>

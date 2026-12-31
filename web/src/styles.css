@@ -875,6 +875,8 @@
   .reader__actions .act__short { display: block; }
   .mail-window .reader { flex: 1; min-height: 0; }
   /* Send stays above the keyboard: along the top, under the title. */
+  .compose__kept { font-size: 13px; white-space: nowrap; }
+  .compose__kept-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .mail-window .compose .ui-modal__foot { order: -1; padding: 8px 14px; border-top: 0; border-bottom: 1px solid var(--ui-border); }
   .mail-window .compose .ui-modal__body { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   .compose__tools { flex-wrap: nowrap; margin-left: -14px; margin-right: -14px; padding: 0 14px 4px; overflow-x: auto; scrollbar-width: none; }
@@ -890,4 +892,16 @@
   .files__upload { display: none; } /* it floats instead */
   .files__table .files__when { display: none; } /* room for the names; a file's own box says when */
   .notes { height: 100%; }
+}
+
+/* Writing on a narrow phone: Send, Save draft, when it was saved and Discard stay on one line. */
+@media (max-width: 392px) {
+  .mail-window .compose .ui-modal__foot { padding-inline: 10px; gap: 6px; }
+  .mail-window .compose .ui-modal__foot .btn { padding-inline: 9px; font-size: 14px; }
+  .compose__kept { font-size: 12px; }
+}
+@media (max-width: 340px) {
+  .compose__kept svg { display: none; }
+  .mail-window .compose .ui-modal__foot { gap: 4px; }
+  .mail-window .compose .ui-modal__foot .btn { padding-inline: 6px; }
 }
