@@ -252,7 +252,7 @@ def test_the_web_app_page_runs_only_its_own_scripts(tmp_path: Path) -> None:
         assert policy["script-src"].startswith("'self' 'wasm-unsafe-eval'")
         assert "'unsafe-inline'" not in policy["script-src"] and "'unsafe-eval'" not in policy["script-src"]
         assert policy["default-src"] == "'self'" and policy["object-src"] == "'none'"
-        assert policy["connect-src"] == "'self'" and "https:" in policy["img-src"]
+        assert policy["connect-src"] == "'self' blob:" and "https:" in policy["img-src"]
         assert policy["frame-ancestors"] == ancestors
         # Each person's look: Inbox's own copy on its own, the hub's (in its bar) behind StudioHub.
         assert ('<script src="look.js"></script>' in page.text) is not hub
