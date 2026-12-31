@@ -238,6 +238,8 @@ def test_the_web_app_page_runs_only_its_own_scripts(tmp_path: Path) -> None:
         app.state.settings = settings
         app.include_router(web.router)
         page = TestClient(app).get("/mail")
+        # A script from before an update isn't answered with the page, which would be kept as a script.
+        assert TestClient(app).get("/chunks/pgp-OLD.js").status_code == 404
         policy = dict(p.split(" ", 1) for p in page.headers["content-security-policy"].split("; "))
         from studioapps.inbox import __version__
 

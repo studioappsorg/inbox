@@ -6,7 +6,7 @@
  *
  * It also shows notifications (src/push.ts turns them on; server push.py sends them).
  */
-const KEPT = 'inbox-app-1';
+const KEPT = 'inbox-app-2';
 const HOME = new URL('./', self.registration.scope);
 const ours = (url) => url.origin === HOME.origin && url.pathname.startsWith(HOME.pathname);
 const APP_FILE = /^(app\.js|look\.js|styles\.css|manifest\.webmanifest|[a-z0-9-]+\.png|chunks\/[\w.-]+\.js)$/;
@@ -20,11 +20,14 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+/** A script that's really a script: never a page that answered in its place. */
+const fits = (key, answer) => !key.endsWith('.js') || (answer.headers.get('content-type') || '').includes('javascript');
+
 async function serverFirst(request, key) {
   const kept = await caches.open(KEPT);
   try {
     const answer = await fetch(request);
-    if (answer.ok && !answer.redirected) await kept.put(key, answer.clone()).catch(() => undefined);
+    if (answer.ok && !answer.redirected && fits(key, answer)) await kept.put(key, answer.clone()).catch(() => undefined);
     return answer;
   } catch (error) {
     const copy = await kept.match(key);

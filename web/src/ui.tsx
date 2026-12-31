@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError } from './api';
+import { NeedsReload } from './lazy';
 import { Unreachable } from './reach';
 
 export type Loaded<T> = { state: 'loading' } | { state: 'error'; error: string } | { state: 'ready'; data: T };
@@ -48,7 +49,7 @@ export class UserError extends Error {}
 
 export function describe(error: unknown): string {
   if (error instanceof ApiError) return error.summary;
-  if (error instanceof UserError || error instanceof Unreachable) return error.message;
+  if (error instanceof UserError || error instanceof Unreachable || error instanceof NeedsReload) return error.message;
   console.error(error); // a fault of the app's own: keep what it was for whoever looks
   return 'Something went wrong. Please try again.';
 }

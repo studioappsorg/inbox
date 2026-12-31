@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.48.1 (1 Jan 2027)
+
+- **"Failed to fetch dynamically imported module" no longer keeps encrypted mail shut.** If the
+  connection dropped just as Inbox fetched its decryption code, that failure was remembered and no
+  encrypted message or locked note opened until the page was reloaded. It's now tried again.
+- For anyone whose mail is encrypted, that code is fetched as Inbox opens, so it's already there.
+- If it really can't be loaded, Inbox says whether it's the connection or the page needs reloading.
+
 ## 0.48.0 (31 Dec 2026)
 
 - **Drafts save themselves**, every 10 seconds while there's something new, and straight away when
