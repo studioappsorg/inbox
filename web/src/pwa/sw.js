@@ -46,7 +46,8 @@ self.addEventListener('fetch', (event) => {
     if (/^(api|p|s|dav|\.well-known)(\/|$)/.test(path)) return;
     event.respondWith(serverFirst(request, HOME.href));
   } else if (APP_FILE.test(path)) {
-    event.respondWith(serverFirst(request, url.href));
+    // Kept without ?v=, so the next version's takes this one's place.
+    event.respondWith(serverFirst(request, url.origin + url.pathname));
   }
 });
 

@@ -9,6 +9,9 @@
   saving that replaced the draft. It now says it couldn't be opened, with Try again.
 - **Reopened drafts keep their attachments.** Without encryption, a draft opened again showed none,
   and saving it dropped them.
+- **The installed app picks up new versions.** A phone keeps an app in memory for days, and Inbox went
+  on running the version it was opened with. It now checks when you come back to it: with nothing
+  open it reloads by itself, and otherwise offers to. The same goes for a tab left open.
 
 ## 0.48.1 (1 Jan 2027)
 

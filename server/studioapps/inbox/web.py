@@ -88,6 +88,10 @@ def _index(settings: Settings) -> tuple[str, str]:
                 '<link rel="apple-touch-icon" href="apple-touch-icon.png">'
             )
         page = path.read_text(encoding="utf-8").replace("<head>", "<head>" + tag, 1)
+        # Each version asks for its own script and styles, so a copy kept anywhere on the way (a proxy,
+        # the browser) can't put an old one in a new page.
+        for name in ('src="app.js"', 'href="styles.css"'):
+            page = page.replace(name, f'{name[:-1]}?v={__version__}"')
         _index_cache.clear()
         _index_cache[key] = (page, policy(_INLINE.findall(page), settings.hub))
     return _index_cache[key]

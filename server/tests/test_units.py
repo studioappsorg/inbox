@@ -228,7 +228,8 @@ def test_the_web_app_page_runs_only_its_own_scripts(tmp_path: Path) -> None:
     site = tmp_path / "dist"
     site.mkdir()
     (site / "index.html").write_text(
-        "<!doctype html><html><head><script>var t=1</script></head><body></body></html>"
+        "<!doctype html><html><head><script>var t=1</script>"
+        '<script type="module" src="app.js"></script></head><body></body></html>'
     )
     for hub, ancestors in ((False, "'none'"), (True, "'self'")):
         settings = replace(Settings(data_dir=tmp_path / "data"), web_dir=site, hub=hub)
@@ -242,6 +243,8 @@ def test_the_web_app_page_runs_only_its_own_scripts(tmp_path: Path) -> None:
         assert TestClient(app).get("/chunks/pgp-OLD.js").status_code == 404
         policy = dict(p.split(" ", 1) for p in page.headers["content-security-policy"].split("; "))
         from studioapps.inbox import __version__
+
+        assert f'src="app.js?v={__version__}"' in page.text
 
         inline = ["var t=1", f'window.__BASE__="";window.__VERSION__="{__version__}"'] + (
             ["window.__HUB__=true"] if hub else []
