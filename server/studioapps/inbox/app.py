@@ -29,11 +29,13 @@ from .api import contacts as contacts_api
 from .api import domains as domains_api
 from .api import files as files_api
 from .api import notes as notes_api
+from .api import push as push_api
 from .api import settings as settings_api
 from .api import vault as vault_api
 from .config import Settings
 from .db import migrate
 from .server import MailServer
+from .watch import Notifier
 from .worker import Worker
 
 log = logging.getLogger("inbox")
@@ -88,8 +90,13 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
             )
             thread = threading.Thread(target=runner.run, args=(stop,), name="inbox-worker", daemon=True)
             thread.start()
+            if not settings.hub:
+                app.state.notifier = Notifier(settings, server)
+                app.state.notifier.start()
         yield
         stop.set()
+        if app.state.notifier is not None:
+            app.state.notifier.stop()
         if thread is not None:
             thread.join(timeout=30)
         server.stop()
@@ -105,6 +112,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
     )
     app.state.settings = settings
     app.state.mail = server
+    app.state.notifier = None
     app.state.login_throttle = LoginThrottle()
     app.state.login_key = secrets.token_bytes(32)  # signs sign-in's first-step tokens
     app.state.setup_links = devices.SetupLinks()
@@ -140,6 +148,7 @@ def create_app(settings: Settings | None = None, server: MailServer | None = Non
         notes_api,
         vault_api,
         contacts_api,
+        push_api,
     ):
         v1.include_router(module.router)
     v1.include_router(mailboxes.exports_router)

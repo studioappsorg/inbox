@@ -3,6 +3,8 @@
  * comes from the server first, so an update shows straight away; the copy kept here is only for when
  * the server can't be reached. Only the app itself (page, scripts, styles, icons) is kept: never
  * mail, files or anything else from /api or /p.
+ *
+ * It also shows notifications (src/push.ts turns them on; server push.py sends them).
  */
 const KEPT = 'inbox-app-1';
 const HOME = new URL('./', self.registration.scope);
@@ -43,4 +45,35 @@ self.addEventListener('fetch', (event) => {
   } else if (APP_FILE.test(path)) {
     event.respondWith(serverFirst(request, url.href));
   }
+});
+
+// ---------------------------------------------------------------------------- notifications
+
+/** Something must always be shown: Apple stops an app's notifications if a message shows nothing. */
+self.addEventListener('push', (event) => {
+  let note = {};
+  try { note = event.data.json().notification || {}; } catch { /* shown as below */ }
+  const badge = Number(note.app_badge);
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(note.title || 'Something new in Inbox', {
+      body: note.body || '', tag: note.tag || undefined, icon: new URL('icon-192.png', HOME).href,
+      data: { link: note.navigate || HOME.href },
+    }),
+    Number.isInteger(badge) && navigator.setAppBadge ? navigator.setAppBadge(badge).catch(() => undefined) : undefined,
+  ]));
+});
+
+/** Tapped: Inbox where it's already open, or opened. */
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  let to = HOME;
+  try { to = new URL(event.notification.data.link, HOME); } catch { /* its home */ }
+  if (!ours(to)) to = HOME;
+  event.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const page = open.find((c) => c.visibilityState === 'visible') || open[0];
+    if (!page) return self.clients.openWindow(to.href);
+    page.postMessage({ open: to.pathname + to.search });
+    return page.focus().catch(() => undefined);
+  })());
 });

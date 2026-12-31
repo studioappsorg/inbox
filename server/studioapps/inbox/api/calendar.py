@@ -41,26 +41,11 @@ def _guard(work: Any) -> Any:
         raise _problem(exc) from None
 
 
-def _directory(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(
-        "SELECT * FROM mailboxes WHERE status = 'active' AND server_id IS NOT NULL"
-        " ORDER BY kind, display_name"
-    ).fetchall()
-
-
 def viewer(request: Request, conn: sqlite3.Connection, person_id: str) -> calendar.Viewer:
     try:
-        box = mail.boxes(request.app.state.mail, conn, person_id)[0]
+        return calendar.viewer_for(request.app.state.mail, conn, person_id)
     except (JmapError, MailServerDown, NotReady) as exc:
         raise mailboxes.problem_from(exc) from None
-    rows = _directory(conn)
-    names = {mailboxes.address_of(conn, r).lower(): r["display_name"] or r["local_part"] for r in rows}
-    teams = frozenset(mailboxes.address_of(conn, r).lower() for r in rows if r["kind"] == "shared")
-    mine = {box.address.lower()}
-    domain = box.address.rsplit("@", 1)[-1]
-    for alias in conn.execute("SELECT local_part FROM aliases WHERE mailbox_id = ?", (box.mailbox_id,)):
-        mine.add(f"{alias['local_part']}@{domain}".lower())
-    return calendar.Viewer(box=box, me=frozenset(mine), names=names, teams=teams)
 
 
 # ---------------------------------------------------------------------------- calendars
@@ -82,7 +67,7 @@ def people(request: Request, conn: Db, person: UserPrincipal) -> dict[str, Any]:
                 "name": r["display_name"] or r["local_part"],
                 "team": r["kind"] == "shared",
             }
-            for r in _directory(conn)
+            for r in calendar.directory(conn)
             if mailboxes.address_of(conn, r).lower() not in v.me
         ]
     }
@@ -245,7 +230,9 @@ def freebusy(body: FreeBusyIn, request: Request, conn: Db, person: UserPrincipal
     tz = calendar.zone(body.tz)
     first = datetime.combine(body.start, datetime.min.time(), tz)
     last = datetime.combine(body.end + timedelta(days=1), datetime.min.time(), tz)
-    rows = {mailboxes.address_of(conn, r).lower(): r for r in _directory(conn) if r["kind"] == "person"}
+    rows = {
+        mailboxes.address_of(conn, r).lower(): r for r in calendar.directory(conn) if r["kind"] == "person"
+    }
     out: dict[str, Any] = {}
     for email in body.emails:
         row = rows.get(email.lower())

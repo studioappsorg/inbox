@@ -782,6 +782,7 @@
 .segmented button { padding: 5px 12px; border: 0; border-radius: 6px; background: none; color: var(--ui-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .segmented button.is-active { background: var(--ui-accent); color: var(--ui-on-accent, #fff); }
 .owner-row--wide-first { grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); }
+.push-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 @media (max-width: 900px) { .owner-row { grid-template-columns: minmax(0, 1fr); } }
 /* Panels side by side start and end level (the kit spaces a card after a card). */
 .shell--app .content .owner-row > .card { margin-top: 0; margin-bottom: 0; }

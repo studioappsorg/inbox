@@ -105,6 +105,8 @@ Follows the Studio Apps rules: a web app, not a web site; no page scrolling on d
 - Settings (per user): signature, out-of-office (Sieve vacation), simple rules (Sieve), app passwords
 - Forwarding (0.45.0): all mail, or a rule's, sent on by the same Sieve script (rules.py, sieve.py). Outside the business it is rewritten From the mailbox with Reply-To the writer, because sending providers only take the business's own domains
 - Removed addresses (0.45.0): owners free an address kept after someone has gone, or for an invitation (removed.py)
+- My Vault (0.46.0): everything in an item but its name and kind is locked in the browser; the server refuses anything else (vault.py, web/src/vault)
+- Notifications (0.47.0): new mail and calendar reminders by Web Push, sent by Inbox itself, on its own only ([Notifications-Design.md](Notifications-Design.md))
 - Settings (Owner): domain status and DNS checks, quotas, aliases, shared mailboxes, retention
 - Live updates: JMAP push (WebSocket or EventSource) so new mail appears without refreshing
 

@@ -138,6 +138,15 @@ export function MailScreen({ box }: { box: string | null }) {
   const folder = label ? null
     : current?.folders.find((f) => f.id === folderParam) ?? (folderParam === 'all' ? null : inbox);
 
+  // From a notification: the email it was about opens, and the address is left as it was.
+  const fromNotice = params.get('message');
+  useEffect(() => {
+    if (!fromNotice || !current || current.id !== box) return;
+    windows.read(current.id, fromNotice, []);
+    navigate(path, { replace: true });
+    refresh();
+  }, [fromNotice, current?.id]);
+
   useLive(current?.id ?? null, refresh);
   const unread = all.reduce((n, b) => n + (b.folders.find((f) => f.role === 'inbox')?.unread ?? 0), 0);
   useEffect(() => setUnread(unread), [unread]);

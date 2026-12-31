@@ -10,6 +10,7 @@ import { useSession } from '../session';
 import { useAction, useLoad } from '../ui';
 import { REMINDERS, reminderText, showHour } from '../calendar/dates';
 import { useCalendarPrefs } from './Calendar';
+import { Notifications } from './Notifications';
 import { Privacy } from './Privacy';
 import { SignInSettings } from './SignIn';
 import { DnsTable } from './Settings';
@@ -37,6 +38,9 @@ export function MySettings({ address }: { address: string }) {
           ['/me/away', 'Out of office', () => <Away prefs={prefs.data} onSaved={reload} />],
           ['/me/rules', 'Rules & forwarding', () => <RulesAndForwarding prefs={prefs.data} onSaved={reload} />],
           ['/me/calendar', 'Calendar', () => <CalendarPrefs />],
+          ...(HUB ? [] : [
+            ['/me/notifications', 'Notifications', () => <Notifications />] as Parameters<typeof Tabs>[0]['tabs'][number],
+          ]),
           ['/me/phones', 'Phones & apps', () => <Phones server={prefs.data.server} />],
           ['/me/privacy', 'Privacy', () => <Privacy />],
           ...(HUB ? [] : [
@@ -595,7 +599,7 @@ function CalendarPrefs() {
         <Select label="New events remind me" value={p.reminder === null ? '' : String(p.reminder)}
                 onValue={(v) => p.setReminder(v === '' ? null : Number(v))}
                 options={[['', 'Not at all'], ...REMINDERS.map((m): [string, string] => [String(m), reminderText(m)])]}
-                hint="Reminders come by email, so they arrive even with Inbox closed." />
+                hint={HUB ? 'Reminders come by email, so they arrive even with Inbox closed.' : 'Reminders come by email, and as notifications on devices that have them on.'} />
         <p class="muted small">Saved straight away, for this browser. The day and week views show the working day without scrolling; the hours outside it are shaded.</p>
       </div>
     </Card>
