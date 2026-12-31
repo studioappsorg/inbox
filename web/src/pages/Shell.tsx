@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { BASE, HUB, Link, OWNER, match, navigate, ownerPath, usePath } from '../router';
 import { useSession } from '../session';
 import { api, sizeText } from '../api';
+import { onReachable, reachable } from '../reach';
 import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, VaultIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
 import { ContactsWindow, closeContacts, openContacts, useContactsOpen } from './Contacts';
@@ -241,15 +242,23 @@ function useOnline(): boolean {
   return online;
 }
 
+/** Whether Inbox is answering: the computer can be online and the server still out of reach. */
+function useReachable(): boolean {
+  const [yes, setYes] = useState(reachable);
+  useEffect(() => onReachable(() => setYes(reachable())), []);
+  return yes;
+}
+
 /** The line along the bottom: where the app ends. Connection, what this screen holds, storage, version. */
 function StatusBar({ children }: { children?: ComponentChildren }) {
   const online = useOnline();
+  const answering = useReachable();
   const used = useStorage();
   const share = used && used.limit ? used.used / used.limit : 0;
   return (
     <footer class="status-bar">
-      <span class={`status-bar__item status-bar__conn${online ? '' : ' is-off'}`}>
-        <i aria-hidden="true" />{online ? 'Connected' : 'Offline: changes wait until you’re back'}
+      <span class={`status-bar__item status-bar__conn${online && answering ? '' : ' is-off'}`}>
+        <i aria-hidden="true" />{!online ? 'Offline: changes wait until you’re back' : answering ? 'Connected' : 'Reconnecting…'}
       </span>
       {children && <span class="status-bar__item status-bar__here">{children}</span>}
       <span class="status-bar__end">

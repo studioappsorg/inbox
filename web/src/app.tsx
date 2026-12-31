@@ -11,7 +11,7 @@ import { LinkPage, SignIn, linkPage } from './pages/SignIn';
 import { HUB, navigate, ownerPath } from './router';
 import { SessionContext } from './session';
 import { startLook } from './look';
-import { describe, useAction } from './ui';
+import { describe, useAction, passing } from './ui';
 
 type State =
   | { kind: 'loading' }
@@ -34,14 +34,20 @@ export function App() {
 
   useEffect(() => {
     onSessionEnded(signedOut);
-    api<AuthStatus>('/auth/status')
+    let timer = 0;
+    const start = () => api<AuthStatus>('/auth/status')
       .then((status) => {
         if (status.hub && !status.user) setState({ kind: 'error', message: 'Open Inbox from StudioHub.' });
         else if (status.setup_required) setState({ kind: 'setup' });
         else if (status.user) signedIn(status.user);
         else setState({ kind: 'login' });
       })
-      .catch((error: unknown) => setState({ kind: 'error', message: describe(error) }));
+      .catch((error: unknown) => {
+        setState({ kind: 'error', message: describe(error) });
+        if (passing(error)) timer = window.setTimeout(() => void start(), 5000);
+      });
+    void start();
+    return () => window.clearTimeout(timer);
   }, [signedIn, signedOut]);
 
   // A link by email (an invitation, a password reset) opens its own page, signed in or not.

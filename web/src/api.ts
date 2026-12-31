@@ -6,6 +6,7 @@
  * RFC 9457 problem details and are thrown as ApiError.
  */
 
+import { answered, reach, Unreachable } from './reach';
 import { BASE, HUB } from './router';
 
 export function apiUrl(path: string): string {
@@ -49,7 +50,14 @@ type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 async function handle<T>(response: Response, path: string): Promise<T> {
   if (response.status === 204) return undefined as T;
-  const data: unknown = await response.json().catch(() => null);
+  const text = await response.text().catch(() => { throw new Unreachable(); }); // cut off part way
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // Something other than Inbox answered (a sign-in page in front of it, say).
+    if (response.ok) throw new ApiError(response.status, { title: "That answer didn't come from Inbox", detail: 'Reload the page and try again.' });
+  }
   if (!response.ok) {
     const problem = (data && typeof data === 'object' ? data : null) as Record<string, unknown> | null;
     if (response.status === 401 && HUB) location.reload();
@@ -63,7 +71,7 @@ export async function api<T>(path: string, method: Method = 'GET', body?: unknow
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
-  const response = await fetch(apiUrl(path), {
+  const response = await reach(apiUrl(path), {
     method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body),
   });
   return handle<T>(response, path);
@@ -72,7 +80,7 @@ export async function api<T>(path: string, method: Method = 'GET', body?: unknow
 export async function upload<T>(path: string, file: File): Promise<T> {
   const form = new FormData();
   form.append('file', file, file.name);
-  const response = await fetch(apiUrl(path), {
+  const response = await reach(apiUrl(path), {
     method: 'POST', credentials: 'same-origin', body: form,
     headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
   });
@@ -471,7 +479,7 @@ export function uploadFile(fields: Record<string, string>, file: File, onProgres
       if (xhr.status >= 200 && xhr.status < 300) resolve(body as unknown as FileNode);
       else reject(new ApiError(xhr.status, body));
     };
-    xhr.onerror = () => reject(new TypeError('network'));
+    xhr.onerror = () => { answered(false); reject(new Unreachable()); };
     xhr.send(form);
   });
 }

@@ -23,6 +23,7 @@ import { pictureData } from '../editor';
 import { navigate } from '../router';
 import { describe, useAction, useLoad } from '../ui';
 import { openSealed, pgp, requestUnlock } from '../crypto/unlock';
+import { reach } from '../reach';
 import { Screen, rememberPlace } from './Shell';
 
 export interface NoteFolder { id: string; name: string; depth: number; parent: string | null; count: number }
@@ -274,7 +275,7 @@ function NotesPane({ box, folder, root, folders, deleted, again, onChanged }: {
         if (!sealed?.url) throw new Error('This locked note is missing its locked part.');
         if (!(await requestUnlock())) { setOpen(null); setLocked(n); return; }
         const own = new URL(sealed.url, location.href);
-        const armored = await (await fetch(own.protocol === 'blob:' ? sealed.url : own.pathname + own.search, { credentials: 'same-origin' })).text();
+        const armored = await (await reach(own.protocol === 'blob:' ? sealed.url : own.pathname + own.search, { credentials: 'same-origin' })).text();
         const opened = await (await pgp()).open(armored, true);
         setOpen({ id: got.id, uuid: got.uuid, folder: got.folder, pinned: got.pinned, html: opened.html, deleted: got.deleted,
                   attachments: opened.attachments.map((x) => ({ blob_id: '', ...x })), locked: true });
@@ -494,12 +495,12 @@ async function lockedBody(box: string, note: Open): Promise<{ html: string; atta
   for (const a of note.attachments) {
     const own = a.url ? new URL(a.url, location.href) : null;
     if (!own) continue;
-    const bytes = new Uint8Array(await (await fetch(own.protocol === 'blob:' ? a.url! : own.pathname + own.search, { credentials: 'same-origin' })).arrayBuffer());
+    const bytes = new Uint8Array(await (await reach(own.protocol === 'blob:' ? a.url! : own.pathname + own.search, { credentials: 'same-origin' })).arrayBuffer());
     const name = a.name.replace(/["\r\n]/g, '_');
     parts.push(`--${boundary}\r\nContent-Type: ${a.type || 'application/octet-stream'}; name="${name}"\r\nContent-Disposition: attachment; filename="${name}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${base64(bytes)}\r\n`);
   }
   const mime = `Content-Type: multipart/mixed; boundary="${boundary}"\r\n\r\n${parts.join('')}--${boundary}--\r\n`;
-  const locked = await (await fetch(apiUrl('/me/privacy/key'), { credentials: 'same-origin' })).text();
+  const locked = await (await reach(apiUrl('/me/privacy/key'), { credentials: 'same-origin' })).text();
   const armored = await (await pgp()).sealForMe(locked, enc.encode(mime));
   const done = await upload<Uploaded>(`/mail/${box}/attachments`, new File([armored], LOCKED_FILE, { type: 'application/pgp-encrypted' }));
   const shown = `<div>${title.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)}</div><div>🔒 This note is locked. Open it in Inbox, with your mail passphrase, to read it.</div>`;
@@ -517,7 +518,7 @@ async function keepable(html: string, all = false): Promise<string> {
     const ours = all && /\/api\/v1\/mail\/[^/]+\/messages\/[^/]+\/blobs\//.test(src);
     if (!src.startsWith('blob:') && !ours) continue;
     const at = src.startsWith('blob:') ? src : (() => { const u = new URL(src, location.href); return u.pathname + u.search; })();
-    const blob = await (await fetch(at, { credentials: 'same-origin' })).blob();
+    const blob = await (await reach(at, { credentials: 'same-origin' })).blob();
     img.setAttribute('src', await new Promise<string>((done) => {
       const r = new FileReader();
       r.onload = () => done(String(r.result));
