@@ -260,6 +260,12 @@ export interface DraftBody {
   /** This save's own name, and those of earlier saves that got no answer: whichever were made are replaced. */
   save_id?: string;
   lost_saves?: string[];
+  /** One name for the message from when it's begun until it's sent: each save takes the last one's place. */
+  writing_id?: string;
+  save_number?: number;
+  /** This message's own name for sending: with `send_again`, one that already went isn't sent twice. */
+  send_id?: string;
+  send_again?: boolean;
   /** One of the mailbox's addresses (MyBox.addresses). Empty: its own address. */
   from_address?: string | null;
 }

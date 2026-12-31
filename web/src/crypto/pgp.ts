@@ -75,7 +75,7 @@ export async function sealForMe(lockedArmored: string, data: Uint8Array): Promis
 export interface Opened {
   html: string;
   text: string;
-  attachments: Array<{ name: string; type: string; size: number; url: string }>;
+  attachments: Array<{ name: string; type: string; size: number; url: string; file: Blob }>;
   /** Pictures from other websites were left out (they'd tell the sender it was opened). */
   remoteHeld: boolean;
 }
@@ -92,11 +92,12 @@ export async function open(armored: string, showRemote = false): Promise<Opened>
   const attachments: Opened['attachments'] = [];
   for (const a of parsed.attachments) {
     const content = typeof a.content === 'string' ? new TextEncoder().encode(a.content) : new Uint8Array(a.content);
-    const url = URL.createObjectURL(new Blob([content], { type: a.mimeType || 'application/octet-stream' }));
+    const file = new Blob([content], { type: a.mimeType || 'application/octet-stream' });
+    const url = URL.createObjectURL(file);
     // The reader's frame has no origin of its own, so it can't open this page's blob: addresses.
     if (a.contentId && /^image\/(png|jpeg|gif|webp)$/i.test(a.mimeType)) urls.set(a.contentId.replace(/^<|>$/g, ''), dataUrl(a.mimeType, content));
     if (a.disposition !== 'inline' || !a.contentId) {
-      attachments.push({ name: a.filename || 'attachment', type: a.mimeType, size: content.byteLength, url });
+      attachments.push({ name: a.filename || 'attachment', type: a.mimeType, size: content.byteLength, url, file });
     }
   }
   let remoteHeld = false;
