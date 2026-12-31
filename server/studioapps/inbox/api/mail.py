@@ -399,12 +399,15 @@ def save_draft(
     b = _box(request, conn, person.id, box)
     from .. import privacy
 
-    with compose.one_at_a_time(body.send_id):
+    with compose.one_at_a_time(body.writing_id or body.send_id):
         if gone := _guard(lambda: compose.sent_before(b, body)):
             return {"id": gone, "sent": True}  # it went after all: a draft of it would only confuse
-        saved = _guard(lambda: compose.save_draft(b, body, _sender_name(conn, b, person.name, body)))
-    # Only I can read my mail: drafts are stored encrypted too (their id changes).
-    return {"id": _guard(lambda: privacy.reseal_if_on(conn, b, saved)), "sent": False}
+        # Only I can read my mail: drafts are stored encrypted too (their id changes).
+        seal = None
+        if not b.shared and privacy.encrypting(conn, b.mailbox_id):
+            seal = lambda saved: privacy.reseal_if_on(conn, b, saved)  # noqa: E731
+        saved = _guard(lambda: compose.save_draft(b, body, _sender_name(conn, b, person.name, body), seal))
+    return {"id": saved, "sent": False}
 
 
 @router.post("/{box}/send", summary="Send a message")
@@ -412,7 +415,7 @@ def send(box: str, body: compose.Draft, request: Request, conn: Db, person: User
     b = _box(request, conn, person.id, box)
     from .. import privacy
 
-    with compose.one_at_a_time(body.send_id):
+    with compose.one_at_a_time(body.writing_id or body.send_id):
         if body.send_again and (gone := _guard(lambda: compose.sent_before(b, body))):
             return {"id": gone, "sent": True, "before": True}
         result: dict[str, Any] = _guard(

@@ -8,10 +8,11 @@
 import { Ic } from '../icons';
 import { Button, Notice } from '@studioapps/ui';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiError, upload, sizeText, who, type Contact, type DraftBody, type MessageDetail, type MyBox, type Prefs, type Uploaded } from '../api';
+import { api, ApiError, sizeText, who, type Contact, type DraftBody, type MessageDetail, type MyBox, type Prefs, type Uploaded } from '../api';
 import { contactsOf } from './Contacts';
 import { useSession } from '../session';
 import { RichEditor } from '../editor';
+import { give, partKept, partOf, Pictures, takeOut, type Part } from '../parts';
 import { Unreachable } from '../reach';
 import { addressesText, describe, parseAddresses, UserError } from '../ui';
 import { FilesPicker } from '../files/Picker';
@@ -53,7 +54,7 @@ interface Ready {
   bcc: string;
   subject: string;
   html: string;
-  attachments: Uploaded[];
+  attachments: Part[];
   error: string | null;
   signatures: Signatures | null;
   /** The address it's From, when it isn't the mailbox's own: a draft's, or the one a reply was sent to. */
@@ -86,19 +87,13 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
       const d = await api<MessageDetail>(`/mail/${start.box}/messages/${start.draft}?keep_unread=1&remote=1`);
       const base = { ...blank, to: addressesText(d.to), cc: addressesText(d.cc), bcc: addressesText(d.bcc), subject: d.subject, fromAddress: oneOf(box, d.from) };
       if (!d.encrypted) {
-        // Its files stay with it; the pictures in its text are already there.
-        const attachments = d.attachments.filter((a) => !d.html.includes(a.blob_id))
-          .map(({ blob_id, name, type, size }) => ({ blob_id, name, type, size }));
-        return { ...base, html: d.html, attachments };
+        const own = await takeOut(start.box, start.draft, d.html, d.attachments);
+        return { ...base, html: own.html, attachments: own.parts };
       }
       // Only I can read my mail: the draft is opened here, and its attachments put back.
       const opened = await openSealed(d.encrypted.url, true);
       if (!opened) return { ...base, unopened: 'Unlock your mail with your passphrase to open this draft.' };
-      const attachments: Uploaded[] = [];
-      for (const a of opened.attachments) {
-        const file = new File([await (await fetch(a.url)).blob()], a.name, { type: a.type });
-        attachments.push(await upload<Uploaded>(`/mail/${start.box}/attachments`, file));
-      }
+      const attachments = opened.attachments.map((a) => partOf(new File([a.file], a.name, { type: a.type })));
       return { ...base, html: opened.html, attachments };
     } catch (e) {
       return { ...blank, unopened: describe(e) };
@@ -113,7 +108,7 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
     try {
       const got = await api<{ data: Uploaded[] }>(`/mail/${start.box}/attachments/from-files`, 'POST', { ids: start.files });
       const names = got.data.map((f) => f.name);
-      return { ...blank, subject: names.length === 1 ? names[0]! : `${names.length} files`, html: `<p><br></p>${signed}`, attachments: got.data };
+      return { ...blank, subject: names.length === 1 ? names[0]! : `${names.length} files`, html: `<p><br></p>${signed}`, attachments: got.data.map(partKept) };
     } catch (e) {
       return { ...blank, html: `<p><br></p>${signed}`, error: describe(e) };
     }
@@ -142,6 +137,14 @@ export function Compose({ start, boxes, onClose, onDraft, place, onFront }: {
     void prepare(start, boxes).then((r) => { if (current) { setReady(r); setTrying(false); } });
     return () => { current = false; };
   }, [tries]);
+  if (!ready && start.draft) {
+    // Its files may take a moment: show that the press was noticed.
+    return (
+      <MailWindow title="Draft" place={place} onFront={onFront} onClose={() => onClose(false)}>
+        <div class="ui-modal__body"><p class="muted" role="status">Opening…</p></div>
+      </MailWindow>
+    );
+  }
   if (ready?.unopened) {
     return (
       <MailWindow title={ready.subject || 'Draft'} place={place} onFront={onFront} onClose={() => onClose(false)}>
@@ -176,13 +179,15 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
   const [bcc, setBcc] = useState(ready.bcc);
   const [showCc, setShowCc] = useState(Boolean(ready.cc || ready.bcc));
   const [subject, setSubject] = useState(ready.subject);
-  const [files, setFiles] = useState<Uploaded[]>(ready.attachments);
+  const [files, setFiles] = useState<Part[]>(ready.attachments);
   const [fromFiles, setFromFiles] = useState(false);
   const [picking, setPicking] = useState<string | null>(null);
   // The draft as last saved, and the mailbox it's in (From can move the message to another).
   const draft = useRef<{ id: string; box: string } | null>(start.draft ? { id: start.draft, box: start.box } : null);
-  /** Saves that got no answer, which may have been made all the same. */
-  const lost = useRef<Array<{ id: string; box: string }>>([]);
+  /** This message's own name, until it's sent: each save takes the place of the last by it. */
+  const writing = useRef({ id: newSaveId(), saves: 0 });
+  const pictures = useRef(new Pictures());
+  const savedAt = useRef(0);
   const saving = useRef<Promise<boolean> | null>(null);
   /** Being sent or discarded: no more saving. */
   const finished = useRef(false);
@@ -221,9 +226,21 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
       in_reply_to: start.reply && start.mode !== 'forward' ? start.reply.id : null,
       forward_of: start.reply && start.mode === 'forward' ? start.reply.id : null,
       draft_id: draft.current?.box === from ? draft.current.id : null,
-      lost_saves: lost.current.filter((l) => l.box === from).map((l) => l.id).slice(-50),
+      writing_id: writing.current.id,
+      save_number: ++writing.current.saves,
       from_address: fromAddress || null,
     };
+  };
+
+  /** With its pictures and files on the server, ready to save or send. */
+  const complete = async (b: DraftBody, box: string): Promise<DraftBody> => {
+    const html = await pictures.current.lighten(box, b.html);
+    const attachments = [];
+    for (const f of files) {
+      const { blob_id, name, type } = await give(box, f);
+      attachments.push({ blob_id, name, type });
+    }
+    return { ...b, html, attachments };
   };
 
   /** From was changed to another mailbox after a draft was saved: the one left in the first goes. */
@@ -232,7 +249,7 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
   };
 
   /** What the message says, to tell whether it's been changed since. */
-  const words = (b: DraftBody) => JSON.stringify([b.to, b.cc, b.bcc, b.subject, b.html, b.attachments]);
+  const words = (b: DraftBody) => JSON.stringify([b.to, b.cc, b.bcc, b.subject, b.html, b.attachments.map((a) => a.name)]);
 
   /** It had gone already, though its answer never came. False: it's been changed since, so what's here
    * is kept, as a new message. */
@@ -240,7 +257,7 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
     const same = sending.current?.words === now;
     sending.current = null;
     draft.current = null;
-    lost.current = [];
+    writing.current = { id: newSaveId(), saves: 0 };
     if (same) return true;
     changed.current = true;
     setKept(null);
@@ -257,8 +274,9 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
     finished.current = true;
     try {
       await saving.current;
-      const whole = body()!;
-      const now = words(whole);
+      const said = body()!;
+      const now = words(said);
+      const whole = await complete(said, from);
       for (let n = 0; ; n++) {
         const tried = sending.current;
         const send_id: string = tried?.id ?? newSaveId();
@@ -296,25 +314,22 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
     const b = body(quiet);
     if (!b) return false;
     const box = from;
-    const save_id = newSaveId();
     changed.current = false; // what's typed from here on is for the next save
     const work = (async () => {
       try {
         const tried = sending.current;
-        const saved = await api<{ id: string; sent: boolean }>(`/mail/${box}/drafts`, 'POST', { ...b, save_id, ...(tried ? { send_id: tried.id } : {}) });
+        const saved = await api<{ id: string; sent: boolean }>(`/mail/${box}/drafts`, 'POST', { ...(await complete(b, box)), ...(tried ? { send_id: tried.id } : {}) });
         if (saved.sent) {
           if (wentBefore(words(b))) { finished.current = true; onClose(true); }
           return true;
         }
         tidy(draft.current);
         draft.current = { id: saved.id, box };
-        lost.current = lost.current.filter((l) => l.box !== box);
         onDraft(saved.id);
         setKept({ at: new Date() });
         return true;
       } catch (e) {
         changed.current = true;
-        if (e instanceof Unreachable) lost.current.push({ id: save_id, box });
         setKept({ problem: describe(e) });
         if (!quiet) setError(describe(e));
         return false;
@@ -324,6 +339,7 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
     try {
       return await work;
     } finally {
+      savedAt.current = Date.now();
       saving.current = null;
     }
   };
@@ -341,13 +357,20 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
   const typed = () => Boolean((editor.current?.innerText ?? '').trim() || editor.current?.querySelector('img') || subject || to || files.length);
 
   // Every 10 seconds, and when Inbox goes out of sight: a phone may not bring the page back.
-  const autosave = useRef(() => undefined as void);
-  autosave.current = () => {
+  // One with big pictures or files takes longer between saves: each is stored whole, and a mailbox may
+  // only store so much in an hour (stalwart/admin.py).
+  const pause = () => {
+    const bytes = (editor.current?.innerHTML.length ?? 0) * 1.4 + files.reduce((sum, f) => sum + f.size, 0) * 1.9;
+    return bytes / 250; // 4 seconds for each MB
+  };
+  const autosave = useRef((_leaving: boolean) => undefined as void);
+  autosave.current = (leaving) => {
+    if (!leaving && Date.now() - savedAt.current < pause()) return;
     if (changed.current && !finished.current && !saving.current && busy !== 'upload' && typed()) void keep(true);
   };
   useEffect(() => {
-    const timer = window.setInterval(() => autosave.current(), AUTOSAVE_MS);
-    const hidden = () => { if (document.visibilityState === 'hidden') autosave.current(); };
+    const timer = window.setInterval(() => autosave.current(false), AUTOSAVE_MS);
+    const hidden = () => { if (document.visibilityState === 'hidden') autosave.current(true); };
     const leaving = (e: BeforeUnloadEvent) => { if (changed.current && !finished.current) e.preventDefault(); };
     document.addEventListener('visibilitychange', hidden);
     window.addEventListener('beforeunload', leaving);
@@ -379,8 +402,8 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
     try {
       for (const file of Array.from(list)) {
         if (file.size > 25 * 1024 * 1024) throw new Error(`${file.name} is bigger than 25 MB`);
-        const done = await upload<Uploaded>(`/mail/${from}/attachments`, file);
-        setFiles((f) => [...f, done]);
+        const part = await give(from, partOf(file));
+        setFiles((f) => [...f, part]);
         changed.current = true;
       }
     } catch (e) {
@@ -438,7 +461,7 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
           {files.length > 0 && (
             <ul class="attachments">
               {files.map((f) => (
-                <li key={f.blob_id}><Ic name="attach" /> {f.name} <span class="muted">{sizeText(f.size)}</span>{' '}
+                <li key={f.key}><Ic name="attach" /> {f.name} <span class="muted">{sizeText(f.size)}</span>{' '}
                   <button type="button" class="link-button" onClick={() => { setFiles(files.filter((x) => x !== f)); changed.current = true; }}>Remove</button></li>
               ))}
             </ul>
@@ -463,7 +486,7 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
                      onPick={(_, chosen) => {
                        setPicking('…');
                        api<{ data: Uploaded[] }>(`/mail/${from}/attachments/from-files`, 'POST', { ids: chosen.map((c) => c.id) })
-                         .then((got) => { setFiles((f) => [...f, ...got.data]); changed.current = true; setFromFiles(false); setPicking(null); })
+                         .then((got) => { setFiles((f) => [...f, ...got.data.map(partKept)]); changed.current = true; setFromFiles(false); setPicking(null); })
                          .catch((e) => setPicking(describe(e)));
                      }} />
       )}

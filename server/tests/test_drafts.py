@@ -3,13 +3,18 @@ answer was lost is replaced too."""
 
 from __future__ import annotations
 
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
 
+from studioapps.inbox import privacy
+from studioapps.inbox.stalwart.client import MailServerDown
+
 from .conftest import Browser, Sink
+from .test_privacy import _keys
 
 
 def _drafts(owner: Browser) -> tuple[str, list[dict[str, Any]]]:
@@ -100,3 +105,65 @@ def test_two_tries_at_the_same_moment(owner: Browser, relay: Sink) -> None:
     relay.wait_for("Same moment")
     time.sleep(3)
     assert sum("Subject: Same moment" in m["data"] for m in relay.messages) == 1
+
+
+@pytest.mark.stalwart
+def test_one_message_is_one_draft_whatever_happens(
+    owner: Browser, domain: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Encrypted, with a save that fails part way, one whose answer never came, and one held up."""
+    _, public, locked = _keys(f"olive@{domain}")
+    assert owner.post("/me/privacy", {"public_key": public, "locked_private_key": locked}).status_code < 300
+    box, _ = _drafts(owner)
+
+    def save(number: int, subject: str, writing: str = "f" * 32) -> Any:
+        body = {"subject": subject, "html": "<p>x</p>", "writing_id": writing, "save_number": number}
+        return owner.post(f"/mail/{box}/drafts", body)
+
+    def subjects() -> list[str]:
+        return [d["subject"] for d in _drafts(owner)[1]]
+
+    real = privacy.reseal
+
+    def failing(*_: Any) -> str:
+        raise MailServerDown("timed out")
+
+    # The first save fails part way: nothing of it is left, least of all readable.
+    monkeypatch.setattr(privacy, "reseal", failing)
+    assert save(1, "first").status_code == 503
+    assert subjects() == []
+    monkeypatch.setattr(privacy, "reseal", real)
+    # The browser never learns the id of what it saved, and it's still one draft.
+    assert save(2, "second").status_code == 200 and save(3, "third").status_code == 200
+    assert subjects() == ["third"]
+    # A later one fails: the one before is still there, whole.
+    monkeypatch.setattr(privacy, "reseal", failing)
+    assert save(4, "fourth").status_code == 503
+    assert subjects() == ["third"]
+    monkeypatch.setattr(privacy, "reseal", real)
+    # One that was held up on the way doesn't take the place of a later one.
+    kept = save(6, "sixth").json()["id"]
+    assert save(5, "fifth").json()["id"] == kept
+    assert subjects() == ["sixth"]
+    # Another message is another draft.
+    assert save(1, "another", "1" * 32).status_code == 200
+    assert sorted(subjects()) == ["another", "sixth"]
+
+
+@pytest.mark.stalwart
+def test_a_photo_can_be_autosaved_for_an_hour(owner: Browser, domain: str) -> None:
+    """The picture is uploaded once, and there's room for the encrypted copies."""
+    _, public, locked = _keys(f"olive@{domain}")
+    owner.post("/me/privacy", {"public_key": public, "locked_private_key": locked})
+    box, _ = _drafts(owner)
+    photo = owner.client.post(
+        f"/api/v1/mail/{box}/attachments",
+        files={"file": ("picture.png", os.urandom(3_000_000), "image/png")},
+        headers=owner._headers(),
+    ).json()["blob_id"]
+    for n in range(1, 61):
+        html = f'<p>{n}</p><img src="upload:{photo};image/png">'
+        body = {"subject": "Photo", "html": html, "writing_id": "2" * 32, "save_number": n}
+        saved = owner.post(f"/mail/{box}/drafts", body)
+        assert saved.status_code == 200, (n, saved.text)
+    assert len(_drafts(owner)[1]) == 1

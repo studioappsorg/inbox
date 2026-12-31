@@ -210,6 +210,12 @@ UPLOAD_MIN = 1_000_000
 UPLOAD_MAX = 5_000_000_000
 
 
+def _upload_quota(size: int) -> int:
+    """How much one mailbox may upload in an hour. An encrypted draft is uploaded whole each time it's
+    saved, so one with a photo or two needs room (web/src/pages/Compose.tsx saves big ones less often)."""
+    return max(4 * size, 1_000_000_000)
+
+
 def upload_limit(jmap: Jmap) -> int:
     """The biggest file one can upload (Files, Save to Files, WebDAV), in bytes."""
     found = _one(jmap, "x:Jmap/get", {"ids": ["singleton"], "properties": ["maxUploadSize"]})["list"]
@@ -221,7 +227,7 @@ def set_upload_limit(jmap: Jmap, size: int) -> None:
     and WebDAV (Finder, Explorer). Pending uploads may hold a few files that size at once."""
     size = max(UPLOAD_MIN, min(UPLOAD_MAX, int(size)))
     _one(jmap, "x:Jmap/set", {"update": {"singleton": {
-        "maxUploadSize": size, "uploadQuota": max(4 * size, 200_000_000),
+        "maxUploadSize": size, "uploadQuota": _upload_quota(size),
     }}})  # fmt: skip
     _one(jmap, "x:FileStorage/set", {"update": {"singleton": {"maxSize": size}}})
     _one(jmap, "x:WebDav/set", {"update": {"singleton": {"maxRequestSize": size + 1_000_000}}})
@@ -234,9 +240,13 @@ def _align_upload_limit(jmap: Jmap) -> None:
     size = upload_limit(jmap)
     store = _one(jmap, "x:FileStorage/get", {"ids": ["singleton"], "properties": ["maxSize"]})["list"]
     dav = _one(jmap, "x:WebDav/get", {"ids": ["singleton"], "properties": ["maxRequestSize"]})["list"]
-    if (store and store[0].get("maxSize") != size) or (
-        dav and dav[0].get("maxRequestSize") != size + 1_000_000
-    ):
+    web = _one(jmap, "x:Jmap/get", {"ids": ["singleton"], "properties": ["uploadQuota"]})["list"]
+    now = (
+        web[0].get("uploadQuota") if web else _upload_quota(size),
+        store[0].get("maxSize") if store else size,
+        dav[0].get("maxRequestSize") if dav else size + 1_000_000,
+    )
+    if now != (_upload_quota(size), size, size + 1_000_000):
         set_upload_limit(jmap, size)
 
 
