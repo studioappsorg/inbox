@@ -6,15 +6,19 @@
 
 import { Button, Field, Modal, Notice } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
+import { api, apiUrl } from '../api';
+import { lazy } from '../lazy';
 import { reach } from '../reach';
-import { apiUrl } from '../api';
 
-type Pgp = typeof import('./pgp');
-let loading: Promise<Pgp> | null = null;
+export const answers = (): Promise<boolean> => reach(apiUrl('/health')).then((r) => r.ok, () => false);
+
 /** The OpenPGP code, fetched the first time it's needed. */
-export function pgp(): Promise<Pgp> {
-  loading ??= import('./pgp');
-  return loading;
+export const pgp = lazy(() => import('./pgp'), answers);
+
+/** For someone whose mail is encrypted: fetched as Inbox opens, so a connection that drops later can't
+ * keep their mail shut. */
+export async function getReady(): Promise<void> {
+  if ((await api<{ has_key: boolean }>('/me/privacy')).has_key) await pgp();
 }
 
 let waiting: Array<(ok: boolean) => void> = [];

@@ -105,5 +105,7 @@ def web_app(path: str, request: Request) -> Response:
     candidate = (root / path).resolve()
     if path and candidate.is_file() and candidate.is_relative_to(root.resolve()):
         return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
+    if path.startswith("chunks/"):
+        raise StarletteHTTPException(404)  # a part of another version: not the page, as if it were one
     page, csp = _index(settings)
     return HTMLResponse(page, headers={"Cache-Control": "no-cache", "Content-Security-Policy": csp})

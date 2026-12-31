@@ -3,11 +3,12 @@
  * shows the first-run screen, the sign-in screen, or the app.
  */
 
-import { keepUp } from './push';
 import { Button, Field, Notice } from '@studioapps/ui';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, onSessionEnded, setCsrfToken, type AuthStatus, type Session } from './api';
+import { getReady } from './crypto/unlock';
 import { Shell } from './pages/Shell';
+import { keepUp } from './push';
 import { LinkPage, SignIn, linkPage } from './pages/SignIn';
 import { HUB, navigate, ownerPath } from './router';
 import { SessionContext } from './session';
@@ -28,6 +29,7 @@ export function App() {
     if (!HUB) startLook();
     setState({ kind: 'app', session });
     void keepUp(session.user.id).catch(() => undefined); // tried again the next time Inbox opens
+    void getReady().catch(() => undefined); // tried again when an encrypted message is opened
   }, []);
   const signedOut = useCallback(() => {
     setCsrfToken(null);
