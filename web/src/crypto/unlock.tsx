@@ -6,6 +6,7 @@
 
 import { Button, Field, Modal, Notice } from '@studioapps/ui';
 import { useEffect, useState } from 'preact/hooks';
+import { reach } from '../reach';
 import { apiUrl } from '../api';
 
 type Pgp = typeof import('./pgp');
@@ -42,7 +43,7 @@ export async function openSealed(url: string, showRemote = false): Promise<impor
   if (!(await requestUnlock())) return null;
   // Always from this page's own address (the server may name itself differently behind a proxy).
   const own = new URL(url, location.href);
-  const answer = await fetch(own.pathname + own.search, { credentials: 'same-origin' });
+  const answer = await reach(own.pathname + own.search, { credentials: 'same-origin' });
   if (!answer.ok) throw new Error(`The message couldn't be fetched (${answer.status}).`);
   return (await pgp()).open(await answer.text(), showRemote);
 }
@@ -62,7 +63,7 @@ export function UnlockHost() {
     setBusy(true);
     setError(null);
     try {
-      const key = await fetch(apiUrl('/me/privacy/key'), { credentials: 'same-origin' });
+      const key = await reach(apiUrl('/me/privacy/key'), { credentials: 'same-origin' });
       if (!key.ok) throw new Error("Your key couldn't be fetched.");
       const ok = await (await pgp()).unlock(await key.text(), passphrase);
       if (!ok) { setError("That isn't your mail passphrase."); return; }

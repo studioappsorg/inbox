@@ -13,7 +13,8 @@ import {
 import { navigate, ownerPath, usePath } from '../router';
 import { useSession } from '../session';
 import { useThemeColours, type ThemeColours } from '../look';
-import { describe, useAction, useLoad } from '../ui';
+import { reachable } from '../reach';
+import { describe, passing, useAction, useLoad } from '../ui';
 import { Compose, type ComposeStart } from './Compose';
 import { forgetContacts } from './Contacts';
 import { InvitationCard } from '../calendar/InvitationCard';
@@ -251,31 +252,62 @@ function folderIcon(role: string | null) {
   return <Ic name={name} />;
 }
 
-/** New mail as it arrives: the mail server's change notices, or every 30 seconds without them. */
+/** New mail as it arrives, from the mail server's change notices. Whenever those stop (the computer
+ * slept, the connection changed, Inbox restarted) it asks every 30 seconds instead, and each time
+ * tries to get them back. */
 function useLive(box: string | null, onChange: () => void) {
+  const change = useRef(onChange);
+  change.current = onChange;
   useEffect(() => {
     if (!box) return;
     let timer = 0;
+    let soon = 0;
+    let heard = 0;
     let source: EventSource | null = null;
-    const nudge = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(onChange, 400);
-    };
-    try {
-      source = new EventSource(apiUrl(`/mail/${box}/events`), { withCredentials: true });
-      source.addEventListener('state', nudge);
-      source.onerror = () => {
-        source?.close();
-        source = null;
+    const listen = () => {
+      const s = new EventSource(apiUrl(`/mail/${box}/events`), { withCredentials: true });
+      const alive = () => { heard = Date.now(); };
+      alive();
+      s.addEventListener('open', alive);
+      s.addEventListener('ping', alive); // every 30 seconds
+      s.addEventListener('state', () => {
+        alive();
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => change.current(), 400);
+      });
+      s.onerror = () => {
+        s.close();
+        if (source === s) source = null;
       };
-    } catch {
-      source = null;
-    }
-    const poll = window.setInterval(() => !source && onChange(), 30000);
+      source = s;
+    };
+    const check = () => {
+      // After sleep a connection can look open and be dead: three pings missed.
+      if (source && Date.now() - heard > 95_000) {
+        source.close();
+        source = null;
+      }
+      if (source && reachable()) return;
+      change.current();
+      if (!source) listen();
+    };
+    // Back at the computer, or back online: a moment for the network, then look straight away.
+    const back = () => {
+      if (document.visibilityState !== 'visible') return;
+      window.clearTimeout(soon);
+      soon = window.setTimeout(check, 1500);
+    };
+    listen();
+    const poll = window.setInterval(check, 30_000);
+    window.addEventListener('online', back);
+    document.addEventListener('visibilitychange', back);
     return () => {
       source?.close();
       window.clearInterval(poll);
       window.clearTimeout(timer);
+      window.clearTimeout(soon);
+      window.removeEventListener('online', back);
+      document.removeEventListener('visibilitychange', back);
     };
   }, [box]);
 }
@@ -290,6 +322,9 @@ function MessageList({ box, folder, label, again, onChanged, onCompose, onRead }
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [shown, setShown] = useState<Summary[]>([]);
   const [busy, error, run] = useAction();
+  // Which page of which list was last asked for, and which one is showing.
+  const asked = useRef('');
+  const have = useRef('');
   const searching = Boolean(filters.q || filters.unread || filters.flagged || filters.attachments || (filters.label && !label));
   const byId = useMemo(() => new Map(box.labels.map((l) => [l.id, l])), [box.labels]);
   const filterLabel = byId.get(filters.label) ?? null;
@@ -402,11 +437,15 @@ function MessageList({ box, folder, label, again, onChanged, onCompose, onRead }
         row={ROW}
         head={0}
         load={async (limit, offset) => {
+          const page = `${query}|${offset}`;
+          asked.current = page;
           const got = await api<MessagePage>(`/mail/${box.id}/messages?${query}&limit=${Math.min(limit, 100)}&offset=${offset}`);
+          have.current = page;
           setShown(got.data);
           return got;
         }}
-        problem={describe}
+        // A missed refresh of what's already here says nothing: the status bar does, and it's tried again.
+        problem={(e) => (passing(e) && asked.current === have.current ? '' : describe(e))}
         empty={<EmptyState title={searching ? 'Nothing found' : 'Nothing here'}>{searching ? <p>Try other words, or clear the search.</p> : <p>New mail appears here as it arrives.</p>}</EmptyState>}
       >
         {(messages) => (

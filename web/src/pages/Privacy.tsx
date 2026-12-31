@@ -10,6 +10,7 @@ import { useState } from 'preact/hooks';
 import { api, apiUrl } from '../api';
 import { pgp } from '../crypto/unlock';
 import { useSession } from '../session';
+import { reach } from '../reach';
 import { describe, useAction, useLoad } from '../ui';
 
 interface Status {
@@ -132,7 +133,7 @@ export function Privacy() {
 
 /** Back on with the key already kept: its public half is in the locked key. */
 async function turnOnAgain(): Promise<void> {
-  const locked = await (await fetch(apiUrl('/me/privacy/key'), { credentials: 'same-origin' })).text();
+  const locked = await (await reach(apiUrl('/me/privacy/key'), { credentials: 'same-origin' })).text();
   const openpgp = await import('openpgp');
   const key = await openpgp.readPrivateKey({ armoredKey: locked });
   await api('/me/privacy', 'POST', { public_key: key.toPublic().armor(), locked_private_key: locked });
@@ -215,7 +216,7 @@ function ChangePassphrase({ onClose }: { onClose: () => void }) {
     try {
       locked = recovery
         ? await p.relock({ recovery }, first)
-        : await p.relock({ locked: await (await fetch(apiUrl('/me/privacy/key'), { credentials: 'same-origin' })).text(), passphrase: old }, first);
+        : await p.relock({ locked: await (await reach(apiUrl('/me/privacy/key'), { credentials: 'same-origin' })).text(), passphrase: old }, first);
     } catch (e) {
       setError(describe(e));
       return;

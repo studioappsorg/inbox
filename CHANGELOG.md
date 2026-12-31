@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.45.1 (31 Dec 2026)
+
+- **"Couldn't reach Inbox" no longer takes over the mail screen.** One missed refresh (a computer
+  waking up, Wi-Fi changing, Inbox restarting) replaced your mail with that message until the page
+  was reloaded, and closed any message being written. Your mail and open windows now stay, the
+  status bar says "Reconnecting…", and Inbox keeps trying until it's back.
+- **New mail keeps arriving by itself** after the connection drops: live updates come back, where
+  before they stopped until the page was reloaded.
+- Reading is tried again for a moment before anything is said. Sending and other changes aren't, so
+  nothing is sent twice.
+- A fault in Inbox itself no longer says to check your connection.
+
 ## 0.45.0 (24 Dec 2026)
 
 - **Forward your mail.** My settings > Rules & forwarding, for everyone: forward every new email to

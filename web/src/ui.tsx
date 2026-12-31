@@ -2,26 +2,42 @@
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError } from './api';
+import { Unreachable } from './reach';
 
 export type Loaded<T> = { state: 'loading' } | { state: 'error'; error: string } | { state: 'ready'; data: T };
 
+/** Trouble that passes by itself: no connection, or the mail server restarting. */
+export function passing(error: unknown): boolean {
+  return error instanceof Unreachable || (error instanceof ApiError && error.status === 503);
+}
+
+const TRY_AGAIN_MS = 10_000;
+
 /** Run `load` on mount (and when `reload` is called). A reload keeps showing what's there until
- * the fresh data arrives, so nothing jumps; new `deps` start from "loading". */
+ * the fresh data arrives, so nothing jumps; new `deps` start from "loading". Trouble that passes
+ * is tried again until it has, and never takes away what's already showing. */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []): [Loaded<T>, () => void] {
   const [result, setResult] = useState<Loaded<T>>({ state: 'loading' });
   const [version, setVersion] = useState(0);
   const loadedFor = useRef<unknown[] | null>(null);
   useEffect(() => {
     let current = true;
+    let timer = 0;
     const previous = loadedFor.current;
     const same = previous !== null && previous.length === deps.length && deps.every((d, i) => Object.is(d, previous[i]));
     loadedFor.current = deps;
     if (!same) setResult({ state: 'loading' });
     load()
       .then((data) => current && setResult({ state: 'ready', data }))
-      .catch((error: unknown) => current && setResult({ state: 'error', error: describe(error) }));
+      .catch((error: unknown) => {
+        if (!current) return;
+        const passes = passing(error);
+        setResult((now) => (passes && now.state === 'ready' ? now : { state: 'error', error: describe(error) }));
+        if (passes) timer = window.setTimeout(() => setVersion((v) => v + 1), TRY_AGAIN_MS);
+      });
     return () => {
       current = false;
+      window.clearTimeout(timer);
     };
   }, [...deps, version]);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
@@ -32,8 +48,8 @@ export class UserError extends Error {}
 
 export function describe(error: unknown): string {
   if (error instanceof ApiError) return error.summary;
-  if (error instanceof UserError) return error.message;
-  if (error instanceof TypeError) return "Couldn't reach Inbox. Check your connection and try again.";
+  if (error instanceof UserError || error instanceof Unreachable) return error.message;
+  console.error(error); // a fault of the app's own: keep what it was for whoever looks
   return 'Something went wrong. Please try again.';
 }
 
