@@ -2,15 +2,15 @@
  * My Vault: the person's own passwords (Vault-Design.md §4, in the passwords repo). Only theirs:
  * owners have no settings for it and no way in, and nobody can recover it for them.
  *
- * Names, websites and usernames show straight away; passwords, PINs and other secrets are locked
- * with the person's passphrase, in this browser (vault/core.ts), and need it to be seen or copied.
+ * Names show straight away. Everything else (websites, usernames, passwords, notes) is locked with
+ * the person's passphrase, in this browser (vault/core.ts), and needs it to be seen, searched or copied.
  * Unlocked, it locks again after 15 minutes without use, or when the tab closes.
  *
  * The address: /vault (everything), /vault/<kind> (logins, bank accounts, cards, notes, Wi-Fi).
  */
 
 import { Button, Checkbox, EmptyState, Field, Modal, Notice, TextArea, type PanelContent } from '@studioapps/ui';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiError } from '../api';
 import { Link } from '../router';
 import { describe, useLoad } from '../ui';
@@ -18,7 +18,9 @@ import {
   CantOpen, generatePassword, newItemId, newVault, strength, tidyRecoveryCode, unlock, unlockWithRecoveryCode,
   type LockedKeys, type Unlocked,
 } from '../vault/core';
-import { FIELDS, KINDS, download, fromCsv, kindName, subtitle, toCsv, type Kind, type Opened, type Stored } from '../vault/items';
+import {
+  FIELDS, KINDS, download, fromCsv, isOlder, kindName, lockItem, openItem, subtitle, toCsv, type Kind, type Opened, type Stored,
+} from '../vault/items';
 import { copySecret, current, lock, onChange, setUnlocked } from '../vault/session';
 import { Screen } from './Shell';
 
@@ -112,7 +114,7 @@ function SetUp({ onDone }: { onDone: () => void }) {
       <h1>Set up My Vault</h1>
       <p>Keep your passwords, PINs, cards and other private details in one place. {ONLY_YOU}</p>
       <p>Choose a <b>passphrase</b> for it: a few words only you would put together, different from your sign-in password.
-        You'll enter it to see or copy a password.</p>
+        You'll enter it to open what's in My Vault; only the names show without it.</p>
       <div class="form-grid">
         <Field label="Passphrase" type="password" value={passphrase} onValue={setPassphrase} autoComplete="new-password"
                hint={passphrase ? `${rating.label}${passphrase.length < 12 ? ': use at least 12 characters' : ''}` : 'At least 12 characters'} />
@@ -207,12 +209,43 @@ function UnlockBox({ keys, onKeys, onDone, onGone }: {
 
 const closeMenu = (e: Event) => { (e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open'); };
 
+const NONE: Stored[] = [];
+
+/** What search looks in, besides names, while My Vault is open: never passwords or other secrets. */
+function searchable(item: Opened | undefined): string[] {
+  if (!item) return [];
+  const hidden = new Set(FIELDS[item.kind].filter((f) => f.secret && item.kind !== 'note').map((f) => f.key));
+  return Object.entries(item.fields).filter(([k]) => !hidden.has(k)).map(([, v]) => v);
+}
+
+/** Items the server could read, locked. Each is checked to open to the same before it's sent, and
+ * one changed meanwhile (in another tab) is left alone. */
+async function lockOlder(vault: Unlocked, older: Stored[]): Promise<void> {
+  for (let i = 0; i < older.length; i += 250) {
+    const items: Record<string, unknown> = {};
+    const as_of: Record<string, string> = {};
+    for (const item of older.slice(i, i + 250)) {
+      const whole = await openItem(vault, item);
+      const locked = await lockItem(vault, whole);
+      const again = await openItem(vault, { ...locked, id: item.id });
+      const same = Object.entries(whole.fields).every(([k, v]) => (again.fields[k] ?? '') === v);
+      if (!same) throw new Error(`${item.id} didn't lock properly`);
+      items[item.id] = locked;
+      as_of[item.id] = item.updated_at ?? '';
+    }
+    await api('/me/vault/items', 'PUT', { items, as_of });
+  }
+}
+
 function VaultHome({ path, initialKeys, onGone }: { path: string; initialKeys: LockedKeys; onGone: () => void }) {
   const kind = (path.split('/')[2] ?? '') as Kind | '';
   const [keys, setKeys] = useState(initialKeys);
   const [list, reload] = useLoad(() => api<{ data: Stored[] }>('/me/vault/items'), []);
   const [search, setSearch] = useState('');
-  const [open, setOpen] = useState<Stored | null>(null);
+  const [open, setOpen] = useState<Opened | null>(null);
+  // Everything opened, while My Vault is: for the list, and to search. Gone when it locks.
+  const [opened, setOpened] = useState<Map<string, Opened> | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [adding, setAdding] = useState<Kind | null>(null);
   const [tool, setTool] = useState<'import' | 'export' | 'passphrase' | null>(null);
   const [asking, setAsking] = useState<Asking>(null);
@@ -226,12 +259,47 @@ function VaultHome({ path, initialKeys, onGone }: { path: string; initialKeys: L
     return new Promise((resolve) => setAsking({ resolve }));
   };
 
-  const items = list.state === 'ready' ? list.data.data : [];
+  const items = list.state === 'ready' ? list.data.data : NONE;
+  const vault = current();
+  const locking = useRef(false);
+  useEffect(() => {
+    if (!vault) { setOpened(null); return; }
+    let still = true;
+    void (async () => {
+      const found = await Promise.allSettled(items.map((i) => openItem(vault, i)));
+      if (!still || current() !== vault) return;
+      const all = new Map(found.flatMap((f) => (f.status === 'fulfilled' ? [[f.value.id, f.value] as const] : [])));
+      setOpened(all);
+      // Saved before 0.46.0: lock what the server could still read, now that it can be.
+      const older = items.filter((i) => isOlder(i) && all.has(i.id));
+      if (!older.length || locking.current) return;
+      locking.current = true;
+      try {
+        await lockOlder(vault, older);
+        reload();
+      } catch (e) {
+        console.error(e); // tried again the next time it's opened
+      } finally {
+        locking.current = false;
+      }
+    })();
+    return () => { still = false; };
+  }, [vault, items]);
+
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return items.filter((i) => (!kind || i.kind === kind)
-      && (!q || [i.name, i.data.url, i.data.username, i.data.bank, i.data.network].some((v) => v?.toLowerCase().includes(q))));
-  }, [items, kind, search]);
+    return items.filter((i) => (!kind || i.kind === kind) && (!q || [i.name, ...searchable(opened?.get(i.id))].some((v) => v.toLowerCase().includes(q))));
+  }, [items, opened, kind, search]);
+  const show = async (item: Stored) => {
+    setProblem(null);
+    const v = await unlocked();
+    if (!v) return;
+    try {
+      setOpen(await openItem(v, item));
+    } catch (e) {
+      setProblem(e instanceof CantOpen ? `“${item.name}” couldn't be opened.` : describe(e));
+    }
+  };
   const isLocked = !current();
 
   return (
@@ -254,8 +322,9 @@ function VaultHome({ path, initialKeys, onGone }: { path: string; initialKeys: L
         </div>
       </div>
       <p class="muted small">{ONLY_YOU}</p>
-      <input class="vault__search" type="search" placeholder="Search names, websites, usernames" value={search}
+      <input class="vault__search" type="search" placeholder={isLocked ? 'Search names (unlock to search everything)' : 'Search names, websites, usernames, notes'} value={search}
              onInput={(e) => setSearch(e.currentTarget.value)} aria-label="Search My Vault" />
+      {problem && <Notice tone="error">{problem}</Notice>}
       {list.state === 'loading' && <p class="muted">Loading…</p>}
       {list.state === 'error' && <Notice tone="error">{list.error}</Notice>}
       {list.state === 'ready' && !items.length && (
@@ -267,9 +336,9 @@ function VaultHome({ path, initialKeys, onGone }: { path: string; initialKeys: L
       <ul class="vault__list">
         {shown.map((item) => (
           <li key={item.id}>
-            <button type="button" class="vault__row" onClick={() => setOpen(item)}>
+            <button type="button" class="vault__row" onClick={() => void show(item)}>
               <span class={`vault__badge vault__badge--${item.kind}`} aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>
-              <span class="vault__row-text"><strong>{item.name}</strong><span class="muted">{subtitle(item) || kindName(item.kind)}</span></span>
+              <span class="vault__row-text"><strong>{item.name}</strong><span class="muted">{(opened?.has(item.id) && subtitle(opened.get(item.id)!)) || kindName(item.kind)}</span></span>
             </button>
           </li>
         ))}
@@ -294,41 +363,18 @@ function VaultHome({ path, initialKeys, onGone }: { path: string; initialKeys: L
 // ---------------------------------------------------------------------------- one item
 
 function ItemBox({ item, kind: startKind, unlocked, onClose, onSaved }: {
-  item: Stored | null; kind: Kind; unlocked: () => Promise<Unlocked | null>; onClose: () => void; onSaved: () => void;
+  item: Opened | null; kind: Kind; unlocked: () => Promise<Unlocked | null>; onClose: () => void; onSaved: () => void;
 }) {
   const [kind, setKind] = useState<Kind>(startKind);
   const [editing, setEditing] = useState(item === null);
-  const [secrets, setSecrets] = useState<Record<string, string> | null>(item ? null : {});
-  const [form, setForm] = useState<Record<string, string>>(() => ({ name: item?.name ?? '', ...(item?.data ?? {}) }));
-  const [notesHidden, setNotesHidden] = useState(item?.data.notes_hidden === '1');
+  const [form, setForm] = useState<Record<string, string>>(() => ({ ...item?.fields, name: item?.name ?? '' }));
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fields = FIELDS[kind];
-
-  /** The item's secrets, unlocking first if need be; null if the person cancelled. */
-  const openSecrets = async (): Promise<Record<string, string> | null> => {
-    if (secrets) return secrets;
-    if (!item) return {};
-    const vault = await unlocked();
-    if (!vault) return null;
-    try {
-      const found = item.secrets ? await vault.openSecrets(item.id, item.secrets) : {};
-      setSecrets(found);
-      return found;
-    } catch (e) {
-      setError(e instanceof CantOpen ? "This item's secrets couldn't be opened." : describe(e));
-      return null;
-    }
-  };
-
-  const startEditing = async () => {
-    const found = await openSecrets();
-    if (!found) return;
-    setForm((f) => ({ ...f, ...found }));
-    setEditing(true);
-  };
+  // Locked while it was open (15 minutes without use): what's showing goes too.
+  useEffect(() => onChange(() => { if (!current() && !editing) onClose(); }), [editing]);
 
   const save = async () => {
     setBusy(true); setError(null);
@@ -336,19 +382,13 @@ function ItemBox({ item, kind: startKind, unlocked, onClose, onSaved }: {
       const vault = await unlocked();
       if (!vault) return;
       const id = item?.id ?? newItemId();
-      const data: Record<string, string> = {};
-      const secret: Record<string, string> = {};
-      for (const f of fields) {
-        const v = (form[f.key] ?? '').trim();
-        if (!v) continue;
-        if (f.secret) secret[f.key] = v; else data[f.key] = v;
+      const filled: Record<string, string> = {};
+      for (const key of [...fields.map((f) => f.key), 'notes']) {
+        const v = (form[key] ?? '').trim();
+        if (v) filled[key] = v;
       }
-      const notes = (form.notes ?? '').trim();
-      if (notes && notesHidden) { secret.notes = notes; data.notes_hidden = '1'; } else if (notes) data.notes = notes;
-      if (kind === 'card' && secret.number) data.last4 = secret.number.replace(/\D/g, '').slice(-4);
-      const name = (form.name ?? '').trim() || (kind === 'login' ? data.url ?? '' : '') || kindName(kind);
-      const sealed = Object.keys(secret).length ? await vault.lockSecrets(id, secret) : '';
-      await api('/me/vault/items', 'PUT', { items: { [id]: { kind, name: name.slice(0, 200), data, secrets: sealed } } });
+      const name = (form.name ?? '').trim() || kindName(kind);
+      await api('/me/vault/items', 'PUT', { items: { [id]: await lockItem(vault, { id, kind, name, fields: filled }) } });
       onSaved();
     } catch (e) { setError(describe(e)); } finally { setBusy(false); }
   };
@@ -360,35 +400,26 @@ function ItemBox({ item, kind: startKind, unlocked, onClose, onSaved }: {
     catch (e) { setError(describe(e)); } finally { setBusy(false); }
   };
 
-  const reveal = async (key: string) => {
-    if (!(await openSecrets())) return;
+  const reveal = (key: string) =>
     setRevealed((r) => { const n = new Set(r); if (n.has(key)) n.delete(key); else n.add(key); return n; });
-  };
-  const copy = async (key: string, secret: boolean) => {
-    const value = secret ? (await openSecrets())?.[key] : item?.data[key];
-    if (value) await copySecret(value);
-  };
 
   if (!editing && item) {
-    const notesKey = item.data.notes_hidden === '1' ? 'notes' : null;
-    const rows = [...fields, { key: 'notes', label: 'Notes', secret: !!notesKey, multiline: true }]
-      .filter((f) => (f.secret ? true : item.data[f.key]));
+    const rows = [...fields, { key: 'notes', label: 'Notes', secret: false, multiline: true }].filter((f) => item.fields[f.key]);
     return (
       <Modal title={item.name} intro={kindName(item.kind)} onClose={onClose}>
         <div class="ui-modal__body vault-item">
           <dl>
             {rows.map((f) => {
-              const value = f.secret ? secrets?.[f.key] : item.data[f.key];
-              if (f.secret && secrets && !value) return null;
-              const shown = f.secret ? (revealed.has(f.key) ? value : '••••••••••') : value;
+              const value = item.fields[f.key]!;
+              const shown = f.secret && !revealed.has(f.key) ? '••••••••••' : value;
               return (
                 <div key={f.key} class="vault-item__row">
                   <dt>{f.label}</dt>
                   <dd class={f.multiline ? 'vault-item__multi' : ''}>
-                    {f.key === 'url' && value ? <a href={value.includes('://') ? value : `https://${value}`} target="_blank" rel="noopener noreferrer">{value}</a> : shown}
+                    {f.key === 'url' ? <a href={value.includes('://') ? value : `https://${value}`} target="_blank" rel="noopener noreferrer">{value}</a> : shown}
                     <span class="vault-item__actions">
-                      {f.secret && <button type="button" class="link-button" onClick={() => void reveal(f.key)}>{revealed.has(f.key) ? 'Hide' : 'Show'}</button>}
-                      <button type="button" class="link-button" onClick={() => void copy(f.key, !!f.secret)}>Copy</button>
+                      {f.secret && <button type="button" class="link-button" onClick={() => reveal(f.key)}>{revealed.has(f.key) ? 'Hide' : 'Show'}</button>}
+                      <button type="button" class="link-button" onClick={() => void copySecret(value)}>Copy</button>
                     </span>
                   </dd>
                 </div>
@@ -402,7 +433,7 @@ function ItemBox({ item, kind: startKind, unlocked, onClose, onSaved }: {
           {confirmDelete
             ? <><Button onClick={() => setConfirmDelete(false)}>Keep it</Button><Button variant="danger" busy={busy} onClick={() => void remove()}>Delete</Button></>
             : <><Button variant="danger" onClick={() => setConfirmDelete(true)}>Delete</Button><Button onClick={onClose}>Close</Button>
-               <Button variant="primary" onClick={() => void startEditing()}>Edit</Button></>}
+               <Button variant="primary" onClick={() => setEditing(true)}>Edit</Button></>}
         </div>
       </Modal>
     );
@@ -421,23 +452,21 @@ function ItemBox({ item, kind: startKind, unlocked, onClose, onSaved }: {
               ))}
             </div>
           )}
-          <Field label="Name" value={form.name ?? ''} onValue={set('name')} required={kind !== 'login'} placeholder={kind === 'login' ? 'e.g. Supplier portal' : ''} />
+          <Field label="Name" value={form.name ?? ''} onValue={set('name')} required placeholder={kind === 'login' ? 'e.g. Supplier portal' : ''}
+                 hint="The only part that shows while My Vault is locked" />
           {fields.map((f) => f.multiline
             ? <TextArea key={f.key} label={f.label} value={form[f.key] ?? ''} onValue={set(f.key)} rows={6} />
             : (
               <div key={f.key} class="vault-form__field">
                 <Field label={f.label} type={f.secret && !revealed.has(f.key) ? 'password' : f.type === 'url' ? 'url' : 'text'}
                        value={form[f.key] ?? ''} onValue={set(f.key)} autoComplete="off" />
-                {f.secret && <button type="button" class="link-button" onClick={() => setRevealed((r) => { const n = new Set(r); if (n.has(f.key)) n.delete(f.key); else n.add(f.key); return n; })}>
+                {f.secret && <button type="button" class="link-button" onClick={() => reveal(f.key)}>
                   {revealed.has(f.key) ? 'Hide' : 'Show'}</button>}
                 {f.generate && <button type="button" class="link-button" onClick={() => { set(f.key)(generatePassword()); setRevealed((r) => new Set(r).add(f.key)); }}>Make a strong one</button>}
                 {f.generate && form[f.key] && <small class="muted">{strength(form[f.key]!).label}</small>}
               </div>
             ))}
-          {kind !== 'note' && <>
-            <TextArea label="Notes" value={form.notes ?? ''} onValue={set('notes')} rows={3} />
-            <Checkbox label="Keep the notes locked with my passphrase" checked={notesHidden} onChecked={setNotesHidden} />
-          </>}
+          {kind !== 'note' && <TextArea label="Notes" value={form.notes ?? ''} onValue={set('notes')} rows={3} />}
           {error && <Notice tone="error">{error}</Notice>}
         </div>
         <div class="ui-modal__foot">
@@ -468,9 +497,7 @@ function ImportBox({ unlocked, onClose, onDone }: { unlocked: () => Promise<Unlo
         const batch: Record<string, unknown> = {};
         for (const item of found.slice(i, i + 250)) {
           const id = newItemId();
-          const secret = Object.fromEntries(Object.entries(item.secret).filter(([, v]) => v));
-          const data = Object.fromEntries(Object.entries(item.data).filter(([, v]) => v));
-          batch[id] = { kind: item.kind, name: item.name.slice(0, 200), data, secrets: Object.keys(secret).length ? await vault.lockSecrets(id, secret) : '' };
+          batch[id] = await lockItem(vault, { ...item, id });
         }
         await api('/me/vault/items', 'PUT', { items: batch });
       }
@@ -482,7 +509,8 @@ function ImportBox({ unlocked, onClose, onDone }: { unlocked: () => Promise<Unlo
       <div class="ui-modal__body">
         {done === null ? <>
           <p>Choose a <b>CSV</b> file of passwords exported from Chrome, Edge, Safari, Firefox, Bitwarden, 1Password or another
-            password manager. They're locked here, in your browser, before they're saved.</p>
+            password manager. They're locked here, in your browser, before they're saved.
+            Only their names aren't: one without a name takes its website's.</p>
           <input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.currentTarget.files?.[0] ?? null)} />
           <p class="muted small">Once they're in, delete the exported file: it isn't encrypted.</p>
         </> : <Notice tone="success">{done} {done === 1 ? 'item' : 'items'} imported. Now delete the file you imported from.</Notice>}
@@ -497,10 +525,6 @@ function ImportBox({ unlocked, onClose, onDone }: { unlocked: () => Promise<Unlo
   );
 }
 
-export async function openAll(vault: Unlocked, items: Stored[]): Promise<Opened[]> {
-  return Promise.all(items.map(async (item) => ({ ...item, plain: item.secrets ? await vault.openSecrets(item.id, item.secrets) : {} })));
-}
-
 function ExportBox({ items, unlocked, onClose }: { items: Stored[]; unlocked: () => Promise<Unlocked | null>; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -509,7 +533,7 @@ function ExportBox({ items, unlocked, onClose }: { items: Stored[]; unlocked: ()
     try {
       const vault = await unlocked();
       if (!vault) return;
-      download(`my-vault-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(await openAll(vault, items)));
+      download(`my-vault-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(await Promise.all(items.map((i) => openItem(vault, i)))));
       onClose();
     } catch (e) { setError(describe(e)); } finally { setBusy(false); }
   };

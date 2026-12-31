@@ -4,7 +4,7 @@
  */
 
 import { CantOpen, unlock, type LockedKeys } from './core';
-import { download, toCsv, type Opened, type Stored } from './items';
+import { download, openItem, toCsv, type Stored } from './items';
 
 const main = document.getElementById('export')!;
 const form = main.querySelector('form')!;
@@ -23,9 +23,7 @@ form.addEventListener('submit', async (event) => {
     if (!answer.ok) throw new Error('This link has been used, or has expired.');
     const { keys, items } = (await answer.json()) as { keys: LockedKeys; items: Stored[] };
     const vault = await unlock(field.value, keys);
-    const opened: Opened[] = await Promise.all(
-      items.map(async (item) => ({ ...item, plain: item.secrets ? await vault.openSecrets(item.id, item.secrets) : {} })),
-    );
+    const opened = await Promise.all(items.map((item) => openItem(vault, item)));
     download(`my-vault-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(opened));
     await fetch(`${here}/done`, { method: 'POST', credentials: 'omit' });
     field.value = '';

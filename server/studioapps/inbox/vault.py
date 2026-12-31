@@ -2,9 +2,11 @@
 
 Two layers:
 
-- **Layer 2, the person's browser** (web/src/vault/core.ts): each item's secrets (passwords, PINs,
-  card numbers, anything marked hidden) are locked there with a key only the person's passphrase or
-  recovery code opens. Inbox never sees the passphrase, the code, the key or the secrets.
+- **Layer 2, the person's browser** (web/src/vault/core.ts): everything in an item except its name and
+  kind (website, username or email, passwords, bank and card details, notes) is locked there with a
+  key only the person's passphrase or recovery code opens. Inbox never sees the passphrase, the
+  code, the key or what's locked. (Until 0.46.0 only passwords, PINs and card numbers were: the
+  browser locks the rest of an older item the next time its vault is unlocked.)
 - **Layer 1, here**: everything is sealed again with Inbox's own key (secretbox.py), the one kept
   beside the data and never in the database, so a copied database alone opens nothing.
 
@@ -35,8 +37,9 @@ from .errors import ProblemError
 log = logging.getLogger("inbox")
 
 ITEM_ID = re.compile(r"^vlt_[A-Za-z0-9_-]{16,40}$")
-SEALED = re.compile(r"^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,65536}$")
-"""What the browser sends for anything it locked (core.ts): "v1." iv "." ciphertext."""
+SEALED = re.compile(r"^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,}$")
+"""What the browser sends for anything it locked (core.ts): "v1." iv "." ciphertext. How long it may be
+is each field's own `max_length`."""
 
 MAX_ITEMS = 5000
 KINDS = ("login", "bank", "card", "note", "wifi")
@@ -61,20 +64,20 @@ class Keys(BaseModel):
 
 
 class Item(BaseModel):
-    """One item. `data`: what's not secret (name, website, username, bank details, notes),
-    readable here. `secrets`: locked in the browser; Inbox can't read them."""
+    """One item, as saved. `secrets`: everything in it but its name and kind, locked in the browser;
+    Inbox can't read them. `data`: how items were kept before 0.46.0, readable here; now refused."""
 
     model_config = ConfigDict(extra="forbid")
     kind: Literal["login", "bank", "card", "note", "wifi"]
     name: str = Field(min_length=1, max_length=200)
     data: dict[str, str] = Field(default_factory=dict)
-    secrets: str = Field(default="", max_length=65536)
+    secrets: str = Field(default="", max_length=262200)
 
     @field_validator("data")
     @classmethod
     def _data(cls, value: dict[str, str]) -> dict[str, str]:
-        if len(value) > 40 or any(len(k) > 60 or len(v) > 10000 for k, v in value.items()):
-            raise ValueError("Too many fields, or a field too long")
+        if value:
+            raise ValueError("Reload Inbox and try again: everything but the name is now locked first")
         return value
 
     @field_validator("secrets")
@@ -171,21 +174,37 @@ def _needs_keys(conn: sqlite3.Connection, mailbox_id: str) -> None:
         raise ProblemError(409, "no-vault", "Set up your vault first")
 
 
-def put_items(settings: Settings, conn: sqlite3.Connection, mailbox_id: str, given: dict[str, Item]) -> int:
-    """Items added or changed, by the ids the browser made. Another vault's id is refused."""
+def put_items(
+    settings: Settings,
+    conn: sqlite3.Connection,
+    mailbox_id: str,
+    given: dict[str, Item],
+    as_of: dict[str, str] | None = None,
+) -> int:
+    """Items added or changed, by the ids the browser made. Another vault's id is refused. `as_of`:
+    for items only being locked again, when each was last changed: one changed or deleted since
+    (in another tab, say) is left as it is. Returns how many were saved."""
+    as_of = as_of or {}
+    saved = 0
     _needs_keys(conn, mailbox_id)
     for item_id in given:
         if not ITEM_ID.match(item_id):
             raise ProblemError(422, "bad-id", "Not an item id")
+    conn.execute("PRAGMA secure_delete = ON")  # what's replaced is wiped, not just let go of
     with transaction(conn):
         count = conn.execute(
             "SELECT COUNT(*) FROM vault_items WHERE mailbox_id = ?", (mailbox_id,)
         ).fetchone()[0]
         for item_id, item in given.items():
             sealed = _seal(settings, item.model_dump())
-            have = conn.execute("SELECT mailbox_id FROM vault_items WHERE id = ?", (item_id,)).fetchone()
+            have = conn.execute(
+                "SELECT mailbox_id, updated_at FROM vault_items WHERE id = ?", (item_id,)
+            ).fetchone()
             if have is not None and have["mailbox_id"] != mailbox_id:
                 raise ProblemError(409, "taken", "That item id is taken")
+            if item_id in as_of and (have is None or have["updated_at"] != as_of[item_id]):
+                continue
+            saved += 1
             if have is not None:
                 conn.execute(
                     "UPDATE vault_items SET sealed = ?, updated_at = ? WHERE id = ?", (sealed, now(), item_id)
@@ -199,7 +218,7 @@ def put_items(settings: Settings, conn: sqlite3.Connection, mailbox_id: str, giv
                 " VALUES (?, ?, ?, ?, ?)",
                 (item_id, mailbox_id, sealed, now(), now()),
             )
-    return len(given)
+    return saved
 
 
 def delete_item(conn: sqlite3.Connection, mailbox_id: str, item_id: str) -> None:

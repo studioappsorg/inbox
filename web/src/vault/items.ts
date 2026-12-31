@@ -1,14 +1,16 @@
 /**
- * My Vault's items: their kinds and fields, which fields are secrets (locked in the browser), and
- * moving them in and out as CSV. Shared by the My Vault screen and the one-off export page.
+ * My Vault's items: their kinds and fields, opening and locking them, and moving them in and out as
+ * CSV. Everything but an item's name and kind is locked in the browser (core.ts). Shared by the My Vault screen and the one-off export page.
  */
+
+import type { Unlocked } from './core';
 
 export type Kind = 'login' | 'bank' | 'card' | 'note' | 'wifi';
 
 export interface FieldDef {
   key: string;
   label: string;
-  /** Locked with the passphrase (layer 2). Publicly known details (bank account numbers, BSB) aren't. */
+  /** Shown as dots until asked for, even when My Vault is open. (Every field is locked.) */
   secret?: boolean;
   multiline?: boolean;
   /** A password to generate. */
@@ -55,7 +57,8 @@ export const FIELDS: Record<Kind, FieldDef[]> = {
   ],
 };
 
-/** What the server keeps for an item (layer 1 seals all of it; `secrets` is already locked). */
+/** What the server keeps for an item (layer 1 seals all of it; `secrets` is already locked).
+ * `data` is only in items saved before 0.46.0, which kept everything but passwords there. */
 export interface Stored {
   id: string;
   kind: Kind;
@@ -66,20 +69,41 @@ export interface Stored {
   updated_at?: string;
 }
 
-/** An item opened: its plain details and, once unlocked, its secrets. */
-export interface Opened extends Stored {
-  plain: Record<string, string>;
+/** An item opened with the passphrase: everything in it. */
+export interface Opened {
+  id: string;
+  kind: Kind;
+  name: string;
+  fields: Record<string, string>;
 }
+
+export async function openItem(vault: Unlocked, item: Stored): Promise<Opened> {
+  const { notes_hidden: _n, last4: _l, ...older } = item.data;
+  const locked = item.secrets ? await vault.openSecrets(item.id, item.secrets) : {};
+  return { id: item.id, kind: item.kind, name: item.name, fields: { ...older, ...locked } };
+}
+
+/** An item ready to send: only its name and kind can be read. */
+export async function lockItem(vault: Unlocked, item: Opened): Promise<Omit<Stored, 'id'>> {
+  const fields = Object.fromEntries(Object.entries(item.fields).filter(([, v]) => v));
+  return {
+    kind: item.kind, name: item.name.slice(0, 200), data: {},
+    secrets: Object.keys(fields).length ? await vault.lockSecrets(item.id, fields) : '',
+  };
+}
+
+/** Saved before 0.46.0, with details the server could read. */
+export const isOlder = (item: Stored): boolean => Object.keys(item.data).length > 0;
 
 export const kindName = (kind: Kind) => KINDS.find((k) => k.kind === kind)?.one ?? kind;
 
 /** What shows under an item's name in the list. */
-export function subtitle(item: Stored): string {
-  const d = item.data;
+export function subtitle(item: Opened): string {
+  const d = item.fields;
   switch (item.kind) {
     case 'login': return d.username || hostOf(d.url ?? '') || '';
     case 'bank': return [d.bank, d.account_number && `…${d.account_number.slice(-4)}`].filter(Boolean).join(' ');
-    case 'card': return d.last4 ? `•••• ${d.last4}` : d.cardholder || '';
+    case 'card': return d.number ? `•••• ${d.number.replace(/\D/g, '').slice(-4)}` : d.cardholder || '';
     case 'wifi': return d.network || '';
     default: return '';
   }
@@ -121,7 +145,7 @@ export function parseCsv(text: string): string[][] {
 const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
 /** Read from the CSV that Chrome, Safari, Firefox, Bitwarden, 1Password and others export. */
-export interface Imported { kind: Kind; name: string; data: Record<string, string>; secret: Record<string, string> }
+export interface Imported { kind: Kind; name: string; fields: Record<string, string> }
 
 export function fromCsv(text: string): Imported[] {
   const [head, ...rows] = parseCsv(text);
@@ -141,7 +165,7 @@ export function fromCsv(text: string): Imported[] {
     const type = at(row, 'type').toLowerCase();
     const name = at(row, 'name', 'title') || hostOf(url) || 'Imported';
     if (type === 'note' || type === 'securenote' || (!url && !at(row, 'username', 'login_username') && !at(row, 'password', 'login_password') && notes)) {
-      out.push({ kind: 'note', name, data: {}, secret: { text: notes } });
+      out.push({ kind: 'note', name, fields: { text: notes } });
       continue;
     }
     const username = at(row, 'username', 'login_username', 'login_name', 'email');
@@ -150,8 +174,7 @@ export function fromCsv(text: string): Imported[] {
     if (!url && !username && !password) continue;
     out.push({
       kind: 'login', name,
-      data: { url, username, ...(notes ? { notes } : {}) },
-      secret: { password, totp },
+      fields: { url, username, password, totp, notes },
     });
   }
   return out;
@@ -162,7 +185,7 @@ export function toCsv(items: Opened[]): string {
   const head = ['folder', 'favorite', 'type', 'name', 'notes', 'fields', 'reprompt', 'login_uri', 'login_username', 'login_password', 'login_totp'];
   const lines = [head.join(',')];
   for (const item of items) {
-    const all = { ...item.data, ...item.plain };
+    const all = item.fields;
     if (item.kind === 'login') {
       lines.push(['', '', 'login', item.name, all.notes ?? '', '', '0', all.url ?? '', all.username ?? '', all.password ?? '', all.totp ?? ''].map(cell).join(','));
     } else {

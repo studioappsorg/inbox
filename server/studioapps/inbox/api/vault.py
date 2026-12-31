@@ -31,6 +31,7 @@ public_router = APIRouter(include_in_schema=False)
 class ItemsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     items: Annotated[dict[str, vault.Item], Field(max_length=vault.MAX_ITEMS)]
+    as_of: dict[str, str] = Field(default_factory=dict, max_length=vault.MAX_ITEMS)
 
 
 class StartAgain(BaseModel):
@@ -53,7 +54,7 @@ def put_keys(body: vault.Keys, settings: AppSettings, conn: Db, person: UserPrin
     return {"set_up": True, "keys": body.model_dump()}
 
 
-@router.get("/items", summary="Everything in My Vault (secrets still locked)")
+@router.get("/items", summary="Everything in My Vault (all but names still locked)")
 def list_items(settings: AppSettings, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     box = vault.own_mailbox(conn, person.id)
     return {"data": vault.items(settings, conn, box["id"])}
@@ -62,7 +63,7 @@ def list_items(settings: AppSettings, conn: Db, person: UserPrincipal) -> dict[s
 @router.put("/items", summary="Add or change items (an import too)")
 def put_items(body: ItemsIn, settings: AppSettings, conn: Db, person: UserPrincipal) -> dict[str, Any]:
     box = vault.own_mailbox(conn, person.id)
-    return {"saved": vault.put_items(settings, conn, box["id"], body.items)}
+    return {"saved": vault.put_items(settings, conn, box["id"], body.items, body.as_of)}
 
 
 @router.delete("/items/{item_id}", status_code=204, summary="Delete an item")
