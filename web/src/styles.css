@@ -875,6 +875,8 @@
   .reader__actions .act__short { display: block; }
   .mail-window .reader { flex: 1; min-height: 0; }
   /* Send stays above the keyboard: along the top, under the title. */
+  .compose__kept { font-size: 13px; white-space: nowrap; }
+  .compose__kept-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .mail-window .compose .ui-modal__foot { order: -1; padding: 8px 14px; border-top: 0; border-bottom: 1px solid var(--ui-border); }
   .mail-window .compose .ui-modal__body { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   .compose__tools { flex-wrap: nowrap; margin-left: -14px; margin-right: -14px; padding: 0 14px 4px; overflow-x: auto; scrollbar-width: none; }

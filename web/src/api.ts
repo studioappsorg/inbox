@@ -257,6 +257,9 @@ export interface DraftBody {
   in_reply_to?: string | null;
   forward_of?: string | null;
   draft_id?: string | null;
+  /** This save's own name, and those of earlier saves that got no answer: whichever were made are replaced. */
+  save_id?: string;
+  lost_saves?: string[];
   /** One of the mailbox's addresses (MyBox.addresses). Empty: its own address. */
   from_address?: string | null;
 }

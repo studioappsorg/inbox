@@ -1,7 +1,8 @@
 /**
  * Writing a message, in a window docked over the list (windows.tsx): new, reply, reply all, forward, or a draft
  * opened again. Bold, italic, lists, links and pictures; attachments; the signature from My settings.
- * Drafts save when you close it, so nothing typed is lost.
+ * Drafts save themselves every 10 seconds while there's something new, when Inbox goes out of sight, and
+ * when you close it, so nothing typed is lost.
  */
 
 import { Ic } from '../icons';
@@ -11,6 +12,7 @@ import { api, upload, sizeText, who, type Contact, type DraftBody, type MessageD
 import { contactsOf } from './Contacts';
 import { useSession } from '../session';
 import { RichEditor } from '../editor';
+import { Unreachable } from '../reach';
 import { addressesText, describe, parseAddresses } from '../ui';
 import { FilesPicker } from '../files/Picker';
 import { openSealed } from '../crypto/unlock';
@@ -121,18 +123,24 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
 interface Docked { place: Place; onFront: () => void }
 
 /** Gets everything ready first, then opens the window in one go: no empty box filling in. */
-export function Compose({ start, boxes, onClose, place, onFront }: { start: ComposeStart; boxes: MyBox[]; onClose: (sent: boolean) => void } & Docked) {
+export function Compose({ start, boxes, onClose, onDraft, place, onFront }: {
+  start: ComposeStart; boxes: MyBox[]; onClose: (sent: boolean) => void; onDraft: (id: string) => void;
+} & Docked) {
   const [ready, setReady] = useState<Ready | null>(null);
   useEffect(() => {
     let current = true;
     void prepare(start, boxes).then((r) => current && setReady(r));
     return () => { current = false; };
   }, []);
-  return ready ? <Composer start={start} boxes={boxes} ready={ready} onClose={onClose} place={place} onFront={onFront} /> : null;
+  return ready ? <Composer start={start} boxes={boxes} ready={ready} onClose={onClose} onDraft={onDraft} place={place} onFront={onFront} /> : null;
 }
 
-function Composer({ start, boxes, ready, onClose, place, onFront }: {
-  start: ComposeStart; boxes: MyBox[]; ready: Ready; onClose: (sent: boolean) => void;
+const AUTOSAVE_MS = 10_000;
+
+const newSaveId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
+  start: ComposeStart; boxes: MyBox[]; ready: Ready; onClose: (sent: boolean) => void; onDraft: (id: string) => void;
 } & Docked) {
   const { session } = useSession();
   const [from, setFrom] = useState(start.box);
@@ -145,7 +153,14 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
   const [files, setFiles] = useState<Uploaded[]>(ready.attachments);
   const [fromFiles, setFromFiles] = useState(false);
   const [picking, setPicking] = useState<string | null>(null);
-  const [draftId, setDraftId] = useState<string | null>(start.draft ?? null);
+  // The draft as last saved, and the mailbox it's in (From can move the message to another).
+  const draft = useRef<{ id: string; box: string } | null>(start.draft ? { id: start.draft, box: start.box } : null);
+  /** Saves that got no answer, which may have been made all the same. */
+  const lost = useRef<Array<{ id: string; box: string }>>([]);
+  const saving = useRef<Promise<boolean> | null>(null);
+  /** Being sent or discarded: no more saving. */
+  const finished = useRef(false);
+  const [kept, setKept] = useState<{ at: Date } | { problem: string } | null>(null);
   const [error, setError] = useState<string | null>(ready.error);
   const [busy, setBusy] = useState<'' | 'send' | 'save' | 'upload'>('');
   const editor = useRef<HTMLDivElement>(null);
@@ -162,10 +177,11 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
     signed.current = there.innerHTML;
   };
 
-  const body = (): DraftBody | null => {
+  /** The message as it is now. `quiet`: leave out an address that's only half typed, rather than say so. */
+  const body = (quiet = false): DraftBody | null => {
     const lists = [parseAddresses(to), parseAddresses(cc), parseAddresses(bcc)];
     const bad = lists.flatMap((l) => l.bad);
-    if (bad.length) {
+    if (bad.length && !quiet) {
       setError(`These don't look like email addresses: ${bad.join(', ')}`);
       return null;
     }
@@ -175,9 +191,15 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
       attachments: files.map((f) => ({ blob_id: f.blob_id, name: f.name, type: f.type })),
       in_reply_to: start.reply && start.mode !== 'forward' ? start.reply.id : null,
       forward_of: start.reply && start.mode === 'forward' ? start.reply.id : null,
-      draft_id: draftId,
+      draft_id: draft.current?.box === from ? draft.current.id : null,
+      lost_saves: lost.current.filter((l) => l.box === from).map((l) => l.id).slice(-50),
       from_address: fromAddress || null,
     };
+  };
+
+  /** From was changed to another mailbox after a draft was saved: the one left in the first goes. */
+  const tidy = (old: { id: string; box: string } | null) => {
+    if (old && old.box !== from) void api(`/mail/${old.box}/messages/change`, 'POST', { ids: [old.id], trash: true }).catch(() => undefined);
   };
 
   const send = async () => {
@@ -186,36 +208,97 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
     if (!b.to.length && !b.cc.length && !b.bcc.length) return setError('Who is it to? Add at least one address.');
     setBusy('send');
     setError(null);
+    finished.current = true;
     try {
-      await api(`/mail/${from}/send`, 'POST', b);
+      await saving.current;
+      await api(`/mail/${from}/send`, 'POST', body());
+      changed.current = false;
+      tidy(draft.current);
       onClose(true);
     } catch (e) {
+      finished.current = false;
       setError(describe(e));
     } finally {
       setBusy('');
+    }
+  };
+
+  /** Save it as a draft. One at a time, so each replaces the one before. False: it couldn't be. */
+  const keep = async (quiet: boolean): Promise<boolean> => {
+    while (saving.current) await saving.current;
+    if (finished.current) return true;
+    const b = body(quiet);
+    if (!b) return false;
+    const box = from;
+    const save_id = newSaveId();
+    changed.current = false; // what's typed from here on is for the next save
+    const work = (async () => {
+      try {
+        const saved = await api<{ id: string }>(`/mail/${box}/drafts`, 'POST', { ...b, save_id });
+        tidy(draft.current);
+        draft.current = { id: saved.id, box };
+        lost.current = lost.current.filter((l) => l.box !== box);
+        onDraft(saved.id);
+        setKept({ at: new Date() });
+        return true;
+      } catch (e) {
+        changed.current = true;
+        if (e instanceof Unreachable) lost.current.push({ id: save_id, box });
+        setKept({ problem: describe(e) });
+        if (!quiet) setError(describe(e));
+        return false;
+      }
+    })();
+    saving.current = work;
+    try {
+      return await work;
+    } finally {
+      saving.current = null;
     }
   };
 
   const save = async (andClose: boolean) => {
-    const b = body();
-    if (!b) return;
     setBusy('save');
+    setError(null);
     try {
-      const saved = await api<{ id: string }>(`/mail/${from}/drafts`, 'POST', b);
-      setDraftId(saved.id);
-      changed.current = false;
-      if (andClose) onClose(true);
-    } catch (e) {
-      setError(describe(e));
+      if ((await keep(false)) && andClose) onClose(true);
     } finally {
       setBusy('');
     }
   };
 
-  const close = () => {
-    const typed = (editor.current?.innerText ?? '').trim().length > 0 || !!editor.current?.querySelector('img') || subject || to;
-    if (changed.current && typed) void save(true);
-    else onClose(false);
+  const typed = () => Boolean((editor.current?.innerText ?? '').trim() || editor.current?.querySelector('img') || subject || to || files.length);
+
+  // Every 10 seconds, and when Inbox goes out of sight: a phone may not bring the page back.
+  const autosave = useRef(() => undefined as void);
+  autosave.current = () => {
+    if (changed.current && !finished.current && !saving.current && busy !== 'upload' && typed()) void keep(true);
+  };
+  useEffect(() => {
+    const timer = window.setInterval(() => autosave.current(), AUTOSAVE_MS);
+    const hidden = () => { if (document.visibilityState === 'hidden') autosave.current(); };
+    const leaving = (e: BeforeUnloadEvent) => { if (changed.current && !finished.current) e.preventDefault(); };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('beforeunload', leaving);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('beforeunload', leaving);
+    };
+  }, []);
+
+  const close = async () => {
+    while (saving.current) await saving.current;
+    if (changed.current && (typed() || draft.current)) void save(true);
+    else onClose(draft.current !== null);
+  };
+
+  const discard = async () => {
+    finished.current = true;
+    while (saving.current) await saving.current;
+    const old = draft.current;
+    if (old) await api(`/mail/${old.box}/messages/change`, 'POST', { ids: [old.id], trash: true }).catch(() => undefined);
+    onClose(old !== null);
   };
 
   const attach = async (list: FileList | null) => {
@@ -246,7 +329,7 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
   })));
   const chosen = `${from}|${fromAddress || sender?.address || ''}`;
   return (
-    <MailWindow title={subject.trim() || title} place={place} onFront={onFront} onClose={close}>
+    <MailWindow title={subject.trim() || title} place={place} onFront={onFront} onClose={() => void close()}>
       <form class="ui-modal__form compose" onSubmit={(e) => { e.preventDefault(); void send(); }}
             onInput={() => { changed.current = true; }}>
         <div class="ui-modal__body">
@@ -285,7 +368,7 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
             <ul class="attachments">
               {files.map((f) => (
                 <li key={f.blob_id}><Ic name="attach" /> {f.name} <span class="muted">{sizeText(f.size)}</span>{' '}
-                  <button type="button" class="link-button" onClick={() => setFiles(files.filter((x) => x !== f))}>Remove</button></li>
+                  <button type="button" class="link-button" onClick={() => { setFiles(files.filter((x) => x !== f)); changed.current = true; }}>Remove</button></li>
               ))}
             </ul>
           )}
@@ -293,12 +376,12 @@ function Composer({ start, boxes, ready, onClose, place, onFront }: {
         </div>
         <div class="ui-modal__foot">
           <Button variant="primary" type="submit" busy={busy === 'send'} disabled={busy !== '' && busy !== 'send'}>Send</Button>
-          <Button busy={busy === 'save'} disabled={busy === 'send'} onClick={() => void save(false)}>{draftId ? <><Ic name="check" /> Saved · Save again</> : 'Save draft'}</Button>
-          {busy === 'upload' && <span class="muted">Attaching…</span>}
-          <Button variant="danger" disabled={busy !== ''} onClick={() => {
-            if (draftId) void api(`/mail/${from}/messages/change`, 'POST', { ids: [draftId], trash: true }).finally(() => onClose(true));
-            else onClose(false);
-          }}>Discard</Button>
+          <Button busy={busy === 'save'} disabled={busy === 'send'} onClick={() => void save(false)}>Save draft</Button>
+          {busy === 'upload' ? <span class="muted">Attaching…</span>
+            : kept && <span class="muted compose__kept" role="status">{'at' in kept
+              ? <><Ic name="check" /> <span class="compose__kept-more">Draft saved</span> {kept.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</>
+              : <span title={kept.problem}><span class="compose__kept-more">Draft</span> not saved yet<span class="compose__kept-more">: trying again</span></span>}</span>}
+          <Button variant="danger" disabled={busy !== ''} onClick={() => void discard()}>Discard</Button>
         </div>
       </form>
       {fromFiles && (

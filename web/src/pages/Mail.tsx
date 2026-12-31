@@ -67,7 +67,8 @@ function takeFilesToSend(): string[] {
 /** An open window: a message being read, or one being written. */
 type Win = { key: number; place: Place } & (
   | { kind: 'read'; box: string; id: string; order: string[] }
-  | { kind: 'write'; start: ComposeStart }
+  /** `draft`: the draft it's saved as now. */
+  | { kind: 'write'; start: ComposeStart; draft?: string }
 );
 
 /** The open windows, newest on top. Opening what's already open brings it to the front. */
@@ -88,13 +89,14 @@ function useWindows() {
     });
   const write = (start: ComposeStart) =>
     setWins((ws) => {
-      const open = start.draft ? ws.find((w) => w.kind === 'write' && w.start.draft === start.draft) : undefined;
+      const open = start.draft ? ws.find((w) => w.kind === 'write' && (w.draft ?? w.start.draft) === start.draft) : undefined;
       if (open) return ws.map((w) => (w === open ? { ...w, place: { ...w.place, z: next() } } : w));
       return [...ws, { key: next(), kind: 'write', start, place: nextPlace(ws.map((w) => w.place), counter.current) }];
     });
   const show = (key: number, id: string) => setWins((ws) => ws.map((w) => (w.key === key && w.kind === 'read' ? { ...w, id } : w)));
+  const saved = (key: number, draft: string) => setWins((ws) => ws.map((w) => (w.key === key && w.kind === 'write' ? { ...w, draft } : w)));
   const close = (key: number) => setWins((ws) => ws.filter((w) => w.key !== key));
-  return { wins, front, read, write, show, close };
+  return { wins, front, read, write, show, saved, close };
 }
 
 interface Filters { q: string; label: string; unread: boolean; flagged: boolean; attachments: boolean }
@@ -229,7 +231,7 @@ export function MailScreen({ box }: { box: string | null }) {
       {windows.wins.map((w) => {
         const docked = { place: w.place, onFront: () => windows.front(w.key) };
         if (w.kind === 'write') {
-          return <Compose key={w.key} start={w.start} boxes={all} {...docked}
+          return <Compose key={w.key} start={w.start} boxes={all} {...docked} onDraft={(id) => windows.saved(w.key, id)}
                           onClose={(sent) => { windows.close(w.key); if (sent) refresh(); }} />;
         }
         const b = all.find((x) => x.id === w.box);
