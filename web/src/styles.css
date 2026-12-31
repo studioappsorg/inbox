@@ -893,3 +893,15 @@
   .files__table .files__when { display: none; } /* room for the names; a file's own box says when */
   .notes { height: 100%; }
 }
+
+/* Writing on a narrow phone: Send, Save draft, when it was saved and Discard stay on one line. */
+@media (max-width: 392px) {
+  .mail-window .compose .ui-modal__foot { padding-inline: 10px; gap: 6px; }
+  .mail-window .compose .ui-modal__foot .btn { padding-inline: 9px; font-size: 14px; }
+  .compose__kept { font-size: 12px; }
+}
+@media (max-width: 340px) {
+  .compose__kept svg { display: none; }
+  .mail-window .compose .ui-modal__foot { gap: 4px; }
+  .mail-window .compose .ui-modal__foot .btn { padding-inline: 6px; }
+}
