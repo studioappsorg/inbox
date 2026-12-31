@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.48.2 (1 Jan 2027)
+
+- **Encrypted drafts with attachments open again.** They failed with "Couldn't reach Inbox" or
+  "Something went wrong": Inbox's own security policy stopped the page reading the files it had just
+  decrypted. The same goes for files in locked notes when the note was saved again.
+- **A draft that can't be opened can't be overwritten.** It used to show as a blank message, and
+  saving that replaced the draft. It now says it couldn't be opened, with Try again.
+- **Reopened drafts keep their attachments.** Without encryption, a draft opened again showed none,
+  and saving it dropped them.
+- **The installed app picks up new versions.** A phone keeps an app in memory for days, and Inbox went
+  on running the version it was opened with. It now checks when you come back to it: with nothing
+  open it reloads by itself, and otherwise offers to. The same goes for a tab left open.
+
 ## 0.48.1 (1 Jan 2027)
 
 - **"Failed to fetch dynamically imported module" no longer keeps encrypted mail shut.** If the

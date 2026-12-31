@@ -39,7 +39,8 @@ def policy(inline_scripts: list[str], hub: bool) -> str:
 
     Pictures may come from anywhere over HTTPS, for the remote pictures in an email someone asks
     to see (shown in a frame that runs no scripts at all, which keeps this page's policy). Styles
-    may be inline, as emails' are. WebAssembly for My Vault's passphrase (Argon2id)."""
+    may be inline, as emails' are. The page may read back what it made itself (blob:, the files in a
+    draft or note it has decrypted). WebAssembly for My Vault's passphrase (Argon2id)."""
     hashes = " ".join(
         f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in inline_scripts
     )
@@ -54,7 +55,7 @@ def policy(inline_scripts: list[str], hub: bool) -> str:
             "media-src 'self' data: blob:",
             "frame-src 'self' blob:",
             "worker-src 'self' blob:",
-            "connect-src 'self'",
+            "connect-src 'self' blob:",
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",
@@ -87,6 +88,10 @@ def _index(settings: Settings) -> tuple[str, str]:
                 '<link rel="apple-touch-icon" href="apple-touch-icon.png">'
             )
         page = path.read_text(encoding="utf-8").replace("<head>", "<head>" + tag, 1)
+        # Each version asks for its own script and styles, so a copy kept anywhere on the way (a proxy,
+        # the browser) can't put an old one in a new page.
+        for name in ('src="app.js"', 'href="styles.css"'):
+            page = page.replace(name, f'{name[:-1]}?v={__version__}"')
         _index_cache.clear()
         _index_cache[key] = (page, policy(_INLINE.findall(page), settings.hub))
     return _index_cache[key]

@@ -58,6 +58,9 @@ interface Ready {
   signatures: Signatures | null;
   /** The address it's From, when it isn't the mailbox's own: a draft's, or the one a reply was sent to. */
   fromAddress: string;
+  /** A saved draft that couldn't be opened, and why. There's nothing to write in then: a blank message
+   * in its place would be saved over it. */
+  unopened?: string;
 }
 
 type Signatures = Pick<Prefs, 'signature' | 'signatures'>;
@@ -82,10 +85,15 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
     try {
       const d = await api<MessageDetail>(`/mail/${start.box}/messages/${start.draft}?keep_unread=1&remote=1`);
       const base = { ...blank, to: addressesText(d.to), cc: addressesText(d.cc), bcc: addressesText(d.bcc), subject: d.subject, fromAddress: oneOf(box, d.from) };
-      if (!d.encrypted) return { ...base, html: d.html };
+      if (!d.encrypted) {
+        // Its files stay with it; the pictures in its text are already there.
+        const attachments = d.attachments.filter((a) => !d.html.includes(a.blob_id))
+          .map(({ blob_id, name, type, size }) => ({ blob_id, name, type, size }));
+        return { ...base, html: d.html, attachments };
+      }
       // Only I can read my mail: the draft is opened here, and its attachments put back.
       const opened = await openSealed(d.encrypted.url, true);
-      if (!opened) return { ...base, error: 'Unlock your mail with your passphrase to open this draft.' };
+      if (!opened) return { ...base, unopened: 'Unlock your mail with your passphrase to open this draft.' };
       const attachments: Uploaded[] = [];
       for (const a of opened.attachments) {
         const file = new File([await (await fetch(a.url)).blob()], a.name, { type: a.type });
@@ -93,7 +101,7 @@ async function prepare(start: ComposeStart, boxes: MyBox[]): Promise<Ready> {
       }
       return { ...base, html: opened.html, attachments };
     } catch (e) {
-      return { ...blank, error: describe(e) };
+      return { ...blank, unopened: describe(e) };
     }
   }
   blank.signatures = await api<Prefs>('/me/prefs').catch(() => null);
@@ -127,11 +135,27 @@ export function Compose({ start, boxes, onClose, onDraft, place, onFront }: {
   start: ComposeStart; boxes: MyBox[]; onClose: (sent: boolean) => void; onDraft: (id: string) => void;
 } & Docked) {
   const [ready, setReady] = useState<Ready | null>(null);
+  const [tries, setTries] = useState(0);
+  const [trying, setTrying] = useState(false);
   useEffect(() => {
     let current = true;
-    void prepare(start, boxes).then((r) => current && setReady(r));
+    void prepare(start, boxes).then((r) => { if (current) { setReady(r); setTrying(false); } });
     return () => { current = false; };
-  }, []);
+  }, [tries]);
+  if (ready?.unopened) {
+    return (
+      <MailWindow title={ready.subject || 'Draft'} place={place} onFront={onFront} onClose={() => onClose(false)}>
+        <div class="ui-modal__body">
+          <Notice tone="error">This draft couldn't be opened. {ready.unopened}</Notice>
+          <p class="muted">It's still saved, just as you left it.</p>
+          <div class="actions">
+            <Button variant="primary" busy={trying} onClick={() => { setTrying(true); setTries(tries + 1); }}>Try again</Button>{' '}
+            <Button onClick={() => onClose(false)}>Close</Button>
+          </div>
+        </div>
+      </MailWindow>
+    );
+  }
   return ready ? <Composer start={start} boxes={boxes} ready={ready} onClose={onClose} onDraft={onDraft} place={place} onFront={onFront} /> : null;
 }
 
@@ -164,7 +188,7 @@ function Composer({ start, boxes, ready, onClose, onDraft, place, onFront }: {
   const [error, setError] = useState<string | null>(ready.error);
   const [busy, setBusy] = useState<'' | 'send' | 'save' | 'upload'>('');
   const editor = useRef<HTMLDivElement>(null);
-  const changed = useRef(Boolean(ready.attachments.length));
+  const changed = useRef(!start.draft && Boolean(ready.attachments.length));
 
   // Another From address: its signature takes the place of the one there, unless that's been changed.
   const signed = useRef<string | null>(null);

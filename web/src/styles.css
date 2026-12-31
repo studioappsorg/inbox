@@ -905,3 +905,8 @@
   .mail-window .compose .ui-modal__foot { gap: 4px; }
   .mail-window .compose .ui-modal__foot .btn { padding-inline: 6px; }
 }
+
+/* Inbox has been updated while this page was open (update.tsx). */
+.update-notice { position: fixed; z-index: 1500; left: 50%; bottom: calc(48px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 24px); padding: 10px 10px 10px 16px; white-space: nowrap; background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 12px; box-shadow: 0 8px 28px rgba(15, 23, 42, .25); }
+.update-notice__close { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: none; border: 0; border-radius: 8px; color: inherit; cursor: pointer; }
+@media (max-width: 760px) { .update-notice { bottom: calc(144px + env(safe-area-inset-bottom)); } }

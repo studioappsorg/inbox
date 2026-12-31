@@ -12,6 +12,7 @@ import { BASE, HUB, Link, OWNER, match, navigate, ownerPath, usePath } from '../
 import { useSession } from '../session';
 import { api, sizeText } from '../api';
 import { onReachable, reachable } from '../reach';
+import { UpdateNotice } from '../update';
 import { CalendarIcon, ContactsIcon, FilesIcon, Ic, MailIcon, NotesIcon, VaultIcon } from '../icons';
 import { CalendarScreen } from './Calendar';
 import { ContactsWindow, closeContacts, openContacts, useContactsOpen } from './Contacts';
@@ -201,6 +202,7 @@ export function Screen({ path, left, status, children }: { path: string; left?: 
       <StatusBar>{status}</StatusBar>
       <ContactsWindow />
       <UnlockHost />
+      <UpdateNotice />
     </div>
   );
 }

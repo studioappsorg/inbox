@@ -228,7 +228,8 @@ def test_the_web_app_page_runs_only_its_own_scripts(tmp_path: Path) -> None:
     site = tmp_path / "dist"
     site.mkdir()
     (site / "index.html").write_text(
-        "<!doctype html><html><head><script>var t=1</script></head><body></body></html>"
+        "<!doctype html><html><head><script>var t=1</script>"
+        '<script type="module" src="app.js"></script></head><body></body></html>'
     )
     for hub, ancestors in ((False, "'none'"), (True, "'self'")):
         settings = replace(Settings(data_dir=tmp_path / "data"), web_dir=site, hub=hub)
@@ -243,6 +244,8 @@ def test_the_web_app_page_runs_only_its_own_scripts(tmp_path: Path) -> None:
         policy = dict(p.split(" ", 1) for p in page.headers["content-security-policy"].split("; "))
         from studioapps.inbox import __version__
 
+        assert f'src="app.js?v={__version__}"' in page.text
+
         inline = ["var t=1", f'window.__BASE__="";window.__VERSION__="{__version__}"'] + (
             ["window.__HUB__=true"] if hub else []
         )
@@ -252,7 +255,7 @@ def test_the_web_app_page_runs_only_its_own_scripts(tmp_path: Path) -> None:
         assert policy["script-src"].startswith("'self' 'wasm-unsafe-eval'")
         assert "'unsafe-inline'" not in policy["script-src"] and "'unsafe-eval'" not in policy["script-src"]
         assert policy["default-src"] == "'self'" and policy["object-src"] == "'none'"
-        assert policy["connect-src"] == "'self'" and "https:" in policy["img-src"]
+        assert policy["connect-src"] == "'self' blob:" and "https:" in policy["img-src"]
         assert policy["frame-ancestors"] == ancestors
         # Each person's look: Inbox's own copy on its own, the hub's (in its bar) behind StudioHub.
         assert ('<script src="look.js"></script>' in page.text) is not hub
