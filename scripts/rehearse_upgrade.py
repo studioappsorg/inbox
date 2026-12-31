@@ -201,11 +201,24 @@ def upgrade_and_check(args: argparse.Namespace, work: Path) -> None:
             "the message from before the upgrade",
         )
         assert found[0]["subject"] == "Before the upgrade", found
-        space = c.get("/files/spaces").json()["data"][0]["id"]
-        names = [n["name"] for n in c.get(f"/files/list/{space}.").json()["data"]]
+
+        def answered(path: str, **params: str) -> list[dict]:
+            # The mail server restarts once more, a second or so, as Inbox gives it its settings:
+            # only that (a 503) is waited out. Anything else is a real failure.
+            def ask() -> httpx.Response | None:
+                r = c.get(path, params=params)
+                return None if r.status_code == 503 else r
+
+            r = wait_for(ask, f"{path} after the upgrade")
+            assert r.status_code == 200, r.text
+            return r.json()["data"]
+
+        space = answered("/files/spaces")[0]["id"]
+        names = [n["name"] for n in answered(f"/files/list/{space}.")]
         assert "timetable.txt" in names, names
-        events = c.get("/calendar/events", params={"start": "2027-01-08", "end": "2027-01-10",
-                                                     "tz": "Australia/Perth"}).json()["data"]  # fmt: skip
+        events = answered(
+            "/calendar/events", start="2027-01-08", end="2027-01-10", tz="Australia/Perth"
+        )
         assert [e["title"] for e in events] == ["Studio open day"], events
         stalwart = work / "data" / "stalwart"
         assert (stalwart / ".store-version").read_text().strip() == "1"
