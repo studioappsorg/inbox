@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
@@ -31,7 +32,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator
 
-from .mail import Box
+from . import mailboxes
+from .mail import Box, boxes
+from .server import MailServer
 from .stalwart.client import CORE, MAIL, JmapError, set_result
 
 CALENDARS = "urn:ietf:params:jmap:calendars"
@@ -140,6 +143,26 @@ class Viewer:
     """Address (lower case) → the person's or team's name, for every mailbox in the business."""
     teams: frozenset[str]
     """The addresses (lower case) of the shared mailboxes: Inbox's teams."""
+
+
+def directory(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Every mailbox in the business, people's and shared."""
+    return conn.execute(
+        "SELECT * FROM mailboxes WHERE status = 'active' AND server_id IS NOT NULL"
+        " ORDER BY kind, display_name"
+    ).fetchall()
+
+
+def viewer_for(server: MailServer, conn: sqlite3.Connection, person_id: str) -> Viewer:
+    box = boxes(server, conn, person_id)[0]
+    rows = directory(conn)
+    names = {mailboxes.address_of(conn, r).lower(): r["display_name"] or r["local_part"] for r in rows}
+    teams = frozenset(mailboxes.address_of(conn, r).lower() for r in rows if r["kind"] == "shared")
+    mine = {box.address.lower()}
+    domain = box.address.rsplit("@", 1)[-1]
+    for alias in conn.execute("SELECT local_part FROM aliases WHERE mailbox_id = ?", (box.mailbox_id,)):
+        mine.add(f"{alias['local_part']}@{domain}".lower())
+    return Viewer(box=box, me=frozenset(mine), names=names, teams=teams)
 
 
 def _accounts(v: Viewer) -> list[tuple[str, str]]:

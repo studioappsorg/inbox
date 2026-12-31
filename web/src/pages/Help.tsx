@@ -90,6 +90,24 @@ const TOPICS: Record<string, Topic> = {
       </>
     ),
   },
+  notifications: {
+    title: 'Notifications',
+    body: (
+      <>
+        <p>A short message on your phone or computer when an email arrives or something in your calendar is about to start, even when Inbox is closed.</p>
+        <h3>Why turn them on?</h3>
+        <p>So you don't have to keep checking. Tap one and that email opens.</p>
+        <h3>One device at a time</h3>
+        <p>Each phone and computer is turned on by itself, so you could have them on your phone but not at work.</p>
+        <h3>What tells you, and what doesn't</h3>
+        <p>New email in your Inbox does. Junk doesn't, and nor does mail your rules put in another folder.</p>
+        <h3>Worried who's looking?</h3>
+        <p>Choose <em>Only that there's something new</em>, and your screen won't show who wrote or what about.</p>
+        <h3>Hearing twice?</h3>
+        <p>If your phone's own mail or calendar app is set up too, it has its own notifications. Turn one of them off.</p>
+      </>
+    ),
+  },
   phones: {
     title: 'Phones & apps',
     body: (

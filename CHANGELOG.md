@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.47.0 (31 Dec 2026)
+
+- **Notifications for new email and calendar reminders**, on phones and computers, even when Inbox is
+  closed. My settings > Notifications turns them on for the device you're using; tapping one opens
+  that email, or that day. On an iPhone or iPad, put Inbox on the Home Screen first (iOS 16.4 or
+  later). For Inbox on its own; not behind StudioHub yet.
+- **Only what matters.** New email in your Inbox folder, never Junk or what a rule files elsewhere.
+  Several arriving together make one notification. Shared mailboxes are off until you turn each on.
+- **Private if you want.** A device can show only that there's something new. If only you can read
+  your mail, new email never says who it's from.
+- **No service to sign up to.** Inbox sends them itself, encrypted for the device. Signing out or
+  changing your password stops them; a lost phone can be turned off from another device.
+- Reminders still come by email too. A device with calendar reminders on isn't told about the email.
+
 ## 0.46.0 (31 Dec 2026)
 
 - **My Vault locks everything but names.** Websites, usernames and email addresses, bank details,

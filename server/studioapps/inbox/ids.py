@@ -17,6 +17,7 @@ PREFIXES: Final = {
     "label": "lbl",
     "domain": "dom",
     "factor": "fac",
+    "push": "psh",
 }
 
 

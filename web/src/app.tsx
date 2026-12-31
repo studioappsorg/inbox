@@ -3,6 +3,7 @@
  * shows the first-run screen, the sign-in screen, or the app.
  */
 
+import { keepUp } from './push';
 import { Button, Field, Notice } from '@studioapps/ui';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, onSessionEnded, setCsrfToken, type AuthStatus, type Session } from './api';
@@ -26,6 +27,7 @@ export function App() {
     setCsrfToken(session.csrf_token);
     if (!HUB) startLook();
     setState({ kind: 'app', session });
+    void keepUp(session.user.id).catch(() => undefined); // tried again the next time Inbox opens
   }, []);
   const signedOut = useCallback(() => {
     setCsrfToken(null);
